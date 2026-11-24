@@ -178,7 +178,7 @@ type BlobData = Record<
   } | null
 >;
 
-const DETAIL_BATCH = 25;
+export const DETAIL_BATCH = 10;
 // A thread's notes read for earlier replies. Longer threads show their first ones.
 const THREAD_NOTES = 20;
 const SHA = /^[0-9a-f]{40}$/;

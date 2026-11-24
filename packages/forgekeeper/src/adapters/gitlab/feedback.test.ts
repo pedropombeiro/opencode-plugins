@@ -1,6 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import type { GraphQL } from './adapter';
-import { fetchComments, fetchDetails, MAX_COMMENT_PAGES, toComment } from './feedback';
+import {
+  DETAIL_BATCH,
+  fetchComments,
+  fetchDetails,
+  MAX_COMMENT_PAGES,
+  toComment,
+} from './feedback';
 
 const node = (id: string, overrides: Record<string, unknown> = {}) => ({
   id: `gid://gitlab/DiscussionNote/${id}`,
@@ -247,7 +253,10 @@ describe('fetchDetails', () => {
       ...Object.keys(notes).filter((id) => Number(id) >= 10),
     ];
     const details = await fetchDetails(transport, 'gitlab.com', 'g/p', ids);
-    expect(queries.filter((query) => query.includes('note(id:'))).toHaveLength(2);
+    const noteQueries = queries.filter((query) => query.includes('note(id:'));
+    expect(noteQueries).toHaveLength(4);
+    for (const noteQuery of noteQueries)
+      expect(noteQuery.match(/note\(id:/g)!.length).toBeLessThanOrEqual(DETAIL_BATCH);
     expect(queries.join('')).not.toContain('{ x }');
     const blobQuery = queries.find((query) => query.includes('blobs('))!;
     expect(blobQuery).toContain(`ref: "${head}"`);
