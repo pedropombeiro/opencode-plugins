@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.1.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-tmux-indicator-1.0.2...opencode-tmux-indicator-1.1.0) (2026-11-30)
+
+
+### Features
+
+* **tmux-indicator:** sync existing waits and expose TUI navigation bridge ([67f3dcd](https://github.com/pedropombeiro/opencode-plugins/commit/67f3dcdd148751045f0a8b146ef1f35abc2112c0))
+
+
+### Bug Fixes
+
+* **tmux-indicator:** retry initial wait sync and canonicalize directory paths ([2b68a21](https://github.com/pedropombeiro/opencode-plugins/commit/2b68a210d47a9dd079c1bc900b7dc82cc4958348))
+
 ## [1.0.2](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-tmux-indicator-1.0.1...opencode-tmux-indicator-1.0.2) (2026-09-24)
 
 
