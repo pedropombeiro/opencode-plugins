@@ -705,6 +705,69 @@ test('never lists a bot reviewer as awaiting review', async () => {
   expect(pr?.awaitingReviewers).toEqual(['human']);
 });
 
+test('shows changes requested without branch protection and withholds approved while another reviewer is pending or requested changes', async () => {
+  const withoutReviewDecision = await byNumber(async () => ({
+    repository: {
+      pullRequest: {
+        ...pull(),
+        reviewDecision: null,
+        reviewRequests: { nodes: [], pageInfo: { hasNextPage: false } },
+        latestOpinionatedReviews: {
+          nodes: [
+            {
+              id: 'R_CAROL',
+              state: 'CHANGES_REQUESTED',
+              author: { __typename: 'User', id: 'U_CAROL', login: 'carol' },
+            },
+          ],
+          pageInfo: { hasNextPage: false },
+        },
+      },
+    },
+  }));
+  expect(withoutReviewDecision).toMatchObject({
+    approved: false,
+    awaitingReviewers: [],
+    changesRequested: true,
+  });
+  expect(
+    responsiveFooterSegments(
+      { loading: false, lookup: { kind: 'found', requests: [withoutReviewDecision!] } },
+      100,
+    ).map((segment) => segment.text),
+  ).toContain('changes requested');
+
+  const withOtherRequester = await byNumber(async () => ({
+    repository: {
+      pullRequest: {
+        ...pull(),
+        reviewDecision: 'APPROVED',
+        reviewRequests: { nodes: [], pageInfo: { hasNextPage: false } },
+        latestOpinionatedReviews: {
+          nodes: [
+            {
+              id: 'R_ALICE',
+              state: 'APPROVED',
+              author: { __typename: 'User', id: 'U_ALICE', login: 'alice' },
+            },
+            {
+              id: 'R_CAROL',
+              state: 'CHANGES_REQUESTED',
+              author: { __typename: 'User', id: 'U_CAROL', login: 'carol' },
+            },
+          ],
+          pageInfo: { hasNextPage: false },
+        },
+      },
+    },
+  }));
+  expect(withOtherRequester).toMatchObject({
+    approved: false,
+    awaitingReviewers: [],
+    changesRequested: true,
+  });
+});
+
 test('finds Copilot on a later page of pending reviewers', async () => {
   const node = pull();
   const first = {

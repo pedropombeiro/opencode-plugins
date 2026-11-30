@@ -11,7 +11,12 @@ import {
   type ApprovalRecord,
 } from './approval-watch';
 import { settledFeedback } from './feedback-cleanup';
-import type { GitLabMergeRequest, ReviewerApproval, ReviewRequest } from './forge';
+import type {
+  GitHubPullRequest,
+  GitLabMergeRequest,
+  ReviewerApproval,
+  ReviewRequest,
+} from './forge';
 import { statusOptions } from './options';
 import { createReviewMonitoring } from './review-monitoring';
 
@@ -36,6 +41,15 @@ const mr = (iid: string, overrides: Partial<GitLabMergeRequest> = {}): ReviewReq
     unresolvedThreads: 0,
     threadsComplete: true,
     approvers: [],
+    ...overrides,
+  }) as ReviewRequest;
+
+const pr = (iid: string, overrides: Partial<GitHubPullRequest> = {}): ReviewRequest =>
+  ({
+    ...mr(iid),
+    forge: 'github',
+    title: `PR ${iid}`,
+    url: `https://github.com/o/r/pull/${iid}`,
     ...overrides,
   }) as ReviewRequest;
 
@@ -122,6 +136,12 @@ describe('approvalTitle and approvalDetails', () => {
 
   test('reports a reviewer who requested changes', () => {
     expect(approvalDetails(mr('45', { changesRequested: true }))).toEqual([
+      'A reviewer requested changes.',
+    ]);
+    expect(approvalDetails(pr('10', { changesRequested: true }))).toEqual([
+      'A reviewer requested changes.',
+    ]);
+    expect(approvalDetails(pr('10', { reviewDecision: 'CHANGES_REQUESTED' }))).toEqual([
       'A reviewer requested changes.',
     ]);
   });

@@ -94,6 +94,11 @@ export function approvalStatusData(request: ReviewRequest, approvers: readonly R
     reviewersComplete: request.reviewersComplete,
     approvalsComplete: completeApprovals,
     approved: completeApprovals ? request.approved : 'unknown',
+    changesRequested:
+      request.changesRequested ??
+      (request.forge === 'github' && request.reviewDecision === 'CHANGES_REQUESTED'
+        ? true
+        : 'unknown'),
     ...(request.forge === 'gitlab'
       ? {
           approvalRequirementsSatisfied:
@@ -101,7 +106,6 @@ export function approvalStatusData(request: ReviewRequest, approvers: readonly R
               ? 'unknown'
               : request.approvalRequirementsSatisfied,
           hasHumanApprovals: completeApprovals ? request.hasApprovals : 'unknown',
-          changesRequested: request.changesRequested ?? 'unknown',
         }
       : {
           reviewDecision: request.reviewDecision ?? 'unknown',

@@ -115,7 +115,12 @@ export function approvalDetails(request: ReviewRequest): string[] {
       `Still awaiting review from ${request.awaitingReviewers.map((username) => `@${username}`).join(', ')}.`,
     );
   }
-  if (request.changesRequested === true) details.push('A reviewer requested changes.');
+  if (
+    request.changesRequested === true ||
+    (request.forge === 'github' && request.reviewDecision === 'CHANGES_REQUESTED')
+  ) {
+    details.push('A reviewer requested changes.');
+  }
   if (request.reviewersComplete === false) {
     details.push('Reviewer list is incomplete.');
   }

@@ -280,7 +280,7 @@ export const githubTraits: ForgeTraits<GitHubPullRequest, GitHubForge> = {
   // `#N` also names issues, such as in `[#42, #108]`.
   titleReferences: (title) => prefixReferences(title, '#'),
   indicators: (request) =>
-    request.reviewDecision === 'CHANGES_REQUESTED'
+    request.changesRequested === true || request.reviewDecision === 'CHANGES_REQUESTED'
       ? [{ text: 'changes requested', tone: 'warning', essential: true }]
       : [],
   details: (request) => [
@@ -889,6 +889,13 @@ export class GitHubForge implements Forge {
       this.contexts(host, node),
       this.opinionatedReviews(host, node),
     ]);
+    const changes = changeRequests(reviewers, opinionated);
+    const awaitingReviewers = reviewers.nodes.flatMap((request) => {
+      const reviewer = request.requestedReviewer;
+      if (reviewer?.__typename === 'Bot') return [];
+      const name = reviewer?.login || reviewer?.name;
+      return name ? [name] : [];
+    });
     return {
       forge: 'github',
       iid: String(node.number),
@@ -898,16 +905,14 @@ export class GitHubForge implements Forge {
       draft: node.isDraft,
       conflicts: node.mergeable === 'CONFLICTING',
       conflictsKnown: node.mergeable !== 'UNKNOWN',
-      approved: node.reviewDecision === 'APPROVED',
+      approved:
+        node.reviewDecision === 'APPROVED' &&
+        awaitingReviewers.length === 0 &&
+        changes.changesRequested !== true,
       reviewDecision: node.reviewDecision ?? undefined,
-      ...changeRequests(reviewers, opinionated),
+      ...changes,
       copilotReview: copilotReview({ ...node, reviewRequests: reviewers }),
-      awaitingReviewers: reviewers.nodes.flatMap((request) => {
-        const reviewer = request.requestedReviewer;
-        if (reviewer?.__typename === 'Bot') return [];
-        const name = reviewer?.login || reviewer?.name;
-        return name ? [name] : [];
-      }),
+      awaitingReviewers,
       reviewersComplete: !!reviewers.pageInfo && !reviewers.pageInfo.hasNextPage,
       approvalsComplete:
         !!reviewers.pageInfo && !reviewers.pageInfo.hasNextPage && opinionated.complete,

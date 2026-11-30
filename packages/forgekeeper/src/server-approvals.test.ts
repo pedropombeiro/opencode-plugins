@@ -1494,8 +1494,15 @@ describe('reviewer approval notifications and automation', () => {
       },
       [{ id: 'B_COPILOT', username: 'copilot-pull-request-reviewer[bot]', automated: true }],
     );
-    expect(ghChangesRequested).toMatchObject({ reviewDecision: 'CHANGES_REQUESTED' });
-    expect(ghNoDecision).toMatchObject({ reviewDecision: 'unknown' });
+    expect(ghChangesRequested).toMatchObject({
+      changesRequested: true,
+      reviewDecision: 'CHANGES_REQUESTED',
+      details: expect.arrayContaining(['A reviewer requested changes.']),
+    });
+    expect(ghNoDecision).toMatchObject({
+      changesRequested: 'unknown',
+      reviewDecision: 'unknown',
+    });
 
     // Capture the actual model request for both owner histories ("mark ready" vs "notify me only").
     for (const instruction of [
