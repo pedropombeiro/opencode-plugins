@@ -3,17 +3,17 @@ import { exec } from './exec.ts';
 import { resolveOptions } from './options.ts';
 import { buildResolveVentSkill, RESOLVE_VENT_SKILL_ID } from './skill.ts';
 import {
+  buildVentInputSchema,
   executeVent,
   formatVentResult,
   VENT_DESCRIPTION,
   VENT_GUIDANCE,
   VENT_TOOL_NAME,
-  ventInputSchema,
 } from './tool.ts';
 
 export { resolveOptions, sanitizeRemote, selectDestination } from './options.ts';
 export { buildResolveVentSkill, RESOLVE_VENT_SKILL_ID } from './skill.ts';
-export { executeVent, formatVentResult, parseVentInput } from './tool.ts';
+export { buildVentInputSchema, executeVent, formatVentResult, parseVentInput } from './tool.ts';
 
 export default {
   id: 'opencode-vent',
@@ -40,7 +40,7 @@ export default {
         name: VENT_TOOL_NAME,
         options: { codemode: false },
         description: VENT_DESCRIPTION,
-        input: ventInputSchema,
+        input: buildVentInputSchema(options),
         execute: async (input, { sessionID, signal }) => {
           const session = await ctx.session.get({ sessionID });
           const directory = session.location.directory;

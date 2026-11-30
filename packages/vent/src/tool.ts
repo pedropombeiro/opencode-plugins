@@ -9,7 +9,12 @@ import {
   type VentResult,
 } from './destinations/types.ts';
 import type { Exec } from './exec.ts';
-import { sanitizeRemote, selectDestination, type ResolvedVentOptions } from './options.ts';
+import {
+  sanitizeRemote,
+  selectDestination,
+  type DestinationConfig,
+  type ResolvedVentOptions,
+} from './options.ts';
 
 export const VENT_TOOL_NAME = 'vent';
 
@@ -37,77 +42,110 @@ export const VENT_GUIDANCE = [
   'and explain why in unrelatedReason. Never use another destination when issue filing fails.',
 ].join(' ');
 
-export const ventInputSchema = {
-  type: 'object',
-  properties: {
-    title: {
-      type: 'string',
-      minLength: 3,
-      description: 'Concise summary of the friction, used as the issue title or section heading.',
-    },
-    friction: {
-      type: 'string',
-      minLength: 10,
-      description:
-        'Clear description of what failed, was slow, was undocumented, or caused wasted effort.',
-    },
-    context: {
-      type: 'string',
-      minLength: 5,
-      description: 'What task or investigation you were performing when the friction occurred.',
-    },
-    evidence: {
-      type: 'string',
-      description:
-        'Relevant error messages, command invocations, file paths, or reproduction details.',
-    },
-    suggestion: {
-      type: 'string',
-      description:
-        'Concrete proposal to fix or improve the tool, documentation, skill, or workflow.',
-    },
-    category: {
-      type: 'string',
-      enum: [...VENT_CATEGORIES],
-      description: 'Broad area where the friction occurred.',
-    },
-    labels: {
-      type: 'array',
-      items: { type: 'string', minLength: 1 },
-      description: 'Optional extra labels to apply when creating an issue on GitLab or GitHub.',
-    },
-    destination: {
+function summarizeDestinationOption(name: string, config: DestinationConfig): string {
+  switch (config.type) {
+    case 'gitlab':
+      return `\`${name}\` (\`${config.project}\` on GitLab)`;
+    case 'github':
+      return `\`${name}\` (\`${config.repo}\` on GitHub)`;
+    case 'file':
+      return `\`${name}\` (\`${config.path}\`)`;
+  }
+}
+
+function buildDestinationSchema(destinations?: Record<string, DestinationConfig>) {
+  const entries = Object.entries(destinations ?? {});
+  if (entries.length === 0) {
+    return {
       type: 'string',
       minLength: 1,
       description: 'Optional configured destination name. An enforced route restricts overrides.',
+    } as const;
+  }
+
+  const names = entries.map(([name]) => name);
+  const summary = entries
+    .map(([name, config]) => summarizeDestinationOption(name, config))
+    .join(', ');
+  return {
+    type: 'string',
+    enum: names,
+    minLength: 1,
+    description: `Optional configured destination name (${summary}). An enforced route restricts overrides.`,
+  } as const;
+}
+
+export function buildVentInputSchema(options?: ResolvedVentOptions) {
+  return {
+    type: 'object',
+    properties: {
+      title: {
+        type: 'string',
+        minLength: 3,
+        description: 'Concise summary of the friction, used as the issue title or section heading.',
+      },
+      friction: {
+        type: 'string',
+        minLength: 10,
+        description:
+          'Clear description of what failed, was slow, was undocumented, or caused wasted effort.',
+      },
+      context: {
+        type: 'string',
+        minLength: 5,
+        description: 'What task or investigation you were performing when the friction occurred.',
+      },
+      evidence: {
+        type: 'string',
+        description:
+          'Relevant error messages, command invocations, file paths, or reproduction details.',
+      },
+      suggestion: {
+        type: 'string',
+        description:
+          'Concrete proposal to fix or improve the tool, documentation, skill, or workflow.',
+      },
+      category: {
+        type: 'string',
+        enum: [...VENT_CATEGORIES],
+        description: 'Broad area where the friction occurred.',
+      },
+      labels: {
+        type: 'array',
+        items: { type: 'string', minLength: 1 },
+        description: 'Optional extra labels to apply when creating an issue on GitLab or GitHub.',
+      },
+      destination: buildDestinationSchema(options?.destinations),
+      unrelatedReason: {
+        type: 'string',
+        minLength: 1,
+        description:
+          'With an explicit destination, explain why this friction is unrelated to the current checkout. Required to override an enforced route. Never use this to bypass failed issue filing.',
+      },
+      localReason: {
+        type: 'string',
+        minLength: 1,
+        description: 'Deprecated alias for unrelatedReason.',
+      },
+      onClosedMatch: {
+        type: 'string',
+        enum: ['reopen', 'create'],
+        description:
+          'Only after a result reported a similar closed item, and after asking the user: `reopen` reopens it and adds this occurrence, `create` files a new item that links it.',
+      },
+      closedMatchUrl: {
+        type: 'string',
+        minLength: 1,
+        description:
+          'Optional URL of the closed item approved by the user when calling `vent` again with `onClosedMatch`.',
+      },
     },
-    unrelatedReason: {
-      type: 'string',
-      minLength: 1,
-      description:
-        'With an explicit destination, explain why this friction is unrelated to the current checkout. Required to override an enforced route. Never use this to bypass failed issue filing.',
-    },
-    localReason: {
-      type: 'string',
-      minLength: 1,
-      description: 'Deprecated alias for unrelatedReason.',
-    },
-    onClosedMatch: {
-      type: 'string',
-      enum: ['reopen', 'create'],
-      description:
-        'Only after a result reported a similar closed item, and after asking the user: `reopen` reopens it and adds this occurrence, `create` files a new item that links it.',
-    },
-    closedMatchUrl: {
-      type: 'string',
-      minLength: 1,
-      description:
-        'Optional URL of the closed item approved by the user when calling `vent` again with `onClosedMatch`.',
-    },
-  },
-  required: ['title', 'friction', 'context'],
-  additionalProperties: false,
-} as const;
+    required: ['title', 'friction', 'context'],
+    additionalProperties: false,
+  } as const;
+}
+
+export const ventInputSchema = buildVentInputSchema();
 
 function requiredString(value: unknown, field: string): string {
   if (typeof value !== 'string' || !value.trim()) {

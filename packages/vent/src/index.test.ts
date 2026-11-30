@@ -7,6 +7,7 @@ import { ventToGitLab } from './destinations/gitlab.ts';
 import type { Exec, ExecOptions, ExecResult } from './exec.ts';
 import plugin, {
   buildResolveVentSkill,
+  buildVentInputSchema,
   executeVent,
   formatVentResult,
   parseVentInput,
@@ -620,8 +621,38 @@ describe('resolve-vent skill registration', () => {
     expect(skill.content).toContain('--single-select-option-id "$STATUS_OPTION_ID"');
   });
 
+  test('builds vent input schema with configured destination enum and target summary', () => {
+    const defaultSchema = buildVentInputSchema();
+    expect(defaultSchema.properties.destination).toEqual({
+      type: 'string',
+      minLength: 1,
+      description: 'Optional configured destination name. An enforced route restricts overrides.',
+    });
+
+    const configuredSchema = buildVentInputSchema(
+      resolveOptions({
+        destinations: {
+          gitlab: { type: 'gitlab', project: 'org/work-friction' },
+          github: { type: 'github', repo: 'owner/agent-friction' },
+          local: { type: 'file', path: '~/.agents/docs/vents.md' },
+        },
+      }),
+    );
+    expect(configuredSchema.properties.destination).toEqual({
+      type: 'string',
+      enum: ['gitlab', 'github', 'local'],
+      minLength: 1,
+      description:
+        'Optional configured destination name (`gitlab` (`org/work-friction` on GitLab), `github` (`owner/agent-friction` on GitHub), `local` (`~/.agents/docs/vents.md`)). An enforced route restricts overrides.',
+    });
+  });
+
   test('registers the skill via ctx.skill.transform unless a local override exists', async () => {
     const registeredSkills = new Map<string, Skill.Info>();
+    const registeredTools = new Map<
+      string,
+      { name: string; input: ReturnType<typeof buildVentInputSchema> }
+    >();
     let skillsDisposed = false;
     let toolsDisposed = false;
     let contextHookDisposed = false;
@@ -661,8 +692,16 @@ describe('resolve-vent skill registration', () => {
           },
         },
         tool: {
-          transform: async (cb: (editor: { add: (t: unknown) => void }) => void) => {
-            cb({ add: () => {} });
+          transform: async (
+            cb: (editor: {
+              add: (t: { name: string; input: ReturnType<typeof buildVentInputSchema> }) => void;
+            }) => void,
+          ) => {
+            cb({
+              add: (tool) => {
+                registeredTools.set(tool.name, tool);
+              },
+            });
             return {
               dispose: async () => {
                 toolsDisposed = true;
@@ -676,6 +715,13 @@ describe('resolve-vent skill registration', () => {
     expect(registeredSkills.get(RESOLVE_VENT_SKILL_ID)?.description).toContain(
       '`owner/agent-friction` GitHub issues',
     );
+    expect(registeredTools.get('vent')?.input.properties.destination).toEqual({
+      type: 'string',
+      enum: ['github'],
+      minLength: 1,
+      description:
+        'Optional configured destination name (`github` (`owner/agent-friction` on GitHub)). An enforced route restricts overrides.',
+    });
 
     const customSkill = {
       id: RESOLVE_VENT_SKILL_ID as Skill.ID,
