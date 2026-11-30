@@ -1,5 +1,15 @@
 # Changelog
 
+## [6.2.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.2.0...opencode-forgekeeper-6.2.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **forgekeeper:** batch GitLab note details within GraphQL complexity limit ([4f58527](https://github.com/pedropombeiro/opencode-plugins/commit/4f58527e7606bd45e15c353525e4f6c5f58e75d1))
+* **forgekeeper:** make merge-blocker follow-up visible ([15962ce](https://github.com/pedropombeiro/opencode-plugins/commit/15962ce4b479a1ccc0e22cf7febf3eb8b1d069e0))
+* **forgekeeper:** offer thread-review shortcut only when inbox item exists ([e5264ea](https://github.com/pedropombeiro/opencode-plugins/commit/e5264ea7fa1ff7f726cb64743fcfa7326bf4f4c9))
+* **forgekeeper:** surface thread resolution in blocker summaries ([cbeeb54](https://github.com/pedropombeiro/opencode-plugins/commit/cbeeb54ab774c9c5a544c33d78f4fe267729d534))
+
 ## [6.2.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.1.1...opencode-forgekeeper-6.2.0) (2026-11-30)
 
 
