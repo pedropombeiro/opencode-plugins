@@ -13,6 +13,51 @@ import {
 import { deferred } from './testing';
 
 describe('PR/MR status lifecycle', () => {
+  test('nudges once when the last discussion clears and GitLab can queue behind CI', async () => {
+    const forge = new StatusForge();
+    const ready = {
+      approvalRequirementsSatisfied: true,
+      approvalsLeft: 0,
+      reviewersComplete: true,
+      awaitingReviewers: ['optional'],
+      threadsComplete: true,
+      unresolvedThreads: 0,
+      autoMergeEnabled: false,
+      mergeStatus: 'CI_STILL_RUNNING',
+      pipeline: { status: 'RUNNING', label: 'running' },
+    };
+    forge.set('group/a', '1', {
+      ...ready,
+      mergeStatus: 'DISCUSSIONS_NOT_RESOLVED',
+      unresolvedThreads: 1,
+    });
+    const { app } = await watchedTargets([projectA], { status: forge });
+    try {
+      const update = async (changes = {}) => {
+        forge.set('group/a', '1', { ...ready, ...changes });
+        await app.refresh();
+        await settle();
+        return (await app.feedback()).items;
+      };
+      expect((await app.feedback()).items).toMatchObject([{ kind: 'merge-blocked' }]);
+      expect(await update()).toEqual([]);
+      expect(await update({ autoMergeAvailable: false })).toEqual([]);
+      const [nudge] = await update({ autoMergeAvailable: true });
+      expect(nudge).toMatchObject({
+        kind: 'ready-to-merge',
+        title: '!1 is ready to set to auto-merge',
+        url: projectA,
+        links: [projectA],
+        canAct: false,
+      });
+      expect((await update()).map(({ id }) => id)).toEqual([nudge.id]);
+      expect((await update({ autoMergeAvailable: true })).map(({ id }) => id)).toEqual([nudge.id]);
+      expect(await update({ autoMergeEnabled: true, mergeTrainIndex: 0 })).toEqual([]);
+    } finally {
+      await app.cleanup();
+    }
+  });
+
   test('announces a target that starts to conflict, once, and clears it once the conflict ends', async () => {
     const forge = new StatusForge();
     forge.set('group/a', '1');
@@ -34,6 +79,85 @@ describe('PR/MR status lifecycle', () => {
     expect((await app.feedback()).items).toEqual([]);
     await app.cleanup();
   });
+
+  test('announces an approved MR that is blocked by unresolved threads, marks it actionable, and clears it when resolved', async () => {
+    const forge = new StatusForge();
+    forge.set('group/a', '1', {
+      draft: false,
+      approved: true,
+      hasApprovals: true,
+      approvalRequirementsSatisfied: true,
+      reviewersComplete: true,
+      approvalsComplete: true,
+      autoMergeEnabled: true,
+      unresolvedThreads: 1,
+      threadsComplete: true,
+      mergeStatus: 'DISCUSSIONS_NOT_RESOLVED',
+      pipeline: { status: 'SUCCESS', label: 'passed' },
+    });
+    const { app } = await watchedTargets([projectA], { status: forge });
+    try {
+      const inbox = await app.feedback();
+      expect(inbox.items).toMatchObject([
+        {
+          kind: 'merge-blocked',
+          mergeBlocker: 'threads',
+          url: projectA,
+          title: '!1 has auto-merge set but is blocked by unresolved threads',
+          details: ['Auto-merge is enabled.', '1 unresolved thread prevents merging.'],
+          canAct: true,
+        },
+      ]);
+
+      // Resolving the thread clears the merge-blocked item from the inbox.
+      forge.set('group/a', '1', {
+        draft: false,
+        approved: true,
+        hasApprovals: true,
+        approvalRequirementsSatisfied: true,
+        reviewersComplete: true,
+        approvalsComplete: true,
+        autoMergeEnabled: true,
+        unresolvedThreads: 0,
+        threadsComplete: true,
+        mergeStatus: 'MERGEABLE',
+        pipeline: { status: 'SUCCESS', label: 'passed' },
+      });
+      await app.refresh();
+      await settle();
+      expect((await app.feedback()).items).toEqual([]);
+    } finally {
+      await app.cleanup();
+    }
+  });
+
+  test.each([
+    ['NEED_REBASE', 'rebase', 'needs a rebase', 'The branch must be rebased'],
+    ['JIRA_ASSOCIATION_MISSING', 'jira', 'missing a Jira issue', 'A Jira issue association'],
+    ['EXTERNAL_STATUS_CHECKS', 'status-checks', 'waiting on external', 'External status checks'],
+    ['BLOCKED_STATUS', 'blocked', 'blocked from merging', 'Another merge request'],
+  ])(
+    'reports the manual %s blocker without offering thread resolution',
+    async (mergeStatus, reason, title, detail) => {
+      const forge = new StatusForge();
+      forge.set('group/a', '1', {
+        mergeStatus,
+        approvalRequirementsSatisfied: true,
+        unresolvedThreads: 0,
+        threadsComplete: true,
+      });
+      const { app } = await watchedTargets([projectA], { status: forge });
+      try {
+        const [item] = (await app.feedback()).items;
+        expect(item).toMatchObject({ kind: 'merge-blocked', mergeBlocker: reason, canAct: false });
+        expect(item.title).toContain(title);
+        expect(item.details?.join(' ')).toContain(detail);
+        await expect(app.actOnFeedback(item.id)).rejects.toThrow('unresolved threads');
+      } finally {
+        await app.cleanup();
+      }
+    },
+  );
 
   test('keeps GitLab changes requested independently of merge blockers and approval rules', async () => {
     const { GitLabForge } = await import('./adapters/gitlab/adapter');

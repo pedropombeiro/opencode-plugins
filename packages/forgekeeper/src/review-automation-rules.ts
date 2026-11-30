@@ -1,7 +1,14 @@
 import { createHash } from 'node:crypto';
 import type { AutomationEnvironments, ExecutionSource } from './automation-environment';
-import { isApproval, type FeedbackItem, type InboxState } from './feedback-inbox';
-import type { CommentDetail, FailedJob, ReviewerApproval, ReviewRef, ReviewRequest } from './forge';
+import { isApproval, isMergeBlocked, type FeedbackItem, type InboxState } from './feedback-inbox';
+import type {
+  CommentDetail,
+  FailedJob,
+  ReviewerApproval,
+  ReviewRef,
+  ReviewRequest,
+  UnresolvedDiscussion,
+} from './forge';
 import { parseReference, requestNoun } from './forges';
 import { isJobFailure, pipelineBatch } from './job-investigation';
 import type { AutomationRule, ReviewAutomationRule } from './options';
@@ -62,6 +69,10 @@ export interface AutomationRecord extends AutomationStatus {
   startedAt?: number;
   // The findings the turn's prompt holds; see `findingsDigest`.
   digest?: string;
+  reviewedThreads?: {
+    head: string;
+    entries: { id: string; anchor?: string; digest: string }[];
+  };
   // Readiness snapshot hash last shown to the model in an approval turn.
   readiness?: string;
   // The models the turn's requests may use, set when it starts. Without
@@ -124,6 +135,19 @@ export const automationBatch = (item: FeedbackItem) => {
           [...(item.reviewers ?? [])].map((name) => name.toLowerCase()).sort(),
           item.approvalToken ?? null,
           item.approvalCycle ?? null,
+          item.postedAt ?? item.at,
+        ]),
+      )
+      .digest('hex');
+  }
+  if (isMergeBlocked(item)) {
+    return createHash('sha256')
+      .update(
+        JSON.stringify([
+          item.url,
+          'merge-blocked',
+          item.id,
+          item.mergeBlocker ?? 'threads',
           item.postedAt ?? item.at,
         ]),
       )
@@ -193,6 +217,12 @@ export type VerifiedApproval = ReviewerApproval & { reviewer?: string };
 export interface ApprovalContext {
   request: ReviewRequest;
   approvers: VerifiedApproval[];
+}
+
+export interface UnblockContext {
+  request: ReviewRequest;
+  discussions: UnresolvedDiscussion[];
+  complete: boolean;
 }
 
 export const modelKey = (model: { providerID: string; id: string }) =>
@@ -278,6 +308,7 @@ export interface AutomationHost {
     reviewers: string[] | undefined,
     tagged?: readonly string[],
   ) => Promise<ApprovalContext>;
+  unblock?: (item: FeedbackItem) => Promise<UnblockContext>;
   watchesApproval?: (item: FeedbackItem) => boolean;
   // The failed jobs of a failed-job update's pipeline. Rejects with
   // `Ineligible` once it's no longer the PR/MR's head pipeline or fails.

@@ -3,7 +3,13 @@
 // coding turn ended.
 import type { Plugin } from '@opencode/plugin';
 import { environmentProvider, type StartContext } from './automation-environment';
-import { isApproval, type FeedbackItem, type InboxState } from './feedback-inbox';
+import {
+  isApproval,
+  isApprovalFollowUp,
+  isMergeBlocked,
+  type FeedbackItem,
+  type InboxState,
+} from './feedback-inbox';
 import { pipelineRunning } from './forge';
 import { parseReference, parseUrl, requestNoun, traitsOf } from './forges';
 import {
@@ -43,11 +49,14 @@ import {
 import {
   authorizeApprovalContinuation,
   authorizeApprovalStart,
+  authorizeUnblockStart,
   markApprovalReady,
   readApprovalStatus,
+  resolveApprovalDiscussion,
   storedPreparation,
   type ApprovalTurnHost,
   type MarkReadyInvocation,
+  type ResolveDiscussionInvocation,
 } from './review-automation-approval-turn';
 import {
   checkoutMismatch,
@@ -56,6 +65,7 @@ import {
   readFailures,
   readVerifiedApprovals,
   readVerifiedFindings,
+  readVerifiedUnblock,
   resolvePolicy,
   type AutomationDependencies,
   type AutomationEnvironment,
@@ -66,6 +76,7 @@ import {
   findingsDigest,
   PREPARATION_INSTRUCTIONS,
   preparationBatch,
+  UNBLOCK_INSTRUCTIONS,
 } from './review-preparation';
 import { isForgekeeperInput } from './review-summary';
 import { includesRequest, type Target } from './target';
@@ -73,10 +84,12 @@ import { includesRequest, type Target } from './target';
 export {
   readVerifiedApprovals,
   readVerifiedFindings,
+  readVerifiedUnblock,
   storedPreparation,
   type AutomationDependencies,
   type AutomationEnvironment,
   type MarkReadyInvocation,
+  type ResolveDiscussionInvocation,
 };
 
 type Context = Plugin.Context;
@@ -251,6 +264,7 @@ export function createAutomationHost(
     reviewers: readonly string[] | undefined,
     tagged?: readonly string[],
   ) => readVerifiedApprovals(ctx, deps, item, reviewers, tagged, env.watchesApprover);
+  const unblock = (item: FeedbackItem) => readVerifiedUnblock(ctx, deps, item);
   // The session's own model, or else its agent's, or else the default.
   const modelOf = async (session: {
     model?: ModelRef;
@@ -287,7 +301,7 @@ export function createAutomationHost(
     if (session.parentID) throw new Ineligible('Subagents cannot own review automation');
     const policy = await resolvePolicy(deps, directory, configured, resolveAuthor, item, automatic);
     const { rules } = policy;
-    const mismatch = isApproval(item)
+    const mismatch = isApprovalFollowUp(item)
       ? undefined
       : await checkoutMismatch(deps, directory, policy, isJobFailure(item));
     let placement: Placement = 'session';
@@ -545,6 +559,7 @@ export function createAutomationHost(
     read,
     save,
     approvals,
+    unblock,
     model,
     resolveAuthor,
     assertPending,
@@ -586,6 +601,7 @@ export function createAutomationHost(
     exists,
     findings,
     approvals,
+    unblock,
     watchesApproval: env.watchesApprovalItem,
     failures: (item) => readFailures(deps, directory, item),
     pipelineDone,
@@ -597,9 +613,11 @@ export function createAutomationHost(
     claim: claims,
     notify,
     async submit(record, text) {
-      let forgekeeper: 'job-investigate' | 'review-approval' | 'review-prepare' = 'review-prepare';
+      let forgekeeper: 'job-investigate' | 'review-approval' | 'review-unblock' | 'review-prepare' =
+        'review-prepare';
       if (isJobFailure(record.item)) forgekeeper = 'job-investigate';
       else if (isApproval(record.item)) forgekeeper = 'review-approval';
+      else if (isMergeBlocked(record.item)) forgekeeper = 'review-unblock';
       await ctx.session.prompt({
         sessionID: record.item.sessionID,
         id: record.messageID,
@@ -634,6 +652,7 @@ export function createAutomationHost(
       let base = PREPARATION_INSTRUCTIONS;
       if (isJobFailure(record.item)) base = INVESTIGATION_INSTRUCTIONS;
       else if (isApproval(record.item)) base = APPROVAL_INSTRUCTIONS;
+      else if (isMergeBlocked(record.item)) base = UNBLOCK_INSTRUCTIONS;
       return record.execution ? `${base}\n${LINKED_INSTRUCTIONS}` : base;
     },
 
@@ -693,6 +712,9 @@ export function createAutomationHost(
       if (isApproval(record.item)) {
         return authorizeApprovalStart(approvalTurnHost, start, record, ref, requested);
       }
+      if (isMergeBlocked(record.item)) {
+        return authorizeUnblockStart(approvalTurnHost, start, record, ref);
+      }
       const configured = await start.rules();
       if (!ref || (!record.manual && automationReviewers(configured, ref).length === 0))
         throw new Error('The review automation rule is no longer enabled');
@@ -736,6 +758,9 @@ export function createAutomationHost(
     // dispatching the forge write.
     markApprovalReady: (invocation: MarkReadyInvocation) =>
       markApprovalReady(approvalTurnHost, invocation),
+
+    resolveApprovalDiscussion: (invocation: ResolveDiscussionInvocation) =>
+      resolveApprovalDiscussion(approvalTurnHost, invocation),
 
     // The stored attempts this checkout's instance continues after a reload:
     // queued and running ones whose session is here.
