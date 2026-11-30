@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { footerSegments } from '../../format';
 import { ForgeError, pipelineFails, type GitLabMergeRequest } from '../../forge';
 import { GitLabForge, gitlabTraits, type GraphQL } from './adapter';
+import { reviewIndicators } from './approval-status';
 import { node, projects, repository } from './testing';
 
 describe('GitLabForge.findByNumber', () => {
@@ -273,6 +274,68 @@ describe('GitLabForge.findByNumber', () => {
     }).map((segment) => segment.text);
     expect(texts).toContain('awaiting @david, @erin');
     expect(texts).not.toContain('approved');
+  });
+
+  test('does not wait on a reviewer who requested changes', async () => {
+    const graphql: GraphQL = async () => ({
+      p0: {
+        mergeRequest: node({
+          reviewers: {
+            nodes: [duo, human('richard', false, 'REQUESTED_CHANGES'), human('david', false)],
+          },
+        }),
+      },
+    });
+    const mr = await new GitLabForge(graphql).findByNumber(projects, '1');
+    expect(mr).toMatchObject({
+      approved: false,
+      awaitingReviewers: ['david'],
+      changesRequested: true,
+    });
+    const texts = footerSegments({
+      loading: false,
+      lookup: { kind: 'found', requests: [mr!] },
+    }).map((segment) => segment.text);
+    expect(texts).toContain('changes requested');
+    expect(texts).toContain('awaiting @david');
+  });
+
+  test('does not ask for a reviewer when the only reviewer requested changes', async () => {
+    const graphql: GraphQL = async () => ({
+      p0: {
+        mergeRequest: node({
+          detailedMergeStatus: 'NOT_APPROVED',
+          reviewers: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [human('richard', false, 'REQUESTED_CHANGES')],
+          },
+        }),
+      },
+    });
+    const mr = await new GitLabForge(graphql).findByNumber(projects, '1');
+    const texts = reviewIndicators(mr!).map((indicator) => indicator.text);
+    expect(mr?.awaitingReviewers).toEqual([]);
+    expect(texts).toContain('changes requested');
+    expect(texts).not.toContain('needs a reviewer');
+  });
+
+  test('is not approved while another reviewer requested changes', async () => {
+    const graphql: GraphQL = async () => ({
+      p0: {
+        mergeRequest: node({
+          approved: true,
+          approvedBy: { nodes: [{ id: 'gid://gitlab/User/1', bot: false }] },
+          reviewers: {
+            nodes: [human('alice', true), human('richard', false, 'REQUESTED_CHANGES')],
+          },
+        }),
+      },
+    });
+    expect(await new GitLabForge(graphql).findByNumber(projects, '1')).toMatchObject({
+      approved: false,
+      awaitingReviewers: [],
+      changesRequested: true,
+    });
   });
 
   test('shows approved once every human reviewer approved', async () => {

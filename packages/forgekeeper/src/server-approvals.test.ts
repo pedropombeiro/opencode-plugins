@@ -1447,6 +1447,7 @@ describe('reviewer approval notifications and automation', () => {
       approvalRequirementsSatisfied: false,
     });
     expect(gitlabUnknown).toMatchObject({
+      changesRequested: 'unknown',
       approvalRequirementsSatisfied: 'unknown',
     });
 

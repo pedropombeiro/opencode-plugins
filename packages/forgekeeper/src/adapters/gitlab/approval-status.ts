@@ -37,6 +37,7 @@ export function waitingOn(request: GitLabMergeRequest): Indicator | undefined {
   }
 
   if (request.approved || request.approvalRequirementsSatisfied === true) return undefined;
+  if (request.changesRequested === true) return undefined;
   const rule = missingRules.find((rule) => rule.type === 'CODE_OWNER' || rule.type === 'REGULAR');
   if (rule)
     return {
@@ -54,6 +55,9 @@ export function reviewIndicators(request: GitLabMergeRequest): Indicator[] {
   const next = waitingOn(request);
   return [
     ...(count ? [count] : []),
+    ...(request.changesRequested === true
+      ? [{ text: 'changes requested', tone: 'warning' as const, essential: true }]
+      : []),
     ...(request.approved && !request.awaitingReviewers.length
       ? [{ text: 'approved', tone: 'success' as const }]
       : []),

@@ -119,6 +119,12 @@ describe('approvalTitle and approvalDetails', () => {
       ),
     ).toEqual(['The MR mergeability is still being checked.']);
   });
+
+  test('reports a reviewer who requested changes', () => {
+    expect(approvalDetails(mr('45', { changesRequested: true }))).toEqual([
+      'A reviewer requested changes.',
+    ]);
+  });
 });
 
 describe('observeApprovals', () => {
