@@ -11,6 +11,7 @@ import { exec } from './exec';
 import {
   detailsMessage,
   footerSegments,
+  hasThreadReviewItem,
   mergeNextStep,
   newestRequestsFirst,
   pipelineTone,
@@ -300,7 +301,11 @@ export default {
       );
     }
 
-    function RequestDetails(props: { request: ReviewRequest; head?: string }) {
+    function RequestDetails(props: {
+      request: ReviewRequest;
+      head?: string;
+      canReviewThreads?: boolean;
+    }) {
       const request = () => props.request;
       const traits = () => traitsOf(request());
       const review = () => automatedReview(request());
@@ -313,7 +318,11 @@ export default {
               </b>
             </u>
           </text>
-          <Show when={mergeNextStep(request())}>
+          <Show
+            when={mergeNextStep(request(), {
+              canReviewThreads: props.canReviewThreads,
+            })}
+          >
             {(step: () => MergeNextStep) => (
               <DetailField
                 label="Next step"
@@ -401,7 +410,11 @@ export default {
       );
     }
 
-    function StatusDetails(props: { snapshot: Snapshot; forge?: ForgeKind }) {
+    function StatusDetails(props: {
+      snapshot: Snapshot;
+      forge?: ForgeKind;
+      items?: readonly FeedbackItem[];
+    }) {
       const lookup = () => {
         const value = props.snapshot.lookup;
         return value?.kind === 'found' ? value : undefined;
@@ -413,7 +426,7 @@ export default {
             when={lookup()}
             fallback={
               <text fg={props.snapshot.error ? color('error') : context.theme.text.muted}>
-                {detailsMessage(props.snapshot, props.forge)}
+                {detailsMessage(props.snapshot, props.forge, props.items)}
               </text>
             }
           >
@@ -446,7 +459,13 @@ export default {
                 </Show>
                 <For each={newestRequestsFirst(found().requests)}>
                   {(request) => (
-                    <RequestDetails request={request} head={found().repository?.head} />
+                    <RequestDetails
+                      request={request}
+                      head={found().repository?.head}
+                      canReviewThreads={
+                        props.items ? hasThreadReviewItem(props.items, request.url) : false
+                      }
+                    />
                   )}
                 </For>
                 <Show when={props.snapshot.error}>
@@ -641,6 +660,11 @@ export default {
       const snapshot = createMemo(() => snapshotOf(props.place));
       const defaultForge = createMemo(() => forgeFor(props.place.directory));
       const noun = createMemo(() => requestNoun(snapshotForge(snapshot(), defaultForge())));
+      const items = createMemo(() =>
+        props.place.directory === feedbackDirectory()
+          ? sessionItems(feedback(), props.place.key === HOME ? undefined : props.place.key)
+          : [],
+      );
       const canCleanup = createMemo(() => props.place.key !== HOME && !!cleanupReadyOf(snapshot()));
       const [cleaning, setCleaning] = createSignal(false);
       const reload = () => {
@@ -740,7 +764,7 @@ export default {
             scrollX={false}
             contentOptions={{ flexShrink: 0 }}
           >
-            <StatusDetails snapshot={snapshot()} forge={defaultForge()} />
+            <StatusDetails snapshot={snapshot()} forge={defaultForge()} items={items()} />
           </scrollbox>
           <box height={1} flexShrink={0} flexDirection="row" justifyContent="flex-end">
             <For each={availableActions()}>
@@ -781,6 +805,7 @@ export default {
     function showStatus(place = currentPlace()) {
       if (statusOff(place)) return;
       void refresh(place);
+      void loadFeedback(place.directory).catch(() => {});
       context.ui.dialog.set({ size: 'large', centered: true });
       context.ui.dialog.show(() => <StatusDialog place={place} />);
     }

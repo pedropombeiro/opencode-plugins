@@ -1,4 +1,5 @@
 import { automatedReview } from './automated-review-watch';
+import { canReviewBlockingThreads, type FeedbackItem } from './feedback-inbox';
 import {
   awaitingText,
   yesNo,
@@ -23,20 +24,43 @@ export type Segment = Indicator;
 
 export type MergeNextStep = Segment & { detail: string };
 
-export function mergeNextStep(request: ReviewRequest): MergeNextStep | undefined {
+export function hasThreadReviewItem(
+  items: readonly Pick<
+    FeedbackItem,
+    | 'url'
+    | 'kind'
+    | 'mergeBlocker'
+    | 'approverKind'
+    | 'automationAllowed'
+    | 'humanApprovalOnly'
+    | 'canAct'
+  >[],
+  url: string,
+): boolean {
+  return items.some((item) => item.url === url && canReviewBlockingThreads(item));
+}
+
+export function mergeNextStep(
+  request: ReviewRequest,
+  options: { canReviewThreads?: boolean } = {},
+): MergeNextStep | undefined {
   if (mergeBlockedReason(request) === 'threads') {
     const offerAutoMergeAfterThreads =
       request.forge === 'gitlab' &&
       request.autoMergeEnabled === false &&
       request.mergeTrainIndex == null;
+    const base = offerAutoMergeAfterThreads
+      ? 'Resolve the blocking threads, then select Set to auto-merge in GitLab when available.'
+      : 'Resolve the blocking threads.';
+    const shortcut = options.canReviewThreads
+      ? ' In /forge-feedback, select the merge-blocked item and choose Review blocking threads.'
+      : '';
     return {
       text: offerAutoMergeAfterThreads ? 'resolve threads → Set to auto-merge' : 'resolve threads',
       compact: offerAutoMergeAfterThreads ? 'threads → auto-merge' : 'resolve threads',
       tone: 'warning',
       essential: true,
-      detail: offerAutoMergeAfterThreads
-        ? 'Resolve the blocking threads, then select Set to auto-merge in GitLab when available. In /forge-feedback, select the merge-blocked item and choose Review blocking threads.'
-        : 'Resolve the blocking threads. In /forge-feedback, select the merge-blocked item and choose Review blocking threads.',
+      detail: `${base}${shortcut}`,
     };
   }
   if (traitsOf(request).readyToMerge?.(request) === true) {
@@ -270,9 +294,24 @@ export function responsiveFooterSegments(
 
 const time = (value: number) => new Date(value).toLocaleTimeString();
 
-function describe(request: ReviewRequest, head: string): string[] {
+function describe(
+  request: ReviewRequest,
+  head: string,
+  items?: readonly Pick<
+    FeedbackItem,
+    | 'url'
+    | 'kind'
+    | 'mergeBlocker'
+    | 'approverKind'
+    | 'automationAllowed'
+    | 'humanApprovalOnly'
+    | 'canAct'
+  >[],
+): string[] {
   const traits = traitsOf(request);
-  const nextStep = mergeNextStep(request);
+  const nextStep = mergeNextStep(request, {
+    canReviewThreads: items ? hasThreadReviewItem(items, request.url) : false,
+  });
   const lines = [
     `${reference(request)} ${request.title}${request.state === 'opened' ? '' : ` (${request.state})`}`,
     ...(nextStep ? [`Next step: ${nextStep.detail}`] : []),
@@ -297,7 +336,20 @@ function describe(request: ReviewRequest, head: string): string[] {
   return lines;
 }
 
-export function detailsMessage(snapshot: Snapshot, defaultForge?: ForgeKind): string {
+export function detailsMessage(
+  snapshot: Snapshot,
+  defaultForge?: ForgeKind,
+  items?: readonly Pick<
+    FeedbackItem,
+    | 'url'
+    | 'kind'
+    | 'mergeBlocker'
+    | 'approverKind'
+    | 'automationAllowed'
+    | 'humanApprovalOnly'
+    | 'canAct'
+  >[],
+): string {
   const { lookup, error, fetchedAt } = snapshot;
   const noun = requestNoun(snapshotForge(snapshot, defaultForge));
   const lines: string[] = [];
@@ -321,7 +373,7 @@ export function detailsMessage(snapshot: Snapshot, defaultForge?: ForgeKind): st
     for (const { url, reason } of lookup.failed ?? [])
       lines.push(`Unavailable: ${url} (${reason})`);
     for (const request of newestRequestsFirst(requests))
-      lines.push('', ...describe(request, repository?.head ?? ''));
+      lines.push('', ...describe(request, repository?.head ?? '', items));
   }
 
   if (error) lines.push('', `Last refresh failed at ${time(error.at)}: ${error.message}`);

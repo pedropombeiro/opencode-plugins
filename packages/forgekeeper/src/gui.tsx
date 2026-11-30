@@ -40,6 +40,7 @@ import { yesNo, type ForgeKind, type ReviewRequest } from './forge';
 import { forgeScope, reference, requestNoun, requestPlural, traitsOf } from './forges';
 import {
   detailsMessage,
+  hasThreadReviewItem,
   mergeNextStep,
   newestRequestsFirst,
   pipelineTone,
@@ -388,7 +389,11 @@ export default Plugin.define({
       );
     }
 
-    function RequestDetails(props: { request: ReviewRequest; head?: string }) {
+    function RequestDetails(props: {
+      request: ReviewRequest;
+      head?: string;
+      canReviewThreads?: boolean;
+    }) {
       const request = () => props.request;
       const traits = () => traitsOf(request());
       const review = () => automatedReview(request());
@@ -399,7 +404,11 @@ export default Plugin.define({
               {reference(request())} {request().title}
             </b>
           </a>
-          <Show when={mergeNextStep(request())}>
+          <Show
+            when={mergeNextStep(request(), {
+              canReviewThreads: props.canReviewThreads,
+            })}
+          >
             {(step: () => MergeNextStep) => (
               <Field label="Next step" value={step().detail} tone={step().tone} url={step().url} />
             )}
@@ -485,6 +494,7 @@ export default Plugin.define({
         equals: (a, b) => a.directory === b.directory && a.key === b.key,
       });
       const snapshot = createMemo(() => snapshotOf(place()));
+      const items = createMemo(() => sessionItems(inboxOf(place().directory), props.session.id));
       const forge = createMemo(() => snapshotForge(snapshot(), forgeFor(place().directory)));
       const noun = createMemo(() => requestNoun(forge()));
       const ready = createMemo(() => cleanupReadyOf(snapshot()));
@@ -540,7 +550,7 @@ export default Plugin.define({
               when={found()}
               fallback={
                 <div class={`fk-pre ${snapshot().error ? 'fk-error' : 'fk-muted'}`}>
-                  {detailsMessage(snapshot(), forgeFor(place().directory))}
+                  {detailsMessage(snapshot(), forgeFor(place().directory), items())}
                 </div>
               }
             >
@@ -577,7 +587,11 @@ export default Plugin.define({
                   </Show>
                   <For each={newestRequestsFirst(lookup().requests)}>
                     {(request) => (
-                      <RequestDetails request={request} head={lookup().repository?.head} />
+                      <RequestDetails
+                        request={request}
+                        head={lookup().repository?.head}
+                        canReviewThreads={hasThreadReviewItem(items(), request.url)}
+                      />
                     )}
                   </For>
                   <Show when={snapshot().error}>

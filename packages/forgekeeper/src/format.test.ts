@@ -264,7 +264,17 @@ describe('footerSegments', () => {
     const before = snapshot([blocked]);
     expect(text(before)).toContain('resolve threads → Set to auto-merge');
     expect(detailsMessage(before)).toContain('select Set to auto-merge in GitLab when available');
-    expect(detailsMessage(before)).toContain('choose Review blocking threads');
+    expect(detailsMessage(before)).not.toContain('choose Review blocking threads');
+    expect(
+      detailsMessage(before, undefined, [
+        { url: blocked.url, kind: 'merge-blocked', mergeBlocker: 'threads', canAct: true },
+      ]),
+    ).toContain('choose Review blocking threads');
+    expect(
+      detailsMessage(before, undefined, [
+        { url: blocked.url, kind: 'merge-blocked', mergeBlocker: 'threads', canAct: false },
+      ]),
+    ).not.toContain('choose Review blocking threads');
     expect(responsiveFooterSegments(before, 30).map((segment) => segment.text)).toContain(
       'threads → auto-merge',
     );
