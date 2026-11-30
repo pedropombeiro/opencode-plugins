@@ -1,0 +1,511 @@
+import { createHash } from 'node:crypto';
+import { describe, expect, test } from 'bun:test';
+import {
+  approvalCount,
+  approvalDetails,
+  approvalsSatisfied,
+  approvalStatusData,
+  autoMergeCandidate,
+  autoMergeDetail,
+  discussionBlocker,
+  mergeBlockedReason,
+  mergeBlockedState,
+  mergeBlocker,
+  mergeNextStep,
+  newestRequestsFirst,
+  readyToMerge,
+  reviewIndicators,
+  waitingOn,
+} from './legacy.ts';
+import type {
+  GitHubPullRequest,
+  GitLabMergeRequest,
+  ReviewerApproval,
+  UnresolvedDiscussion,
+} from './types.ts';
+
+const gitlabMr = (overrides: Partial<GitLabMergeRequest> = {}): GitLabMergeRequest => ({
+  forge: 'gitlab',
+  iid: '42',
+  title: 'Add readiness engine',
+  url: 'https://gitlab.com/group/project/-/merge_requests/42',
+  state: 'opened',
+  draft: false,
+  conflicts: false,
+  conflictsKnown: true,
+  approved: true,
+  hasApprovals: true,
+  approvalRequirementsSatisfied: true,
+  awaitingReviewers: [],
+  reviewersComplete: true,
+  approvalsComplete: true,
+  targetProject: 'group/project',
+  targetBranch: 'main',
+  headSha: 'abc123',
+  autoMergeEnabled: false,
+  autoMergeAvailable: true,
+  mergeStatus: 'MERGEABLE',
+  unresolvedThreads: 0,
+  threadsComplete: true,
+  ...overrides,
+});
+
+const githubPr = (overrides: Partial<GitHubPullRequest> = {}): GitHubPullRequest => ({
+  forge: 'github',
+  iid: '7',
+  title: 'Add readiness engine',
+  url: 'https://github.com/owner/repo/pull/7',
+  state: 'opened',
+  draft: false,
+  conflicts: false,
+  conflictsKnown: true,
+  approved: true,
+  reviewDecision: 'APPROVED',
+  awaitingReviewers: [],
+  reviewersComplete: true,
+  approvalsComplete: true,
+  targetProject: 'owner/repo',
+  targetBranch: 'main',
+  headSha: 'def456',
+  unresolvedThreads: 0,
+  threadsComplete: true,
+  ...overrides,
+});
+
+const digestOf = (
+  request: GitLabMergeRequest | GitHubPullRequest,
+  approvers: readonly ReviewerApproval[],
+) =>
+  createHash('sha256')
+    .update(JSON.stringify(approvalStatusData(request, approvers)))
+    .digest('hex');
+
+describe('legacy GitLab approval status & readiness projections', () => {
+  test('approvalsSatisfied respects missingRules, approvalsLeft, NOT_APPROVED, and approvalRequirementsSatisfied', () => {
+    expect(approvalsSatisfied(gitlabMr())).toBe(true);
+    expect(
+      approvalsSatisfied(
+        gitlabMr({
+          missingRules: [{ name: 'Code Owners', required: 1, eligibleReviewers: [], eligible: [] }],
+        }),
+      ),
+    ).toBe(false);
+    expect(approvalsSatisfied(gitlabMr({ approvalsLeft: 1 }))).toBe(false);
+    expect(approvalsSatisfied(gitlabMr({ mergeStatus: 'NOT_APPROVED' }))).toBe(false);
+    expect(
+      approvalsSatisfied(
+        gitlabMr({
+          approvalRequirementsSatisfied: true,
+          approved: false,
+          awaitingReviewers: ['bob'],
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      approvalsSatisfied(
+        gitlabMr({
+          approvalRequirementsSatisfied: null,
+          approved: true,
+          awaitingReviewers: [],
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      approvalsSatisfied(
+        gitlabMr({
+          approvalRequirementsSatisfied: null,
+          approved: true,
+          awaitingReviewers: ['bob'],
+        }),
+      ),
+    ).toBe(false);
+  });
+
+  test('mergeBlocker maps GitLab discussion and detailed merge statuses', () => {
+    expect(mergeBlocker(gitlabMr({ mergeStatus: 'DISCUSSIONS_NOT_RESOLVED' }))).toBe('threads');
+    expect(
+      mergeBlocker(gitlabMr({ discussionResolutionRequired: true, unresolvedThreads: 1 })),
+    ).toBe('threads');
+    expect(mergeBlocker(gitlabMr({ mergeStatus: 'NEED_REBASE' }))).toBe('rebase');
+    expect(mergeBlocker(gitlabMr({ mergeStatus: 'JIRA_ASSOCIATION_MISSING' }))).toBe('jira');
+    expect(mergeBlocker(gitlabMr({ mergeStatus: 'EXTERNAL_STATUS_CHECKS' }))).toBe('status-checks');
+    expect(mergeBlocker(gitlabMr({ mergeStatus: 'BLOCKED_STATUS' }))).toBe('blocked');
+    expect(mergeBlocker(gitlabMr({ mergeStatus: 'MERGEABLE' }))).toBeUndefined();
+  });
+
+  test('autoMergeCandidate and readyToMerge preserve tri-state transitions across polls (true -> undefined -> true)', () => {
+    const ready = gitlabMr({
+      mergeStatus: 'CI_STILL_RUNNING',
+      pipeline: { status: 'RUNNING', label: 'running' },
+      autoMergeEnabled: false,
+      autoMergeAvailable: true,
+    });
+    const transientUnknown = gitlabMr({
+      ...ready,
+      conflictsKnown: false,
+    });
+    const unknownThreads = gitlabMr({
+      ...ready,
+      threadsComplete: false,
+    });
+    const unknownAutoMergeAvailability = gitlabMr({
+      ...ready,
+      autoMergeAvailable: undefined,
+    });
+    const unavailable = gitlabMr({
+      ...ready,
+      autoMergeAvailable: false,
+    });
+
+    expect(autoMergeCandidate(ready)).toBe(true);
+    expect(readyToMerge(ready)).toBe(true);
+    expect(readyToMerge(transientUnknown)).toBeUndefined();
+    expect(readyToMerge(unknownThreads)).toBeUndefined();
+    expect(readyToMerge(unknownAutoMergeAvailability)).toBeUndefined();
+    expect(readyToMerge(unavailable)).toBe(false);
+
+    // Simulating lifecycle-watch's `previous?.readyToMerge` retention across true -> undefined -> true:
+    const polls = [ready, transientUnknown, ready];
+    let remembered: boolean | undefined;
+    const emissions: number[] = [];
+    for (const [index, poll] of polls.entries()) {
+      const observed = readyToMerge(poll);
+      if (observed === true && remembered !== true) emissions.push(index);
+      remembered = observed ?? remembered;
+    }
+    expect(emissions).toEqual([0]);
+  });
+
+  test('autoMergeDetail, approvalCount, waitingOn, and reviewIndicators', () => {
+    expect(autoMergeDetail(gitlabMr({ autoMergeEnabled: true }))).toBe('Auto-merge: set');
+    expect(
+      autoMergeDetail(
+        gitlabMr({ autoMergeEnabled: true, mergeStatus: 'DISCUSSIONS_NOT_RESOLVED' }),
+      ),
+    ).toBe('Auto-merge: set (blocked by unresolved threads)');
+    expect(autoMergeDetail(gitlabMr({ autoMergeEnabled: true, mergeStatus: 'NEED_REBASE' }))).toBe(
+      'Auto-merge: set (blocked: need rebase)',
+    );
+
+    expect(
+      approvalCount(
+        gitlabMr({
+          approvalRequirementsSatisfied: false,
+          approvalsLeft: 1,
+          approvers: [{ username: 'alice' }, { username: 'GitLabDuo', bot: true, automated: true }],
+        }),
+      ),
+    ).toEqual({
+      text: '1 approval · 1 more needed',
+      compact: '1 ✓ +1',
+      tone: 'muted',
+      optional: true,
+    });
+    expect(
+      approvalCount(gitlabMr({ approvalRequirementsSatisfied: true, approvalsLeft: 1 })),
+    ).toBeUndefined();
+
+    expect(waitingOn(gitlabMr({ mergeTrainIndex: 0 }))).toEqual({
+      text: 'merge train #1',
+      tone: 'muted',
+      optional: true,
+    });
+    expect(waitingOn(gitlabMr({ autoMergeEnabled: true }))).toEqual({
+      text: 'auto-merge set',
+      tone: 'success',
+      optional: true,
+    });
+    expect(
+      waitingOn(gitlabMr({ autoMergeEnabled: true, mergeStatus: 'DISCUSSIONS_NOT_RESOLVED' })),
+    ).toEqual({
+      text: 'auto-merge blocked',
+      compact: 'auto-merge ⛔',
+      tone: 'warning',
+      optional: true,
+    });
+    expect(
+      reviewIndicators(
+        gitlabMr({ approved: true, awaitingReviewers: [], mergeStatus: 'NEED_REBASE' }),
+      ),
+    ).toEqual([
+      { text: 'approved', tone: 'success' },
+      { text: 'needs rebase', tone: 'warning', optional: true },
+    ]);
+  });
+});
+
+describe('legacy mergeBlockedState, mergeBlockedReason, mergeNextStep, and newestRequestsFirst', () => {
+  test('discussionBlocker and mergeBlockedState distinguish undefined, none, and blocker reasons', () => {
+    expect(
+      discussionBlocker(githubPr({ unresolvedThreads: 1, discussionResolutionRequired: true })),
+    ).toBe('threads');
+    expect(
+      discussionBlocker(githubPr({ unresolvedThreads: 1, discussionResolutionRequired: false })),
+    ).toBe('none');
+    expect(
+      discussionBlocker(
+        githubPr({ unresolvedThreads: 1, discussionResolutionRequired: undefined }),
+      ),
+    ).toBeUndefined();
+    expect(discussionBlocker(githubPr({ unresolvedThreads: 0, threadsComplete: false }))).toBe(
+      undefined,
+    );
+
+    expect(mergeBlockedState(gitlabMr({ draft: true }))).toBe('none');
+    expect(mergeBlockedState(gitlabMr({ conflictsKnown: false }))).toBeUndefined();
+    expect(mergeBlockedState(gitlabMr({ duoReviewState: 'REVIEW_STARTED' }))).toBeUndefined();
+    expect(
+      mergeBlockedState(githubPr({ copilotReview: { requested: true, comments: 0 } })),
+    ).toBeUndefined();
+    expect(
+      mergeBlockedState(
+        gitlabMr({ mergeStatus: 'DISCUSSIONS_NOT_RESOLVED', unresolvedThreads: 1 }),
+      ),
+    ).toBe('threads');
+    expect(
+      mergeBlockedReason(gitlabMr({ mergeStatus: 'MERGEABLE', unresolvedThreads: 0 })),
+    ).toBeUndefined();
+
+    // Poll sequence threads -> undefined -> threads must not re-emit in lifecycle-watch:
+    const blocked = gitlabMr({
+      mergeStatus: 'DISCUSSIONS_NOT_RESOLVED',
+      unresolvedThreads: 1,
+      discussionResolutionRequired: true,
+    });
+    const transient = gitlabMr({ ...blocked, conflictsKnown: false });
+    const polls = [blocked, transient, blocked];
+    let remembered: ReturnType<typeof mergeBlockedState>;
+    const emissions: number[] = [];
+    for (const [index, poll] of polls.entries()) {
+      const observed = mergeBlockedState(poll);
+      if (observed && observed !== 'none' && remembered !== observed) emissions.push(index);
+      remembered = observed ?? remembered;
+    }
+    expect(emissions).toEqual([0]);
+  });
+
+  test('mergeNextStep respects canReviewThreads and GitLab auto-merge availability', () => {
+    const blockedMr = gitlabMr({
+      mergeStatus: 'DISCUSSIONS_NOT_RESOLVED',
+      unresolvedThreads: 2,
+      discussionResolutionRequired: true,
+      autoMergeEnabled: false,
+    });
+    expect(mergeNextStep(blockedMr)).toEqual({
+      text: 'resolve threads → Set to auto-merge',
+      compact: 'threads → auto-merge',
+      tone: 'warning',
+      essential: true,
+      detail:
+        'Resolve the blocking threads, then select Set to auto-merge in GitLab when available.',
+    });
+    expect(mergeNextStep(blockedMr, { canReviewThreads: true })?.detail).toBe(
+      'Resolve the blocking threads, then select Set to auto-merge in GitLab when available. In /forge-feedback, select the merge-blocked item and choose Review blocking threads.',
+    );
+
+    const blockedPr = githubPr({
+      unresolvedThreads: 1,
+      discussionResolutionRequired: true,
+    });
+    expect(mergeNextStep(blockedPr, { canReviewThreads: false })).toEqual({
+      text: 'resolve threads',
+      compact: 'resolve threads',
+      tone: 'warning',
+      essential: true,
+      detail: 'Resolve the blocking threads.',
+    });
+
+    const readyMr = gitlabMr({ autoMergeEnabled: false, autoMergeAvailable: true });
+    expect(mergeNextStep(readyMr)).toEqual({
+      text: 'Set to auto-merge',
+      tone: 'warning',
+      essential: true,
+      url: readyMr.url,
+      detail: 'Open the merge request in GitLab and select Set to auto-merge.',
+    });
+
+    expect(mergeNextStep(githubPr())).toBeUndefined();
+  });
+
+  test('newestRequestsFirst sorts descending by updatedAt with missing timestamps last', () => {
+    const older = gitlabMr({ iid: '1', updatedAt: '2026-01-01T00:00:00Z' });
+    const newer = gitlabMr({ iid: '2', updatedAt: '2026-02-01T00:00:00Z' });
+    const missing = gitlabMr({ iid: '3', updatedAt: undefined });
+    expect(newestRequestsFirst([missing, older, newer]).map((item) => item.iid)).toEqual([
+      '2',
+      '1',
+      '3',
+    ]);
+  });
+});
+
+describe('legacy approvalDetails and approvalStatusData serialization', () => {
+  test('approvalDetails formats every status line consistently', () => {
+    expect(
+      approvalDetails(
+        gitlabMr({
+          draft: true,
+          conflicts: true,
+          conflictsKnown: true,
+          unresolvedThreads: 1,
+          threadsComplete: false,
+          awaitingReviewers: ['alice', 'bob'],
+          changesRequested: true,
+          reviewersComplete: false,
+          approvalsComplete: false,
+          pipeline: { status: 'RUNNING', label: 'running' },
+        }),
+      ),
+    ).toEqual([
+      'The MR is still a draft.',
+      'The MR has merge conflicts.',
+      '1+ unresolved threads remain.',
+      'Still awaiting review from @alice, @bob.',
+      'A reviewer requested changes.',
+      'Reviewer list is incomplete.',
+      'Approval list is incomplete.',
+      'The pipeline is still running.',
+    ]);
+
+    expect(
+      approvalDetails(
+        githubPr({
+          conflictsKnown: false,
+          unresolvedThreads: 1,
+          threadsComplete: true,
+          reviewDecision: 'CHANGES_REQUESTED',
+          pipeline: {
+            status: 'FAILED',
+            label: '1 check failed',
+            failedJobs: [{ name: 'test' }],
+          },
+        }),
+      ),
+    ).toEqual([
+      'The PR mergeability is still being checked.',
+      '1 unresolved thread remains.',
+      'A reviewer requested changes.',
+      'The checks has failed jobs.',
+    ]);
+  });
+
+  test('approvalStatusData preserves exact key order, unknown sentinels, skipped discussions, and stable digest', () => {
+    const request = gitlabMr({
+      conflictsKnown: false,
+      reviewersComplete: false,
+      approvalsComplete: true,
+      approvalRequirementsSatisfied: null,
+      changesRequested: undefined,
+      pipeline: {
+        id: 'gid://gitlab/Ci::Pipeline/1',
+        status: 'FAILED',
+        label: 'failed',
+        running: false,
+        failedJobs: [{ name: 'rspec' }],
+        failedJobsComplete: true,
+      },
+    });
+    const approvers: ReviewerApproval[] = [
+      { id: 'gid://gitlab/User/2', username: 'Bob' },
+      { username: 'GitLabDuo', bot: true, automated: true },
+    ];
+    const discussions: UnresolvedDiscussion[] = [
+      {
+        id: 'd1',
+        url: 'https://gitlab.com/group/project/-/merge_requests/42#note_1',
+        notes: [
+          {
+            id: '1',
+            url: 'https://gitlab.com/group/project/-/merge_requests/42#note_1',
+            username: 'alice',
+            bot: false,
+            body: 'Please rename this',
+            createdAt: '2026-01-01T00:00:00Z',
+            path: 'src/index.ts',
+            line: 12,
+          },
+        ],
+      },
+      {
+        id: 'd2',
+        incomplete: true,
+        notes: [
+          {
+            id: '2',
+            username: 'bob',
+            bot: false,
+            body: 'Hidden when incomplete',
+          },
+        ],
+      },
+    ];
+
+    const data = approvalStatusData(request, approvers, discussions) as Record<string, unknown>;
+    expect(Object.keys(data)).toEqual([
+      'url',
+      'title',
+      'state',
+      'draft',
+      'headSha',
+      'conflicts',
+      'unresolvedThreads',
+      'threadsComplete',
+      'awaitingReviewers',
+      'awaitingReviewersScope',
+      'reviewersComplete',
+      'approvalsComplete',
+      'approved',
+      'changesRequested',
+      'approvalRequirementsSatisfied',
+      'hasHumanApprovals',
+      'mergeStatus',
+      'autoMergeEnabled',
+      'pipeline',
+      'approvers',
+      'unresolvedDiscussions',
+      'details',
+    ]);
+    expect(data.conflicts).toBe('unknown');
+    expect(data.awaitingReviewers).toBe('unknown');
+    expect(data.approved).toBe('unknown');
+    expect(data.changesRequested).toBe('unknown');
+    expect(data.approvalRequirementsSatisfied).toBe('unknown');
+    expect(data.hasHumanApprovals).toBe('unknown');
+    expect(data.unresolvedDiscussions).toEqual([
+      {
+        id: 'd1',
+        url: 'https://gitlab.com/group/project/-/merge_requests/42#note_1',
+        notes: [
+          {
+            id: '1',
+            url: 'https://gitlab.com/group/project/-/merge_requests/42#note_1',
+            username: 'alice',
+            bot: false,
+            body: 'Please rename this',
+            createdAt: '2026-01-01T00:00:00Z',
+            path: 'src/index.ts',
+            line: 12,
+          },
+        ],
+      },
+      {
+        id: 'd2',
+        skipped: 'Complete replies could not be verified',
+        notes: [],
+      },
+    ]);
+
+    // Adding optional readiness-only fields (like `canMerge` or `pendingHumanReviewers`)
+    // must keep the serialized digest byte-identical.
+    const baselineDigest = digestOf(request, approvers);
+    const enrichedDigest = digestOf(
+      {
+        ...request,
+        canMerge: true,
+        pendingHumanReviewers: [{ id: 'gid://gitlab/User/3', username: 'carol' }],
+      },
+      approvers,
+    );
+    expect(enrichedDigest).toBe(baselineDigest);
+  });
+});
