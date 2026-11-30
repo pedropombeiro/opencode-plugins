@@ -1,30 +1,91 @@
 import { once } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
-import { createServer } from 'node:http';
+import { createServer, type ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 export type SelectSession = (sessionID: string) => Promise<boolean> | boolean;
+export type OpenSessionResult = 'ok' | 'not-found' | 'wrong-directory';
+export type OpenSession = (sessionID: string) => Promise<OpenSessionResult> | OpenSessionResult;
 
-export async function createNavigation(select: SelectSession, waiting: Set<string>) {
+export interface NavigationOptions {
+  directory?: () => string | undefined;
+  open?: OpenSession;
+}
+
+const SESSION_ID_PATTERN = /^ses[a-zA-Z0-9_-]+$/;
+
+function sendJson(response: ServerResponse, status: number, body: unknown): void {
+  response.writeHead(status).end(JSON.stringify(body));
+}
+
+export async function createNavigation(
+  select: SelectSession,
+  waiting: Set<string>,
+  options?: NavigationOptions,
+) {
   const folder = mkdtempSync(join(tmpdir(), 'oc-tmux-'));
   const socket = join(folder, 's');
   const server = createServer(async (request, response) => {
     response.setHeader('Content-Type', 'application/json');
-    if (request.method === 'GET' && request.url === '/waiting') {
-      response.end(JSON.stringify([...waiting].sort()));
+    const url = request.url ?? '';
+
+    if (request.method === 'GET' && url === '/waiting') {
+      sendJson(response, 200, [...waiting].sort());
       return;
     }
-    const sessionID = request.url?.match(/^\/select\/(ses[a-zA-Z0-9_-]+)$/)?.[1];
+
+    if (request.method === 'GET' && url === '/info') {
+      sendJson(response, 200, {
+        directory: options?.directory?.() ?? null,
+        waiting: [...waiting].sort(),
+      });
+      return;
+    }
+
+    if (url.startsWith('/open/')) {
+      if (request.method !== 'POST') {
+        sendJson(response, 405, false);
+        return;
+      }
+      const rawID = url.slice('/open/'.length);
+      if (!SESSION_ID_PATTERN.test(rawID)) {
+        sendJson(response, 400, false);
+        return;
+      }
+      try {
+        if (options?.open) {
+          const outcome = await options.open(rawID);
+          switch (outcome) {
+            case 'ok':
+              sendJson(response, 200, true);
+              return;
+            case 'not-found':
+              sendJson(response, 404, false);
+              return;
+            case 'wrong-directory':
+              sendJson(response, 422, false);
+              return;
+          }
+        }
+        const selected = (await select(rawID)) === true;
+        sendJson(response, selected ? 200 : 502, selected);
+      } catch {
+        sendJson(response, 502, false);
+      }
+      return;
+    }
+
+    const sessionID = url.match(/^\/select\/(ses[a-zA-Z0-9_-]+)$/)?.[1];
     if (request.method !== 'POST' || !sessionID || !waiting.has(sessionID)) {
-      response.writeHead(404).end('false');
+      sendJson(response, 404, false);
       return;
     }
     try {
       const selected = (await select(sessionID)) === true;
-      response.writeHead(selected ? 200 : 502).end(JSON.stringify(selected));
+      sendJson(response, selected ? 200 : 502, selected);
     } catch {
-      response.writeHead(502).end('false');
+      sendJson(response, 502, false);
     }
   });
   const cleanup = () => rmSync(folder, { recursive: true, force: true });

@@ -65,4 +65,56 @@ describe('waiting session navigation', () => {
       await bridge.close();
     }
   });
+
+  test('exposes directory info and opens non-waiting sessions with 4xx/5xx status codes', async () => {
+    const opened: string[] = [];
+    const waiting = new Set(['ses_waiting']);
+    const bridge = await createNavigation(() => true, waiting, {
+      directory: () => '/Users/example/project',
+      open: (sessionID) => {
+        if (sessionID === 'ses_missing') return 'not-found';
+        if (sessionID === 'ses_other_dir') return 'wrong-directory';
+        if (sessionID === 'ses_boom') throw new Error('TUI unavailable');
+        opened.push(sessionID);
+        return 'ok';
+      },
+    });
+    try {
+      expect(await call(bridge.socket, '/info')).toEqual({
+        status: 200,
+        body: { directory: '/Users/example/project', waiting: ['ses_waiting'] },
+      });
+      expect(await call(bridge.socket, '/open/ses_orphaned', 'POST')).toEqual({
+        status: 200,
+        body: true,
+      });
+      expect(opened).toEqual(['ses_orphaned']);
+      expect(await call(bridge.socket, '/select/ses_orphaned', 'POST')).toEqual({
+        status: 404,
+        body: false,
+      });
+      expect(await call(bridge.socket, '/open/ses_missing', 'POST')).toEqual({
+        status: 404,
+        body: false,
+      });
+      expect(await call(bridge.socket, '/open/ses_other_dir', 'POST')).toEqual({
+        status: 422,
+        body: false,
+      });
+      expect(await call(bridge.socket, '/open/ses_boom', 'POST')).toEqual({
+        status: 502,
+        body: false,
+      });
+      expect(await call(bridge.socket, '/open/not-a-session', 'POST')).toEqual({
+        status: 400,
+        body: false,
+      });
+      expect(await call(bridge.socket, '/open/ses_orphaned', 'GET')).toEqual({
+        status: 405,
+        body: false,
+      });
+    } finally {
+      await bridge.close();
+    }
+  });
 });
