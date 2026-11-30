@@ -39,11 +39,11 @@ export const reference = (request: ReviewRequest) => traitsOf(request).reference
 
 export function mergeBlockedReason(request: ReviewRequest): MergeBlockerReason | undefined {
   if (request.state !== 'opened' || request.draft) return undefined;
-  if (!approvalsComplete(request) || request.awaitingReviewers.length > 0) return undefined;
+  if (!approvalsComplete(request)) return undefined;
   const forgeTraits = traitsOf(request);
   const satisfied = forgeTraits.approvalsSatisfied
     ? forgeTraits.approvalsSatisfied(request)
-    : request.approved;
+    : request.approved && request.awaitingReviewers.length === 0;
   if (!satisfied) return undefined;
   if (!request.conflictsKnown || request.conflicts) return undefined;
   if (changesRequestedState(request) === true) return undefined;

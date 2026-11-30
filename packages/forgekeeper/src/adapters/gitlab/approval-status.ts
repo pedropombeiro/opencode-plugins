@@ -66,11 +66,11 @@ function needsApproval(request: GitLabMergeRequest): boolean {
 }
 
 export function approvalsSatisfied(request: GitLabMergeRequest): boolean {
-  if (needsApproval(request) || request.approvalRequirementsSatisfied === false) return false;
-  if (request.approved) return true;
+  if (needsApproval(request)) return false;
+  // An assigned reviewer can still be pending after GitLab's approval rules are satisfied.
   return (
-    request.approvalRequirementsSatisfied === true &&
-    (request.hasApprovals === true || request.autoMergeEnabled === true)
+    request.approvalRequirementsSatisfied ??
+    (request.approved && request.awaitingReviewers.length === 0)
   );
 }
 

@@ -2367,20 +2367,22 @@ describe('reviewer approval notifications and automation', () => {
     }
   });
 
-  test('runs a restricted merge-unblock turn for a thread-blocked MR and resolves verified discussions', async () => {
+  test('runs a restricted merge-unblock turn when required approvals are satisfied but an assigned reviewer is pending', async () => {
     const forge = new StatusForge();
     const url = 'https://gitlab.com/group/project/-/merge_requests/275286';
     const claims = createReviewClaims(':memory:');
     forge.set('group/project', '275286', {
       draft: false,
       sourceBranch: 'other-mr-branch',
-      approved: true,
+      approved: false,
       hasApprovals: true,
       approvalRequirementsSatisfied: true,
+      approvalsLeft: 0,
       approvers: [{ id: 'human-1', username: 'rzwambag' }],
+      awaitingReviewers: ['other'],
       reviewersComplete: true,
       approvalsComplete: true,
-      autoMergeEnabled: true,
+      autoMergeEnabled: false,
       unresolvedThreads: 1,
       threadsComplete: true,
       mergeStatus: 'DISCUSSIONS_NOT_RESOLVED',
@@ -2420,7 +2422,7 @@ describe('reviewer approval notifications and automation', () => {
       expect(blockedItem).toMatchObject({
         kind: 'merge-blocked',
         mergeBlocker: 'threads',
-        title: '!275286 has auto-merge set but is blocked by unresolved threads',
+        title: '!275286 is approved but blocked from merging by unresolved threads',
         canAct: true,
       });
 
