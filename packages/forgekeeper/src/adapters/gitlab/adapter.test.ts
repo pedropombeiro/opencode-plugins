@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'bun:test';
-import { reviewIndicators } from '../../../../_merge-readiness/src/index.ts';
 import { footerSegments } from '../../format';
 import { mergeBlockedReason } from '../../forges';
 import { ForgeError, pipelineFails, type GitLabMergeRequest } from '../../forge';
@@ -392,7 +391,7 @@ describe('GitLabForge.findByNumber', () => {
       },
     });
     const mr = await new GitLabForge(graphql).findByNumber(projects, '1');
-    const texts = reviewIndicators(mr!).map((indicator) => indicator.text);
+    const texts = (gitlabTraits.reviewIndicators?.(mr!) ?? []).map((indicator) => indicator.text);
     expect(mr?.awaitingReviewers).toEqual([]);
     expect(mr?.missingRules?.[0]?.eligibleReviewers).toEqual(['richard']);
     expect(gitlabTraits.details(mr!)).toContain(

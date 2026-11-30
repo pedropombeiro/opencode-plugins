@@ -1,11 +1,8 @@
 import {
-  approvalsSatisfied,
   autoMergeDetail,
   classifyGitLabError,
   createGitLabSource,
-  gitlabApprovalStatusFields,
   isGitLabHost,
-  mergeBlocker,
   parseGitLabUrl,
   query,
   readyToMerge,
@@ -254,7 +251,6 @@ export const gitlabTraits: ForgeTraits<GitLabMergeRequest, GitLabForge> = {
   noun: 'MR',
   fullNoun: 'merge request',
   ci: 'pipeline',
-  // Self-managed instances are usually named gitlab.<domain>.
   recognizes: isGitLabHost,
   open: (run, directory) =>
     new GitLabForge(
@@ -272,11 +268,8 @@ export const gitlabTraits: ForgeTraits<GitLabMergeRequest, GitLabForge> = {
   titleReferences: (title) => prefixReferences(title, '!'),
   indicators: () => [],
   reviewIndicators,
-  approvalsSatisfied,
-  mergeBlocker,
   readyToMerge,
   hasRequestedChanges: (request) => request.changesRequested,
-  approvalStatus: gitlabApprovalStatusFields,
   details(request) {
     const requirements =
       request.approvalRequirementsSatisfied === null
