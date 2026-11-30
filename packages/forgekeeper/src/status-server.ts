@@ -5,7 +5,9 @@ import { createFeedbackDiscovery, DISCOVERY_INTERVAL } from './feedback-discover
 import {
   createFeedbackInbox,
   isApproval,
+  isApprovalFollowUp,
   isLifecycle,
+  isMergeBlocked,
   type FeedbackItem,
   type InboxState,
 } from './feedback-inbox';
@@ -50,9 +52,10 @@ import {
   createAutomationHost,
   type AutomationDependencies,
   type MarkReadyInvocation,
+  type ResolveDiscussionInvocation,
 } from './review-automation-host';
 import { createReviewMonitoring } from './review-monitoring';
-import { APPROVAL_TOOLS } from './review-preparation';
+import { APPROVAL_ONLY_TOOLS, APPROVAL_TOOLS, UNBLOCK_TOOLS } from './review-preparation';
 import { REQUEST_INTERVAL } from './review-request-watch';
 import type { CleanupProgress, Notice } from './rpc';
 import {
@@ -393,6 +396,10 @@ export async function setupStatus(
     watchesApprover,
     watchesApprovalItem,
     markedReady: (ref) => statusCache.invalidate(requestKey(ref)),
+    discussionResolved: (ref) => {
+      statusCache.invalidate(requestKey(ref));
+      feedbackCache.invalidate(requestKey(ref));
+    },
     sessionsCleanedUp: (sessionIDs, options) => host.sessionsCleanedUp?.(sessionIDs, options),
     signal: automationController.signal,
   });
@@ -871,7 +878,13 @@ export async function setupStatus(
       if (isApproval(started.item)) {
         if (event.tools) {
           for (const name of Object.keys(event.tools)) {
-            if (!APPROVAL_TOOLS.has(name)) delete event.tools[name];
+            if (!APPROVAL_ONLY_TOOLS.has(name)) delete event.tools[name];
+          }
+        }
+      } else if (isMergeBlocked(started.item)) {
+        if (event.tools) {
+          for (const name of Object.keys(event.tools)) {
+            if (!UNBLOCK_TOOLS.has(name)) delete event.tools[name];
           }
         }
       } else {
@@ -890,11 +903,11 @@ export async function setupStatus(
     async approvalTurn(sessionID: string): Promise<boolean> {
       try {
         const record = await automationHost.preparationFor(sessionID);
-        return !!record && isApproval(record.item);
+        return !!record && isApprovalFollowUp(record.item);
       } catch {
         try {
           const active = (await automationHost.restorable()).some(
-            (record) => record.item.sessionID === sessionID && isApproval(record.item),
+            (record) => record.item.sessionID === sessionID && isApprovalFollowUp(record.item),
           );
           return active;
         } catch {
@@ -906,6 +919,8 @@ export async function setupStatus(
       tracked(automationHost.approvalStatus(sessionID, signal)),
     markApprovalReady: (invocation: MarkReadyInvocation): Promise<string> =>
       tracked(automationHost.markApprovalReady(invocation)),
+    resolveApprovalDiscussion: (invocation: ResolveDiscussionInvocation): Promise<string> =>
+      tracked(automationHost.resolveApprovalDiscussion(invocation)),
     // Keeps a linked session's task in its compaction, so the summary, and
     // the requests after it, still have the findings to act on.
     async prepareCompaction(event: { sessionID: string; messages: unknown[] }) {

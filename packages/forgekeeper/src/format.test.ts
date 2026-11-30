@@ -222,6 +222,27 @@ describe('footerSegments', () => {
     expect(text(targets([mr()], failed))).toBe(
       '!4281 · CI failed · 2 unresolved threads · 1 unavailable',
     );
+    expect(
+      text(
+        targets([
+          mr({
+            iid: '10',
+            approved: true,
+            approvalRequirementsSatisfied: true,
+            pipeline: { status: 'SUCCESS', label: 'passed' },
+            unresolvedThreads: 1,
+            mergeStatus: 'DISCUSSIONS_NOT_RESOLVED',
+          }),
+          mr({
+            iid: '11',
+            approved: true,
+            approvalRequirementsSatisfied: true,
+            pipeline: { status: 'SUCCESS', label: 'passed' },
+            unresolvedThreads: 0,
+          }),
+        ]),
+      ),
+    ).toBe('2 MRs · 1 merge blocked · 2 approved');
   });
 
   test('shows only the state of a merged or closed session target', () => {
@@ -420,6 +441,7 @@ describe('waitingOn', () => {
   const ready = {
     approved: true,
     approvalRequirementsSatisfied: true,
+    unresolvedThreads: 0,
     pipeline: { status: 'SUCCESS', label: 'passed' },
   };
   const noRequiredApprovals = { ...ready, approved: false, approvalsRequired: 0, approvalsLeft: 0 };
@@ -446,8 +468,32 @@ describe('waitingOn', () => {
         pipeline: { status: 'SUCCESS', label: 'passed with warnings' },
       },
     ],
+    [
+      'auto-merge blocked',
+      {
+        ...ready,
+        autoMergeEnabled: true,
+        unresolvedThreads: 1,
+        discussionResolutionRequired: true,
+        awaitingReviewers: ['optional'],
+      },
+    ],
+    ['auto-merge set', { ...ready, autoMergeEnabled: true, unresolvedThreads: 1 }],
+    [
+      'auto-merge blocked',
+      { ...ready, autoMergeEnabled: true, mergeStatus: 'DISCUSSIONS_NOT_RESOLVED' },
+    ],
+    ['auto-merge blocked', { ...ready, autoMergeEnabled: true, mergeStatus: 'NEED_REBASE' }],
+    ['needs rebase', { ...ready, mergeStatus: 'NEED_REBASE' }],
+    ['missing Jira issue', { ...ready, mergeStatus: 'JIRA_ASSOCIATION_MISSING' }],
+    ['status checks pending', { ...ready, mergeStatus: 'EXTERNAL_STATUS_CHECKS' }],
+    ['merge blocked', { ...ready, mergeStatus: 'BLOCKED_STATUS' }],
   ] as Array<[string, Partial<GitLabMergeRequest>]>)('says %s', (expected, overrides) => {
-    expect(waitingOn(mr(overrides))?.text).toBe(expected);
+    const indicator = waitingOn(mr(overrides));
+    expect(indicator?.text).toBe(expected);
+    if (expected === 'auto-merge blocked') {
+      expect(indicator?.compact).toBe('auto-merge ⛔');
+    }
   });
 
   test.each([

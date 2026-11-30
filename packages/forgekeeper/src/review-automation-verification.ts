@@ -1,6 +1,6 @@
 import type { Plugin } from '@opencode/plugin';
 import { matchesApproval } from './approval-watch';
-import { isApproval, type FeedbackItem, type InboxState } from './feedback-inbox';
+import { isApproval, isMergeBlocked, type FeedbackItem, type InboxState } from './feedback-inbox';
 import {
   approvalsComplete,
   approversOf,
@@ -11,7 +11,14 @@ import {
   type ReviewRef,
   type ReviewRequest,
 } from './forge';
-import { parseReference, parseUrl, requestNoun, traitsOf, type ForgeCatalog } from './forges';
+import {
+  mergeBlockedReason,
+  parseReference,
+  parseUrl,
+  requestNoun,
+  traitsOf,
+  type ForgeCatalog,
+} from './forges';
 import { isJobFailure } from './job-investigation';
 import type { AutomationRule } from './options';
 import {
@@ -20,6 +27,7 @@ import {
   type AutomationStatus,
   type PipelineFailures,
   type ReviewFinding,
+  type UnblockContext,
   type VerifiedApproval,
 } from './review-automation';
 import type { createReviewClaims } from './review-claim';
@@ -58,6 +66,8 @@ export interface AutomationEnvironment {
   watchesApprovalItem?: (item: FeedbackItem) => boolean;
   // Called after an approval turn marks a PR/MR ready so status caches invalidate.
   markedReady?: (ref: ReviewRef) => void;
+  // Called after a merge-unblock turn resolves a discussion so status and feedback caches invalidate.
+  discussionResolved?: (ref: ReviewRef) => void;
   // Called after linked sessions are archived so connected clients close their tabs.
   sessionsCleanedUp?: (sessionIDs: string[], options?: { archive?: boolean }) => void;
   // Aborts when the plugin stops, which ends waits and sleeps.
@@ -205,6 +215,33 @@ export async function readVerifiedApprovals(
   return { request, approvers: verified };
 }
 
+export async function readVerifiedUnblock(
+  ctx: Plugin.Context,
+  deps: AutomationDependencies,
+  item: FeedbackItem,
+): Promise<UnblockContext> {
+  if ((item.mergeBlocker ?? 'threads') !== 'threads')
+    throw new Ineligible(
+      'Act on feedback is available only when merging is blocked by unresolved threads.',
+    );
+  const directory = ctx.location.directory;
+  const ref = parseUrl(item.url);
+  if (!ref) throw new Error('The review target is invalid');
+  const request = await currentRequest(deps, directory, item.url);
+  if (!request || request.state !== 'opened')
+    throw new Ineligible(`The ${requestNoun(ref.forge)} is no longer open`);
+  if (request.draft) throw new Ineligible(`The ${requestNoun(ref.forge)} is still a draft`);
+  if (mergeBlockedReason(request) !== 'threads')
+    return { request, discussions: [], complete: true };
+  const forge = deps.forges.forHost(ref.host, directory);
+  if (!forge?.unresolvedDiscussions)
+    throw new Error('This forge cannot read unresolved discussions');
+  const result = await forge.unresolvedDiscussions(ref);
+  if (!result || (!result.complete && result.discussions.length === 0))
+    throw new Error('Current unresolved discussions are incomplete; no follow-up turn was started');
+  return { request, discussions: result.discussions, complete: result.complete };
+}
+
 // The PR/MR as the forge reports it now, or undefined when it can't be found.
 export async function currentRequest(
   deps: AutomationDependencies,
@@ -342,6 +379,7 @@ export async function resolvePolicy(
     throw new Ineligible(`The ${requestNoun(ref?.forge)} is no longer open`);
   const jobs = isJobFailure(item);
   const approval = isApproval(item);
+  const unblock = isMergeBlocked(item);
   const applicable =
     automatic || approval
       ? await authorRules(deps, directory, rules, resolveAuthor, ref, request, jobs, approval)
@@ -350,7 +388,7 @@ export async function resolvePolicy(
     const mismatch = pipelineMismatch(request, item);
     if (mismatch) throw new Ineligible(mismatch);
   }
-  if (!approval && (!request.sourceProject || !request.sourceBranch))
+  if (!approval && !unblock && (!request.sourceProject || !request.sourceBranch))
     throw new Ineligible(
       `The checkout does not match the ${traitsOf(request).noun} source project and branch`,
     );

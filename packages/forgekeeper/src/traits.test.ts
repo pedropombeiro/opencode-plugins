@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { GitHubPullRequest, GitLabMergeRequest } from './forge';
 import { prefixReferences, titlePrefix } from './forge';
-import { reference, traits, traitsOf } from './forges';
+import { mergeBlockedReason, reference, traits, traitsOf } from './forges';
 import { footerSegments, responsiveFooterSegments } from './format';
 
 const common = {
@@ -78,7 +78,56 @@ describe('forge traits', () => {
       'Human approvals: no · Approval requirements satisfied: unknown',
       'Merge status: ci must pass',
     ]);
+    expect(
+      traitsOf(merge).details({
+        ...merge,
+        approved: true,
+        hasApprovals: true,
+        approvalRequirementsSatisfied: true,
+        autoMergeEnabled: true,
+        unresolvedThreads: 1,
+        mergeStatus: 'DISCUSSIONS_NOT_RESOLVED',
+      }),
+    ).toEqual([
+      'Human approvals: yes · Approval requirements satisfied: yes',
+      'Auto-merge: set (blocked by unresolved threads)',
+      'Merge status: discussions not resolved',
+    ]);
+    expect(
+      traitsOf(merge).details({
+        ...merge,
+        approved: true,
+        hasApprovals: true,
+        approvalRequirementsSatisfied: true,
+        autoMergeEnabled: true,
+        unresolvedThreads: 0,
+        mergeStatus: 'NEED_REBASE',
+      }),
+    ).toEqual([
+      'Human approvals: yes · Approval requirements satisfied: yes',
+      'Auto-merge: set (blocked: need rebase)',
+      'Merge status: need rebase',
+    ]);
     expect(traitsOf(pull).details(pull)).toEqual(['Review decision: changes requested']);
+  });
+
+  test('requires satisfied GitLab approval rules before treating an assigned reviewer as optional', () => {
+    const blocked: GitLabMergeRequest = {
+      ...merge,
+      approvalRequirementsSatisfied: true,
+      approvalsLeft: 0,
+      duoReviewState: undefined,
+      awaitingReviewers: ['alice'],
+      unresolvedThreads: 1,
+      mergeStatus: 'DISCUSSIONS_NOT_RESOLVED',
+    };
+    expect(mergeBlockedReason(blocked)).toBe('threads');
+    expect(
+      mergeBlockedReason({ ...blocked, approvalRequirementsSatisfied: false }),
+    ).toBeUndefined();
+    expect(mergeBlockedReason({ ...blocked, approvalRequirementsSatisfied: null })).toBeUndefined();
+    expect(mergeBlockedReason({ ...blocked, approvalsLeft: 1 })).toBeUndefined();
+    expect(mergeBlockedReason({ ...blocked, reviewersComplete: false })).toBeUndefined();
   });
 
   test('contribute forge-specific footer indicators', () => {

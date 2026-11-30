@@ -2,7 +2,7 @@
 // review batch, in the one session that targets the PR/MR. Each attempt is
 // stored, so a reload resumes or reconciles it instead of starting it again.
 import { environmentProvider, EnvironmentUncertain } from './automation-environment';
-import { isApproval, type FeedbackItem } from './feedback-inbox';
+import { isApproval, isMergeBlocked, type FeedbackItem } from './feedback-inbox';
 import { approversOf } from './forge';
 import { parseReference, requestNoun } from './forges';
 import {
@@ -48,6 +48,7 @@ import {
   type ProvisioningExecution,
   type ReviewFinding,
   type SubmittingExecution,
+  type UnblockContext,
   type Validation,
   type VerifiedApproval,
 } from './review-automation-rules';
@@ -55,10 +56,12 @@ import type { ExecutionClaim } from './review-claim';
 import {
   approvalDigest,
   approvalPrompt,
+  discussionsDigest,
   findingsDigest,
   preparationMessageID,
   preparationPrompt,
   readinessDigest,
+  unblockPrompt,
 } from './review-preparation';
 
 export {
@@ -87,6 +90,7 @@ export {
   type ProvisioningExecution,
   type ReviewFinding,
   type SubmittingExecution,
+  type UnblockContext,
   type Validation,
   type VerifiedApproval,
 };
@@ -96,6 +100,7 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 interface PreparedExecution {
   // Identifies the data the prompt holds; see `findingsDigest`.
   digest: string;
+  reviewedThreads?: AutomationRecord['reviewedThreads'];
   readiness?: string;
   text: string;
   placement: Placement;
@@ -154,6 +159,10 @@ export function createReviewAutomation(host: AutomationHost) {
     if (!host.approvals) throw new Error('Approval automation is unavailable');
     const ref = host.ref(item.url);
     return host.approvals(item, ref ? automationReviewers(rules, ref) : []);
+  };
+  const readUnblock = (item: FeedbackItem) => {
+    if (!host.unblock) throw new Error('Merge-unblock automation is unavailable');
+    return host.unblock(item);
   };
 
   // Rejects with `Ineligible` when the session's model may not act on the
@@ -359,6 +368,27 @@ export function createReviewAutomation(host: AutomationHost) {
         text: approvalPrompt(request, statusApprovers),
         ...(models ? { models } : {}),
       };
+    } else if (isMergeBlocked(record.item)) {
+      const { request, discussions, complete } = await readUnblock(record.item);
+      if (!discussions.length)
+        return { skip: 'No unresolved discussions are blocking this merge.' };
+      const eligible = discussions.filter((thread) => !thread.incomplete && thread.notes.length);
+      if (!request.headSha || !eligible.length)
+        return { skip: 'Could not verify the current head and complete replies of any thread.' };
+      const statusApprovers = approversOf(request);
+      prepared = {
+        digest: discussionsDigest(discussions),
+        reviewedThreads: {
+          head: request.headSha,
+          entries: eligible.map(({ id, anchor, ...thread }) => ({
+            id,
+            anchor,
+            digest: discussionsDigest([{ id, ...thread }]),
+          })),
+        },
+        readiness: readinessDigest(request, statusApprovers),
+        text: unblockPrompt(request, statusApprovers, discussions, complete),
+      };
     } else {
       const policy = findingsPolicy(record.item, !!record.manual, rules);
       const findings = await host.findings(record.item, policy.reviewers, policy.tagged);
@@ -426,6 +456,7 @@ export function createReviewAutomation(host: AutomationHost) {
       state: 'running',
       at: now(),
       digest: prepared.digest,
+      ...(prepared.reviewedThreads ? { reviewedThreads: prepared.reviewedThreads } : {}),
       ...(prepared.readiness ? { readiness: prepared.readiness } : {}),
       ...(placement === 'environment' ? { placement } : {}),
     };
@@ -603,6 +634,7 @@ export function createReviewAutomation(host: AutomationHost) {
         let kind = 'coding';
         if (isJobFailure(record.item)) kind = 'investigation';
         else if (isApproval(record.item)) kind = 'approval follow-up';
+        else if (isMergeBlocked(record.item)) kind = 'merge-unblock follow-up';
         return `The ${kind} turn failed or was interrupted.`;
       }
       if (isJobFailure(record.item)) {
@@ -610,6 +642,9 @@ export function createReviewAutomation(host: AutomationHost) {
       }
       if (isApproval(record.item)) {
         return 'The approval follow-up finished. See the session for the status and any actions taken.';
+      }
+      if (isMergeBlocked(record.item)) {
+        return 'The merge-unblock follow-up finished. See the session for resolved threads and merge readiness.';
       }
       return 'The coding turn finished. See the session for changes, checks, and skipped findings.';
     };
@@ -897,9 +932,13 @@ export function createReviewAutomation(host: AutomationHost) {
     async act(item: FeedbackItem, retry = false): Promise<void> {
       if (item.humanApprovalOnly)
         throw new Error('Human reviewer approvals cannot start a turn with tools');
-      if (item.kind && !isJobFailure(item) && !isApproval(item))
+      if (item.kind && !isJobFailure(item) && !isApproval(item) && !isMergeBlocked(item))
         throw new Error(
-          'Act on feedback is available only for review, approval, and failed-job updates',
+          'Act on feedback is available only for review, approval, merge-blocked, and failed-job updates',
+        );
+      if (isMergeBlocked(item) && (item.mergeBlocker ?? 'threads') !== 'threads')
+        throw new Error(
+          'Act on feedback is available only when merging is blocked by unresolved threads',
         );
       if (isApproval(item)) {
         if (item.approverKind === 'human')

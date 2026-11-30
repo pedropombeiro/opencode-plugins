@@ -1,10 +1,78 @@
 import { describe, expect, test } from 'bun:test';
 import { footerSegments } from '../../format';
+import { mergeBlockedReason } from '../../forges';
 import { ForgeError, pipelineFails, type GitLabMergeRequest } from '../../forge';
 import { GitLabForge, gitlabTraits, type GraphQL } from './adapter';
 import { node, projects, repository } from './testing';
 
 describe('GitLabForge.findByNumber', () => {
+  test.each([
+    ['available', true, ['merge_train'], 'abc', 'CI_STILL_RUNNING', true],
+    ['no strategies', true, [], 'abc', 'CI_STILL_RUNNING', false],
+    ['no permission', false, ['merge_train'], 'abc', 'CI_STILL_RUNNING', false],
+    ['unknown strategy', true, null, 'abc', 'CI_STILL_RUNNING', undefined],
+    ['new commit', true, ['merge_train'], 'new-head', 'CI_STILL_RUNNING', undefined],
+    ['stale merge status', true, ['merge_train'], 'abc', 'MERGEABLE', undefined],
+  ] as const)(
+    'checks auto-merge availability for the current head: %s',
+    async (_label, canMerge, strategies, diffHeadSha, detailedMergeStatus, expected) => {
+      const forge = new GitLabForge(async (_host, query, variables) => {
+        if (query.includes('availableAutoMergeStrategies')) {
+          expect(variables).toEqual({ project: 'group/project', iid: '1' });
+          return {
+            project: {
+              mergeRequest: {
+                diffHeadSha,
+                detailedMergeStatus,
+                autoMergeEnabled: false,
+                userPermissions: { canMerge },
+                availableAutoMergeStrategies: strategies,
+              },
+            },
+          };
+        }
+        return {
+          p0: {
+            mergeRequest: node({
+              approved: true,
+              detailedMergeStatus: 'CI_STILL_RUNNING',
+              headPipeline: { status: 'RUNNING', detailedStatus: { label: 'running' } },
+            }),
+          },
+        };
+      });
+      const mr = await forge.findByNumber(projects, '1');
+      expect(mr?.autoMergeAvailable).toBe(expected);
+      expect(mr && gitlabTraits.readyToMerge?.(mr)).toBe(expected);
+    },
+  );
+
+  test.each([true, false, undefined])(
+    'checks the project conversation policy: %s',
+    async (required) => {
+      const forge = new GitLabForge(async (_host, query) => {
+        if (query.includes('onlyAllowMergeIfAllDiscussionsAreResolved')) {
+          if (required === undefined) throw new Error('Policy unavailable');
+          return { project: { onlyAllowMergeIfAllDiscussionsAreResolved: required } };
+        }
+        return {
+          p0: {
+            mergeRequest: node({
+              approved: true,
+              headPipeline: null,
+              discussions: {
+                nodes: [{ resolvable: true, resolved: false }],
+                pageInfo: { hasNextPage: false },
+              },
+            }),
+          },
+        };
+      });
+      const mr = await forge.findByNumber(projects, '1');
+      expect(mr?.discussionResolutionRequired).toBe(required);
+      expect(mergeBlockedReason(mr!)).toBe(required ? 'threads' : undefined);
+    },
+  );
   test.each(['REVIEW_STARTED', 'REVIEWED', 'UNREVIEWED', 'APPROVED', null])(
     "reads Duo's review state: %s",
     async (reviewState) => {

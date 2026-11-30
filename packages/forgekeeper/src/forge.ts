@@ -93,9 +93,12 @@ interface Common {
   authorID?: string;
   updatedAt?: string;
   pipeline?: Pipeline;
+  autoMergeEnabled?: boolean;
   unresolvedThreads: number;
   // False when more thread pages exist than the adapter fetches.
   threadsComplete: boolean;
+  // Whether the forge requires resolving discussions to merge this request.
+  discussionResolutionRequired?: boolean;
 }
 
 export interface MissingRule {
@@ -118,10 +121,10 @@ export interface GitLabMergeRequest extends Common {
   approvalsLeft?: number;
   // Approval rules that need approvals and don't have them yet.
   missingRules?: MissingRule[];
-  autoMergeEnabled?: boolean;
   // Zero-based position in the merge train, when the MR is in one.
   mergeTrainIndex?: number | null;
   mergeStatus?: string;
+  autoMergeAvailable?: boolean;
   duoReviewState?: string;
 }
 
@@ -156,6 +159,8 @@ export const approvalsComplete = (request: ReviewRequest): boolean =>
 export function changesRequestedState(request: ReviewRequest): boolean | undefined {
   return request.state === 'opened' && !request.draft ? request.changesRequested : false;
 }
+
+export type MergeBlockerReason = 'threads' | 'rebase' | 'jira' | 'status-checks' | 'blocked';
 
 // A PR/MR identified by URL, independent of the checked-out branch.
 export interface ReviewRef {
@@ -234,6 +239,11 @@ export interface ForgeTraits<
   // Footer segments for forge-specific status, such as a requested change.
   indicators(request: Request): Indicator[];
   reviewIndicators?(request: Request): Indicator[];
+  // Whether required approvals are satisfied for merging. Defaults to `request.approved`.
+  approvalsSatisfied?(request: Request): boolean;
+  // Forge-specific reason an otherwise ready PR/MR is blocked from merging.
+  mergeBlocker?(request: Request): MergeBlockerReason | undefined;
+  readyToMerge?(request: Request): boolean | undefined;
   // Status dialog lines for forge-specific fields, such as approval rules.
   details(request: Request): string[];
   // Optional capabilities. Shared code checks for these, never for a forge.
@@ -490,6 +500,27 @@ export interface IssueStateSnapshot {
   open: boolean;
 }
 
+export interface DiscussionNoteItem {
+  id: string;
+  url?: string;
+  authorID?: string;
+  username: string;
+  bot: boolean;
+  body: string;
+  createdAt?: string;
+  path?: string;
+  line?: number;
+}
+
+export interface UnresolvedDiscussion {
+  id: string;
+  url?: string;
+  notes: DiscussionNoteItem[];
+  incomplete?: boolean;
+  // GitLab addresses a discussion through one of its notes.
+  anchor?: string;
+}
+
 export interface Forge {
   readonly traits: ForgeTraits;
   // Looks up one PR/MR by number and returns the match from the first project
@@ -520,6 +551,20 @@ export interface Forge {
   // Marks a draft PR/MR ready for review.
   markReady?(
     ref: ReviewRef,
+    options?: { beforeMutate?: () => Promise<void> | void },
+  ): Promise<void>;
+  // Unresolved, resolvable review discussion threads on an open PR/MR.
+  unresolvedDiscussions?(
+    ref: ReviewRef,
+  ): Promise<{ complete: boolean; discussions: UnresolvedDiscussion[] } | undefined>;
+  discussion?(
+    ref: ReviewRef,
+    thread: Pick<UnresolvedDiscussion, 'id' | 'anchor'>,
+  ): Promise<UnresolvedDiscussion | 'resolved' | undefined>;
+  // Resolves a review discussion thread on the PR/MR.
+  resolveDiscussion?(
+    ref: ReviewRef,
+    discussionID: string,
     options?: { beforeMutate?: () => Promise<void> | void },
   ): Promise<void>;
 }

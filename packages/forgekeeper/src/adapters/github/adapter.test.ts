@@ -1,7 +1,69 @@
 import { expect, test } from 'bun:test';
 import { detailsMessage, responsiveFooterSegments } from '../../format';
+import { mergeBlockedReason } from '../../forges';
 import { checks, ghGraphQL, GitHubForge, type GraphQL } from './adapter';
 import { byNumber, copilot, copilotReviewOf, pull } from './testing';
+
+test.each([
+  'classic',
+  'ruleset',
+  'optional',
+  'inaccessible',
+  'missing-ref',
+  'partial-rules',
+  'unknown-rule',
+])('checks conversation resolution on the PR base branch: %s', async (mode) => {
+  const pr = await byNumber(async (_host, query, variables) => {
+    if (!query.includes('qualifiedName:$branch')) {
+      return {
+        repository: {
+          pullRequest: {
+            ...pull(),
+            mergeable: 'MERGEABLE',
+            reviewDecision: 'APPROVED',
+            reviewRequests: { nodes: [], pageInfo: { hasNextPage: false } },
+            commits: { nodes: [] },
+          },
+        },
+      };
+    }
+    expect(variables.branch).toBe('refs/heads/main');
+    if (mode === 'inaccessible') throw new Error('Access denied');
+    if (mode === 'missing-ref') return { repository: { ref: null } };
+    const nodes: Array<Record<string, unknown>> = [
+      { type: mode === 'unknown-rule' ? 'PULL_REQUEST' : 'REQUIRED_STATUS_CHECKS' },
+    ];
+    if (mode === 'ruleset' && variables.after) {
+      nodes.push({
+        type: 'PULL_REQUEST',
+        repositoryRuleset: { enforcement: 'ACTIVE' },
+        parameters: { requiredReviewThreadResolution: true },
+      });
+    }
+    return {
+      repository: {
+        ref: {
+          branchProtectionRule: { requiresConversationResolution: mode === 'classic' },
+          rules: {
+            nodes,
+            pageInfo: {
+              hasNextPage: mode === 'partial-rules' || (mode === 'ruleset' && !variables.after),
+              endCursor: 'next',
+            },
+          },
+        },
+      },
+    };
+  });
+  expect(pr?.discussionResolutionRequired).toBe(
+    ['inaccessible', 'missing-ref', 'partial-rules', 'unknown-rule'].includes(mode)
+      ? undefined
+      : ['classic', 'ruleset'].includes(mode),
+  );
+  expect(mergeBlockedReason(pr!)).toBe(
+    ['classic', 'ruleset'].includes(mode) ? 'threads' : undefined,
+  );
+});
 
 test('normalizes GitHub status without inventing approval requirements', async () => {
   const pr = await byNumber(async () => ({ repository: { pullRequest: pull() } }));
@@ -793,4 +855,90 @@ test('markReady runs beforeMutate after lookup and aborts before sending the mut
   releaseLookup();
   await expect(pending).rejects.toThrow('cancelled');
   expect(mutations).toEqual([]);
+});
+
+test('unresolvedDiscussions reads open review threads and resolveDiscussion resolves a thread', async () => {
+  const calls: Array<{ query: string; variables: Record<string, unknown> }> = [];
+  const forge = new GitHubForge(async (_host, query, variables) => {
+    calls.push({ query, variables });
+    if (query.includes('resolveReviewThread')) {
+      return {
+        resolveReviewThread: {
+          thread: { id: variables.id, isResolved: variables.id !== 'failed' },
+        },
+      };
+    }
+    if (query.includes('node(id:$id)')) {
+      const notes = Array.from({ length: 21 }, (_, index) => ({
+        id: `note-${index}`,
+        body: index === 20 ? 'Please fix this before merging' : 'LGTM',
+        isMinimized: index === 20 && variables.id === 'hidden-reply',
+        author: { login: 'alice' },
+      }));
+      return {
+        node: {
+          id: variables.id,
+          isResolved: variables.id === 'resolved',
+          pullRequest: { url: `https://github.com/o/r/pull/${variables.id === 'foreign' ? 8 : 7}` },
+          comments: {
+            nodes: variables.after ? notes.slice(20) : notes.slice(0, 20),
+            pageInfo: {
+              hasNextPage: variables.id === 'partial' || !variables.after,
+              endCursor: 'next',
+            },
+          },
+        },
+      };
+    }
+    return {
+      repository: {
+        pullRequest: {
+          reviewThreads: {
+            nodes: [
+              {
+                id: 'PRRT_1',
+                isResolved: false,
+                path: 'src/index.ts',
+                line: 12,
+                comments: {
+                  nodes: [
+                    {
+                      id: 'PRRC_1',
+                      url: 'https://github.com/o/r/pull/7#discussion_r1',
+                      body: 'Thanks, LGTM!',
+                      createdAt: '2026-11-30T10:00:00Z',
+                      isMinimized: false,
+                      author: { __typename: 'User', id: 'U_1', login: 'alice' },
+                    },
+                  ],
+                },
+              },
+              {
+                id: 'PRRT_2',
+                isResolved: true,
+                comments: { nodes: [] },
+              },
+            ],
+            pageInfo: { hasNextPage: false },
+          },
+        },
+      },
+    };
+  });
+  const ref = { forge: 'github' as const, host: 'github.com', project: 'o/r', iid: '7' };
+  const unresolved = await forge.unresolvedDiscussions(ref);
+  expect(unresolved).toMatchObject({
+    complete: true,
+    discussions: [{ id: 'PRRT_1', incomplete: false }],
+  });
+  expect(unresolved?.discussions[0]?.notes).toHaveLength(21);
+  expect(unresolved?.discussions[0]?.notes.at(-1)?.body).toBe('Please fix this before merging');
+  expect(await forge.discussion(ref, { id: 'foreign' })).toBeUndefined();
+  expect(await forge.discussion(ref, { id: 'partial' })).toMatchObject({ incomplete: true });
+  expect(await forge.discussion(ref, { id: 'hidden-reply' })).toMatchObject({ incomplete: true });
+  expect(await forge.discussion(ref, { id: 'resolved' })).toBe('resolved');
+  expect(calls.filter(({ query }) => query.includes('reviewThreads'))).toHaveLength(1);
+  await forge.resolveDiscussion(ref, 'PRRT_1');
+  expect(calls.at(-1)?.variables).toEqual({ id: 'PRRT_1' });
+  await expect(forge.resolveDiscussion(ref, 'failed')).rejects.toThrow('Could not resolve');
 });

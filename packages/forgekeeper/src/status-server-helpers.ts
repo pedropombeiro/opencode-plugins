@@ -2,7 +2,13 @@ import type { Plugin } from '@opencode/plugin';
 import { approvalDetails, matchesApproval } from './approval-watch';
 import type { Exec } from './exec';
 import { settledFeedback } from './feedback-cleanup';
-import { isApproval, sessionItems, type FeedbackItem, type InboxState } from './feedback-inbox';
+import {
+  isApproval,
+  isMergeBlocked,
+  sessionItems,
+  type FeedbackItem,
+  type InboxState,
+} from './feedback-inbox';
 import {
   approvalsComplete,
   approversOf,
@@ -263,6 +269,7 @@ export function createApprovalRevalidator(options: {
       const ref = parseUrl(item.url);
       return !!ref && matchesApprovalRule(automationRules, ref, item.reviewers);
     }
+    if (isMergeBlocked(item)) return (item.mergeBlocker ?? 'threads') === 'threads';
     if (item.kind && !isJobFailure(item)) return false;
     return true;
   };
