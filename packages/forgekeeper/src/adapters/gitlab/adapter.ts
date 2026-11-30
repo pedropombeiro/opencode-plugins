@@ -1,5 +1,6 @@
 import type { Exec } from '../../exec';
 import {
+  approvalsComplete,
   ForgeError,
   humanize,
   ownedBy,
@@ -548,6 +549,18 @@ export const gitlabTraits: ForgeTraits<GitLabMergeRequest, GitLabForge> = {
   approvalsSatisfied,
   mergeBlocker,
   readyToMerge,
+  hasRequestedChanges: (request) => request.changesRequested,
+  approvalStatus: (request) => ({
+    approvalRequirementsSatisfied:
+      request.approvalRequirementsSatisfied === null
+        ? 'unknown'
+        : request.approvalRequirementsSatisfied,
+    hasHumanApprovals: approvalsComplete(request) ? request.hasApprovals : 'unknown',
+    ...(request.mergeStatus ? { mergeStatus: request.mergeStatus } : {}),
+    ...(request.autoMergeEnabled === undefined
+      ? {}
+      : { autoMergeEnabled: request.autoMergeEnabled }),
+  }),
   details(request) {
     const requirements =
       request.approvalRequirementsSatisfied === null
@@ -1207,13 +1220,15 @@ export class GitLabForge implements Forge {
     // A bot approval, such as Duo's when its review finds nothing, can satisfy
     // rules that require no approvals, so only people's approvals count.
     const hasApprovals = approvedByPage.nodes.some((approver) => approver.bot !== true);
-    const awaitingReviewers = reviewersPage.nodes
-      .filter(
-        (reviewer) =>
-          reviewer.bot !== true &&
-          reviewer.username &&
-          reviewer.mergeRequestInteraction?.approved !== true,
-      )
+    const unapproved = reviewersPage.nodes.filter(
+      (reviewer) =>
+        reviewer.bot !== true &&
+        reviewer.username &&
+        reviewer.mergeRequestInteraction?.approved !== true,
+    );
+    // A reviewer who requested changes has answered, so the author is the one waited on.
+    const awaitingReviewers = unapproved
+      .filter((reviewer) => reviewer.mergeRequestInteraction?.reviewState !== 'REQUESTED_CHANGES')
       .map((reviewer) => reviewer.username!);
     const approvers = normalizeApprovers(reviewersPage.nodes, approvedByPage.nodes);
     const approvedNames = new Set(
@@ -1230,7 +1245,8 @@ export class GitLabForge implements Forge {
       const eligibleNames = new Set(eligible.map(({ username }) => username.toLowerCase()));
       const humans = eligible.filter(({ type }) => type === 'HUMAN');
       const humanNames = new Set(humans.map(({ username }) => username.toLowerCase()));
-      const eligibleReviewers = awaitingReviewers
+      const eligibleReviewers = unapproved
+        .map((reviewer) => reviewer.username!)
         .filter((username) => eligibleNames.has(username.toLowerCase()))
         .sort(
           (a, b) =>
@@ -1263,7 +1279,7 @@ export class GitLabForge implements Forge {
       conflictsKnown:
         node.mergeStatusEnum !== CONFLICT_RECHECK &&
         !RECHECKING.has(node.detailedMergeStatus ?? ''),
-      approved: node.approved === true && hasApprovals && awaitingReviewers.length === 0,
+      approved: node.approved === true && hasApprovals && unapproved.length === 0,
       hasApprovals,
       approvalRequirementsSatisfied: node.approved,
       discussionResolutionRequired,

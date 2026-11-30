@@ -71,7 +71,7 @@ interface Common {
   conflictsKnown: boolean;
   // Approved, with no human reviewer still pending.
   approved: boolean;
-  // Human reviewers who haven't approved yet.
+  // Human reviewers who haven't approved or requested changes yet.
   awaitingReviewers: string[];
   // False when more reviewers exist than the adapter fetches.
   reviewersComplete: boolean;
@@ -105,7 +105,7 @@ export interface MissingRule {
   name: string;
   required: number;
   type?: string;
-  // Awaited reviewers who can approve this rule.
+  // Unapproved assigned reviewers who can approve this rule.
   eligibleReviewers: string[];
   // The first few people who can approve this rule at all.
   eligible: string[];
@@ -244,6 +244,10 @@ export interface ForgeTraits<
   // Forge-specific reason an otherwise ready PR/MR is blocked from merging.
   mergeBlocker?(request: Request): MergeBlockerReason | undefined;
   readyToMerge?(request: Request): boolean | undefined;
+  // Whether a reviewer has requested changes on this request.
+  hasRequestedChanges(request: Request): boolean | undefined;
+  // Forge-specific fields for the approval status tool payload.
+  approvalStatus(request: Request): Record<string, unknown>;
   // Status dialog lines for forge-specific fields, such as approval rules.
   details(request: Request): string[];
   // Optional capabilities. Shared code checks for these, never for a forge.

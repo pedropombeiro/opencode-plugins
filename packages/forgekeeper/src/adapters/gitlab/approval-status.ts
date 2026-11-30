@@ -153,7 +153,7 @@ export function waitingOn(request: GitLabMergeRequest): Indicator | undefined {
     ? { text: awaitingText(request.awaitingReviewers), tone: 'muted' as const }
     : undefined;
   if (awaiting && !approvalsSatisfied(request)) return awaiting;
-  if (request.draft) return undefined;
+  if (request.draft || request.changesRequested === true) return awaiting;
 
   const statusBlocker = gitlabMergeStatusBlocker(request.mergeStatus);
 
@@ -198,6 +198,9 @@ export function reviewIndicators(request: GitLabMergeRequest): Indicator[] {
   const next = waitingOn(request);
   return [
     ...(count ? [count] : []),
+    ...(request.changesRequested === true
+      ? [{ text: 'changes requested', tone: 'warning' as const, essential: true }]
+      : []),
     ...(request.approved && !request.awaitingReviewers.length
       ? [{ text: 'approved', tone: 'success' as const }]
       : []),
