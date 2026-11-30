@@ -152,4 +152,85 @@ describe('origin-bound HTTP GraphQL transports', () => {
       message: 'Field foo does not exist',
     });
   });
+
+  test('enforces https unless loopback or allowInsecureHttp is set', () => {
+    expect(() =>
+      createGitLabHttpTransport({
+        origin: 'http://gitlab.example.com',
+      }),
+    ).toThrow(ForgeError);
+
+    expect(() =>
+      createGitLabHttpTransport({
+        origin: 'http://localhost:8080',
+      }),
+    ).not.toThrow();
+
+    expect(() =>
+      createGitLabHttpTransport({
+        origin: 'http://gitlab.example.com',
+        allowInsecureHttp: true,
+      }),
+    ).not.toThrow();
+  });
+
+  test('rejects browser opaqueredirect, wraps network errors, deduplicates headers, and avoids [object Object]', async () => {
+    const opaqueTransport = createGitLabHttpTransport({
+      origin: 'https://gitlab.com',
+      fetch: (async () =>
+        ({
+          type: 'opaqueredirect',
+          status: 0,
+          ok: false,
+          headers: new Headers(),
+          text: async () => '',
+        }) as unknown as Response) as unknown as typeof fetch,
+    });
+    await expect(opaqueTransport('gitlab.com', 'query {}', {})).rejects.toMatchObject({
+      kind: 'request',
+      message: 'Refused HTTP opaque redirect from GitLab GraphQL endpoint',
+    });
+
+    const networkTransport = createGitHubHttpTransport({
+      origin: 'https://api.github.com',
+      fetch: (async () => {
+        throw new TypeError('connect ECONNREFUSED');
+      }) as unknown as typeof fetch,
+    });
+    await expect(networkTransport('github.com', 'query {}', {})).rejects.toMatchObject({
+      kind: 'request',
+      message: 'GitHub GraphQL network request failed: connect ECONNREFUSED',
+    });
+
+    let seenHeaders: Record<string, string> = {};
+    const headerTransport = createGitLabHttpTransport({
+      origin: 'https://gitlab.com',
+      headers: {
+        authorization: 'Bearer stale',
+        'user-agent': 'custom-agent',
+        'X-Extra': '1',
+      },
+      fetch: (async (_url: string | URL | Request, init?: RequestInit) => {
+        seenHeaders = init?.headers as Record<string, string>;
+        return new Response(JSON.stringify({ data: { ok: true } }), { status: 200 });
+      }) as unknown as typeof fetch,
+    });
+    await headerTransport('gitlab.com', 'query {}', {});
+    expect(seenHeaders['user-agent']).toBeUndefined();
+    expect(seenHeaders['User-Agent']).toBe('custom-agent');
+    expect(seenHeaders.authorization).toBeUndefined();
+    expect(seenHeaders['X-Extra']).toBe('1');
+
+    const objectMessageTransport = createGitLabHttpTransport({
+      origin: 'https://gitlab.com',
+      fetch: (async () =>
+        new Response(JSON.stringify({ data: null, errors: [{ message: { detail: 'bad' } }] }), {
+          status: 200,
+        })) as unknown as typeof fetch,
+    });
+    await expect(objectMessageTransport('gitlab.com', 'query {}', {})).rejects.toMatchObject({
+      kind: 'request',
+      message: 'Unknown GitLab GraphQL error',
+    });
+  });
 });

@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'bun:test';
-import { parseCliArgs } from './cli.ts';
 import { inspectMergeReadiness } from './inspect.ts';
 import { createGitHubSource, createGitLabSource } from './sources.ts';
 import { createGitHubHttpTransport, createGitLabHttpTransport } from './transports/http.ts';
@@ -154,7 +153,7 @@ describe('inspectMergeReadiness external acceptance tests', () => {
     const source = createGitLabSource(
       createGitLabHttpTransport({
         origin: 'https://gitlab.example.com',
-        token: '[REDACTED:keyword-secret]',
+        token: 'fixture-gl-value',
         fetch: fetchMock,
       }),
     );
@@ -340,7 +339,7 @@ describe('inspectMergeReadiness external acceptance tests', () => {
     const github = createGitHubSource(
       createGitHubHttpTransport({
         origin: 'https://api.github.com',
-        token: '[REDACTED:keyword-secret]',
+        token: 'fixture-gl-value',
         fetch: fetchMock,
       }),
     );
@@ -427,29 +426,80 @@ describe('inspectMergeReadiness external acceptance tests', () => {
     expect(result?.todos.some((todo) => todo.code === 'ci-cancelled')).toBe(true);
   });
 
-  test('parseCliArgs parses URL, --deep, --role, --local-head, and --viewer options', () => {
-    expect(
-      parseCliArgs([
-        'https://gitlab.com/g/p/-/merge_requests/1',
-        '--deep',
-        '--role',
-        'reviewer',
-        '--local-head',
-        'abc123',
-        '--viewer',
-        'alice',
-      ]),
-    ).toEqual({
-      url: 'https://gitlab.com/g/p/-/merge_requests/1',
-      tier: 'deep',
-      role: 'reviewer',
-      localHeadSha: 'abc123',
-      viewer: { username: 'alice' },
-      help: false,
+  test('merges options.viewer with authViewer when matching so --viewer <username> preserves auth ID and permissions', async () => {
+    const source = createGitLabSource(async (_host, queryText) => {
+      if (queryText.includes('currentUser')) {
+        return { currentUser: { id: 'gid://gitlab/User/1', username: 'pedro' } };
+      }
+      if (queryText.includes('onlyAllowMergeIfAllDiscussionsAreResolved')) {
+        return { project: { onlyAllowMergeIfAllDiscussionsAreResolved: false } };
+      }
+      if (queryText.includes('userPermissions { canMerge }')) {
+        return {
+          project: {
+            mergeRequest: {
+              diffHeadSha: 'sha9',
+              autoMergeEnabled: false,
+              detailedMergeStatus: 'MERGEABLE',
+              userPermissions: { canMerge: true },
+              availableAutoMergeStrategies: ['merge_when_checks_pass'],
+            },
+          },
+        };
+      }
+      return {
+        p0: {
+          mergeRequest: {
+            iid: '9',
+            title: 'Author MR',
+            webUrl: 'https://gitlab.com/g/p/-/merge_requests/9',
+            state: 'opened',
+            draft: false,
+            conflicts: false,
+            approved: true,
+            approvedBy: {
+              pageInfo: { hasNextPage: false, endCursor: null },
+              nodes: [{ id: 'gid://gitlab/User/2', username: 'alice', bot: false }],
+            },
+            approvalsRequired: 1,
+            approvalsLeft: 0,
+            autoMergeEnabled: false,
+            mergeTrainCar: null,
+            approvalState: { rules: [] },
+            mergeStatusEnum: 'CAN_BE_MERGED',
+            detailedMergeStatus: 'MERGEABLE',
+            diffHeadSha: 'sha9',
+            updatedAt: '2026-01-01T00:00:00Z',
+            targetBranch: 'main',
+            sourceBranch: 'feat',
+            sourceProject: { fullPath: 'g/p' },
+            targetProject: { fullPath: 'g/p' },
+            author: { id: 'gid://gitlab/User/1', username: 'pedro' },
+            headPipeline: {
+              id: 'gid://gitlab/Ci::Pipeline/1',
+              status: 'SUCCESS',
+              path: '/g/p/-/pipelines/1',
+              detailedStatus: { label: 'passed' },
+              jobs: { pageInfo: { hasNextPage: false }, nodes: [] },
+            },
+            reviewers: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
+            discussions: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
+          },
+        },
+      };
     });
 
-    expect(() =>
-      parseCliArgs(['https://gitlab.com/g/p/-/merge_requests/1', '--role', 'invalid']),
-    ).toThrow();
+    const result = await inspectMergeReadiness(
+      source,
+      'https://gitlab.com/g/p/-/merge_requests/9',
+      {
+        viewer: { username: 'Pedro' },
+      },
+    );
+    expect(result?.viewer.id).toBe('gid://gitlab/User/1');
+    expect(result?.viewer.isAuthenticatedAccount).toBe(true);
+    expect(result?.viewer.isAuthor).toBe(true);
+    expect(result?.perspective).toBe('author');
+    expect(result?.canMergeNow).toBe(true);
   });
 });

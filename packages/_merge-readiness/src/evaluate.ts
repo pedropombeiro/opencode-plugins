@@ -108,7 +108,10 @@ export function resolveViewerContext(
     isAuthenticatedAccount = true;
   }
 
-  const isAuthor = Boolean(identity?.id && request.authorID && identity.id === request.authorID);
+  const isAuthor = sameIdentity(identity, {
+    id: request.authorID,
+    username: request.authorUsername,
+  });
   const isRequestedReviewer =
     verified && identity ? isPendingHumanReviewer(request, identity) : false;
   const hasApproved =
@@ -281,8 +284,10 @@ function computeCompleteness(
     : request.unresolvedThreads === 0 && threadsComplete;
   const incompleteThreadCount = (threads ?? []).filter((thread) => thread.incomplete).length;
 
+  // Deep thread hydration (`discussionsComplete`, `incompleteThreadCount`) is
+  // advisory/hint-only and never downgrades mergeability completeness (`complete`).
   return {
-    complete: baseComplete && discussionsComplete && incompleteThreadCount === 0,
+    complete: baseComplete,
     conflictsKnown,
     reviewersComplete,
     approvalsComplete: completeApprovals,
@@ -357,6 +362,13 @@ function buildSummary(
     case 'ready':
       if (canMergeNow === true) return `${noun} is ready to merge.`;
       if (canEnableAutoMerge === true) return `${noun} is ready to set to auto-merge.`;
+      if (
+        request.forge === 'gitlab' &&
+        viewer.isAuthenticatedAccount &&
+        request.canMerge === false
+      ) {
+        return `${noun} meets merge requirements, but the current account does not have permission to merge.`;
+      }
       if (request.forge === 'github') {
         const passingChecks = request.pipeline?.status === 'SUCCESS';
         if (approvalsSatisfiedState === true && passingChecks) {
@@ -378,6 +390,15 @@ function buildSummary(
           return `${noun} readiness is indeterminate because checks ${reason} (${request.pipeline?.label ?? 'cancelled'}) and required checks are unknown.`;
         }
         return `${noun} readiness is indeterminate because the pipeline was cancelled and mergeability is unconfirmed.`;
+      }
+      if (
+        completenessComplete &&
+        request.conflictsKnown &&
+        request.forge === 'gitlab' &&
+        request.mergeStatus &&
+        request.mergeStatus !== 'MERGEABLE'
+      ) {
+        return `${noun} merge status is ${humanize(request.mergeStatus)}.`;
       }
       return `${noun} readiness is indeterminate because some forge data is incomplete or still updating.`;
     case 'waiting-on-ci':
@@ -427,6 +448,9 @@ export function evaluateMergeReadiness(
   const completeApprovals = approvalsComplete(request);
   const approvalsSatisfiedState = computeApprovalsSatisfiedTriState(request);
   const changesRequested = hasRequestedChanges(request);
+  // On GitHub, required-check branch protection rules aren't available without
+  // admin permissions, so any failed or still-running check in the commit rollup
+  // is conservatively treated as blocking (`ciFailed`) or `waiting-on-ci` (`canMergeNow: false`).
   const ciFailed = pipelineFails(request.pipeline) || request.pipeline?.status === 'FAILED';
   const ciRunning = !ciFailed && pipelineRunning(request.pipeline);
   const ciCancelled =

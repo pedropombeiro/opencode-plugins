@@ -73,10 +73,11 @@ export async function inspectMergeReadiness(
   ]);
   if (!request) return undefined;
 
-  const viewer = options.viewer ?? authViewer;
+  let viewer: ViewerIdentity | undefined = authViewer;
   let viewerMatchesAuthenticated: boolean | undefined;
   if (options.viewer) {
     viewerMatchesAuthenticated = sameViewer(options.viewer, authViewer);
+    viewer = viewerMatchesAuthenticated ? { ...authViewer, ...options.viewer } : options.viewer;
   } else if (authViewer) {
     viewerMatchesAuthenticated = true;
   }

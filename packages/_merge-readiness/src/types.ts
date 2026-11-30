@@ -116,6 +116,7 @@ interface CommonReviewRequest {
   headSha?: string;
   // The author's account ID, in the form the forge's `viewerID` reports.
   authorID?: string;
+  authorUsername?: string;
   updatedAt?: string;
   pipeline?: Pipeline;
   autoMergeEnabled?: boolean;
@@ -253,10 +254,16 @@ export function parseWebUrl(
   if (!['https:', 'http:'].includes(url.protocol)) return undefined;
   const match = url.pathname.match(pattern);
   if (!match) return undefined;
+  let project: string;
+  try {
+    project = decodeURIComponent(match[1]);
+  } catch {
+    return undefined;
+  }
   return {
     forge: kind,
-    host: url.hostname.toLowerCase(),
-    project: decodeURIComponent(match[1]),
+    host: url.host.toLowerCase(),
+    project,
     iid: match[2],
   };
 }
@@ -390,6 +397,10 @@ export interface ReadinessFacts {
   changesRequested: TriState;
   awaitingReviewers: string[];
   approvers: Array<{ username: string; kind: 'automated' | 'bot' | 'human'; id?: string }>;
+  // On GitHub, branch-protection required-check rules aren't available without
+  // admin permissions, so any failed or still-running check in the commit rollup
+  // is conservatively treated as blocking (`ci-failed`) or `waiting-on-ci`
+  // (`canMergeNow: false`).
   pipeline?: {
     status: string;
     label: string;
