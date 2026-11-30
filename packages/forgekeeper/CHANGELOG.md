@@ -1,5 +1,17 @@
 # Changelog
 
+## [6.2.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.1.1...opencode-forgekeeper-6.2.0) (2026-11-30)
+
+
+### Features
+
+* **forgekeeper:** support MRs and PRs blocked from merging after approval ([#241](https://github.com/pedropombeiro/opencode-plugins/issues/241)) ([295406b](https://github.com/pedropombeiro/opencode-plugins/commit/295406ba1bf0bcec02425616872c71759142d50b))
+
+
+### Bug Fixes
+
+* **forgekeeper:** stop listing a reviewer who requested changes as awaited ([#239](https://github.com/pedropombeiro/opencode-plugins/issues/239)) ([610c94b](https://github.com/pedropombeiro/opencode-plugins/commit/610c94b74f4a633dbea9164a2c4b7af0f568a67a))
+
 ## [6.1.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.1.0...opencode-forgekeeper-6.1.1) (2026-11-27)
 
 
