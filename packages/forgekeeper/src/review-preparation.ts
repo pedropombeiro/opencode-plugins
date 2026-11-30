@@ -10,6 +10,7 @@ import {
   type ReviewRequest,
   type UnresolvedDiscussion,
 } from './forge';
+import { traitsOf } from './forges';
 import { MESSAGE_PREFIX } from './review-summary';
 
 export const PREPARE_PREFIX = `${MESSAGE_PREFIX}prepare_`;
@@ -89,6 +90,7 @@ export function approvalStatusData(
 ) {
   const details = approvalDetails(request);
   const completeApprovals = approvalsComplete(request);
+  const forgeTraits = traitsOf(request);
   const sortedApprovers = [...approvers]
     .map((entry) => ({
       username: entry.username,
@@ -117,26 +119,8 @@ export function approvalStatusData(
     reviewersComplete: request.reviewersComplete,
     approvalsComplete: completeApprovals,
     approved: completeApprovals ? request.approved : 'unknown',
-    changesRequested:
-      request.changesRequested ??
-      (request.forge === 'github' && request.reviewDecision === 'CHANGES_REQUESTED'
-        ? true
-        : 'unknown'),
-    ...(request.forge === 'gitlab'
-      ? {
-          approvalRequirementsSatisfied:
-            request.approvalRequirementsSatisfied === null
-              ? 'unknown'
-              : request.approvalRequirementsSatisfied,
-          hasHumanApprovals: completeApprovals ? request.hasApprovals : 'unknown',
-          ...(request.mergeStatus ? { mergeStatus: request.mergeStatus } : {}),
-          ...(request.autoMergeEnabled === undefined
-            ? {}
-            : { autoMergeEnabled: request.autoMergeEnabled }),
-        }
-      : {
-          reviewDecision: request.reviewDecision ?? 'unknown',
-        }),
+    changesRequested: forgeTraits.hasRequestedChanges(request) ?? 'unknown',
+    ...forgeTraits.approvalStatus(request),
     ...(request.pipeline
       ? {
           pipeline: {

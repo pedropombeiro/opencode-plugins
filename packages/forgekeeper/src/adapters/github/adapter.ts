@@ -282,8 +282,15 @@ export const githubTraits: ForgeTraits<GitHubPullRequest, GitHubForge> = {
   issueReference: (iid) => `#${iid}`,
   // `#N` also names issues, such as in `[#42, #108]`.
   titleReferences: (title) => prefixReferences(title, '#'),
-  indicators: (request) =>
+  hasRequestedChanges: (request) =>
     request.changesRequested === true || request.reviewDecision === 'CHANGES_REQUESTED'
+      ? true
+      : request.changesRequested,
+  approvalStatus: (request) => ({
+    reviewDecision: request.reviewDecision ?? 'unknown',
+  }),
+  indicators: (request) =>
+    githubTraits.hasRequestedChanges(request) === true
       ? [{ text: 'changes requested', tone: 'warning', essential: true }]
       : [],
   details: (request) => [

@@ -1,5 +1,6 @@
 import type { Exec } from '../../exec';
 import {
+  approvalsComplete,
   ForgeError,
   humanize,
   ownedBy,
@@ -548,6 +549,18 @@ export const gitlabTraits: ForgeTraits<GitLabMergeRequest, GitLabForge> = {
   approvalsSatisfied,
   mergeBlocker,
   readyToMerge,
+  hasRequestedChanges: (request) => request.changesRequested,
+  approvalStatus: (request) => ({
+    approvalRequirementsSatisfied:
+      request.approvalRequirementsSatisfied === null
+        ? 'unknown'
+        : request.approvalRequirementsSatisfied,
+    hasHumanApprovals: approvalsComplete(request) ? request.hasApprovals : 'unknown',
+    ...(request.mergeStatus ? { mergeStatus: request.mergeStatus } : {}),
+    ...(request.autoMergeEnabled === undefined
+      ? {}
+      : { autoMergeEnabled: request.autoMergeEnabled }),
+  }),
   details(request) {
     const requirements =
       request.approvalRequirementsSatisfied === null
