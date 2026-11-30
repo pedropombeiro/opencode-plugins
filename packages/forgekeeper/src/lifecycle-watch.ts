@@ -9,9 +9,7 @@
 // and its new events are one storage write, so a crash neither loses an
 // event nor repeats it, and a merged PR/MR that nothing polls anymore still
 // gets its event delivered.
-import { automatedReview } from './automated-review-watch';
 import {
-  approvalsComplete,
   changesRequestedState,
   jobKey,
   pipelineFails,
@@ -21,7 +19,7 @@ import {
   type MergeBlockerReason,
   type ReviewRequest,
 } from './forge';
-import { mergeBlockedReason } from './forges';
+import { mergeBlockedState } from './forges';
 import type { EventPolicy, FeedbackDelivery } from './options';
 import { createKeyedQueue } from './keyed-queue';
 
@@ -171,20 +169,12 @@ function newFailures(previous: PipelineState, current: PipelineState): string[] 
   return failureKeys(current).filter((key) => !known.has(key));
 }
 
-function observedMergeBlocker(request: ReviewRequest): MergeBlockerReason | 'none' | undefined {
-  if (request.state !== 'opened' || request.draft) return 'none';
-  if (!request.conflictsKnown || !approvalsComplete(request)) return undefined;
-  if (automatedReview(request)?.state === 'running') return undefined;
-  return mergeBlockedReason(request) ?? 'none';
-}
-
 function shouldEmitMergeBlocked(
   previous: LifecycleRecord | undefined,
   observedBlocker: MergeBlockerReason | 'none' | undefined,
 ): observedBlocker is MergeBlockerReason {
   if (!observedBlocker || observedBlocker === 'none') return false;
-  if (!previous) return true;
-  return previous.mergeBlocked !== undefined && previous.mergeBlocked !== observedBlocker;
+  return previous?.mergeBlocked !== observedBlocker;
 }
 
 // The session's records after a lookup of its targets. Returns a record for
@@ -225,7 +215,7 @@ export function observe(
         ? reviewIDs.some((id) => !seen.has(id))
         : (observedRequest ?? previous?.changesRequested);
     for (const id of reviewIDs ?? []) seen.add(id);
-    const observedBlocker = observedMergeBlocker(request);
+    const observedBlocker = mergeBlockedState(request);
     const mergeBlocked = observedBlocker ?? previous?.mergeBlocked;
     const pending = [...(previous?.pending ?? [])];
     const add = (kind: LifecycleKind, id: string, extra: Partial<LifecycleEvent> = {}) => {

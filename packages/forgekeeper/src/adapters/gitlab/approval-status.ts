@@ -26,9 +26,8 @@ export function gitlabMergeStatusBlocker(
 
 export function hasUnresolvedThreads(request: GitLabMergeRequest): boolean {
   return (
-    request.unresolvedThreads > 0 ||
-    request.threadsComplete === false ||
-    request.mergeStatus === 'DISCUSSIONS_NOT_RESOLVED'
+    request.mergeStatus === 'DISCUSSIONS_NOT_RESOLVED' ||
+    (request.discussionResolutionRequired === true && request.unresolvedThreads > 0)
   );
 }
 
@@ -106,8 +105,10 @@ export function approvalCount(request: GitLabMergeRequest): Indicator | undefine
 }
 
 export function waitingOn(request: GitLabMergeRequest): Indicator | undefined {
-  if (request.awaitingReviewers.length)
-    return { text: awaitingText(request.awaitingReviewers), tone: 'muted' };
+  const awaiting = request.awaitingReviewers.length
+    ? { text: awaitingText(request.awaitingReviewers), tone: 'muted' as const }
+    : undefined;
+  if (awaiting && !approvalsSatisfied(request)) return awaiting;
   if (request.draft) return undefined;
 
   const statusBlocker = gitlabMergeStatusBlocker(request.mergeStatus);
@@ -123,15 +124,17 @@ export function waitingOn(request: GitLabMergeRequest): Indicator | undefined {
           tone: 'warning',
           optional: true,
         };
-      return { text: 'auto-merge set', tone: 'success', optional: true };
+      return awaiting ?? { text: 'auto-merge set', tone: 'success', optional: true };
     }
   }
 
   if (request.approved || request.approvalRequirementsSatisfied === true) {
     if (canProceedToMerge(request) && !needsApproval(request)) {
-      return manualBlockerIndicator(statusBlocker);
+      if (hasUnresolvedThreads(request))
+        return { text: 'merge blocked', tone: 'warning', optional: true };
+      return manualBlockerIndicator(statusBlocker) ?? awaiting;
     }
-    return undefined;
+    return awaiting;
   }
   const missingRules = request.missingRules ?? [];
   const rule = missingRules.find((rule) => rule.type === 'CODE_OWNER' || rule.type === 'REGULAR');

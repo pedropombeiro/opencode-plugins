@@ -97,6 +97,8 @@ interface Common {
   unresolvedThreads: number;
   // False when more thread pages exist than the adapter fetches.
   threadsComplete: boolean;
+  // Whether the forge requires resolving discussions to merge this request.
+  discussionResolutionRequired?: boolean;
 }
 
 export interface MissingRule {
@@ -512,6 +514,9 @@ export interface UnresolvedDiscussion {
   id: string;
   url?: string;
   notes: DiscussionNoteItem[];
+  incomplete?: boolean;
+  // GitLab addresses a discussion through one of its notes.
+  anchor?: string;
 }
 
 export interface Forge {
@@ -550,6 +555,10 @@ export interface Forge {
   unresolvedDiscussions?(
     ref: ReviewRef,
   ): Promise<{ complete: boolean; discussions: UnresolvedDiscussion[] } | undefined>;
+  discussion?(
+    ref: ReviewRef,
+    thread: Pick<UnresolvedDiscussion, 'id' | 'anchor'>,
+  ): Promise<UnresolvedDiscussion | 'resolved' | undefined>;
   // Resolves a review discussion thread on the PR/MR.
   resolveDiscussion?(
     ref: ReviewRef,

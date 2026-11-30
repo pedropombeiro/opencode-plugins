@@ -86,6 +86,34 @@ describe('PR/MR status lifecycle', () => {
     }
   });
 
+  test.each([
+    ['NEED_REBASE', 'rebase', 'needs a rebase', 'The branch must be rebased'],
+    ['JIRA_ASSOCIATION_MISSING', 'jira', 'missing a Jira issue', 'A Jira issue association'],
+    ['EXTERNAL_STATUS_CHECKS', 'status-checks', 'waiting on external', 'External status checks'],
+    ['BLOCKED_STATUS', 'blocked', 'blocked from merging', 'Another merge request'],
+  ])(
+    'reports the manual %s blocker without offering thread resolution',
+    async (mergeStatus, reason, title, detail) => {
+      const forge = new StatusForge();
+      forge.set('group/a', '1', {
+        mergeStatus,
+        approvalRequirementsSatisfied: true,
+        unresolvedThreads: 0,
+        threadsComplete: true,
+      });
+      const { app } = await watchedTargets([projectA], { status: forge });
+      try {
+        const [item] = (await app.feedback()).items;
+        expect(item).toMatchObject({ kind: 'merge-blocked', mergeBlocker: reason, canAct: false });
+        expect(item.title).toContain(title);
+        expect(item.details?.join(' ')).toContain(detail);
+        await expect(app.actOnFeedback(item.id)).rejects.toThrow('unresolved threads');
+      } finally {
+        await app.cleanup();
+      }
+    },
+  );
+
   test('keeps GitLab changes requested independently of merge blockers and approval rules', async () => {
     const { GitLabForge } = await import('./adapters/gitlab/adapter');
     let mergeStatus = 'MERGEABLE';

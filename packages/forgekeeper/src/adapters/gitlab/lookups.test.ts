@@ -405,8 +405,37 @@ describe('glabGraphQL', () => {
       if (query.includes('discussionToggleResolve')) {
         return {
           discussionToggleResolve: {
-            discussion: { id: variables.id, resolved: true },
-            errors: [],
+            discussion: { id: variables.id, resolved: variables.id !== 'failed' },
+            errors: variables.id === 'denied' ? ['Permission denied'] : [],
+          },
+        };
+      }
+      if (query.includes('note(id: $note)')) {
+        const notes = Array.from({ length: 21 }, (_, index) => ({
+          id: `gid://gitlab/Note/${101 + index}`,
+          body: index === 20 ? 'Please fix this before merging' : 'Danger summary',
+          author:
+            index === 20 && variables.note === 'hidden-reply'
+              ? null
+              : { username: 'gitlab-bot', bot: true },
+        }));
+        return {
+          note: {
+            discussion: {
+              id: 'gid://gitlab/Discussion/disc-bot',
+              resolvable: true,
+              resolved: variables.note === 'resolved',
+              noteable: {
+                webUrl: `https://gitlab.com/g/p/-/merge_requests/${variables.note === 'foreign' ? 42 : 275286}`,
+              },
+              notes: {
+                nodes: variables.after ? notes.slice(20) : notes.slice(0, 20),
+                pageInfo: {
+                  hasNextPage: variables.note === 'partial' || !variables.after,
+                  endCursor: 'next',
+                },
+              },
+            },
           },
         };
       }
@@ -453,27 +482,33 @@ describe('glabGraphQL', () => {
     });
     const ref = { forge: 'gitlab' as const, host: 'gitlab.com', project: 'g/p', iid: '275286' };
     const unresolved = await forge.unresolvedDiscussions(ref);
-    expect(unresolved).toEqual({
+    expect(unresolved).toMatchObject({
       complete: true,
       discussions: [
         {
           id: 'gid://gitlab/Discussion/disc-bot',
-          url: 'https://gitlab.com/g/p/-/merge_requests/275286#note_101',
-          notes: [
-            {
-              id: '101',
-              url: 'https://gitlab.com/g/p/-/merge_requests/275286#note_101',
-              authorID: 'gid://gitlab/User/99',
-              username: 'gitlab-bot',
-              bot: true,
-              body: 'Danger summary',
-              createdAt: '2026-11-30T10:00:00Z',
-            },
-          ],
+          anchor: 'gid://gitlab/Note/101',
+          incomplete: false,
         },
       ],
     });
+    expect(unresolved?.discussions[0]?.notes).toHaveLength(21);
+    expect(unresolved?.discussions[0]?.notes.at(-1)?.body).toBe('Please fix this before merging');
+    expect(
+      await forge.discussion(ref, { id: 'gid://gitlab/Discussion/disc-bot', anchor: 'foreign' }),
+    ).toBeUndefined();
+    const id = 'gid://gitlab/Discussion/disc-bot';
+    expect(await forge.discussion(ref, { id, anchor: 'partial' })).toMatchObject({
+      incomplete: true,
+    });
+    expect(await forge.discussion(ref, { id, anchor: 'hidden-reply' })).toMatchObject({
+      incomplete: true,
+    });
+    expect(await forge.discussion(ref, { id, anchor: 'resolved' })).toBe('resolved');
+    expect(await forge.discussion(ref, { id })).toBeUndefined();
     await forge.resolveDiscussion(ref, 'gid://gitlab/Discussion/disc-bot');
     expect(calls.at(-1)?.variables).toEqual({ id: 'gid://gitlab/Discussion/disc-bot' });
+    await expect(forge.resolveDiscussion(ref, 'denied')).rejects.toThrow('Permission denied');
+    await expect(forge.resolveDiscussion(ref, 'failed')).rejects.toThrow('Could not resolve');
   });
 });

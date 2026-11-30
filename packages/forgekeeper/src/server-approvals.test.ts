@@ -2378,12 +2378,13 @@ describe('reviewer approval notifications and automation', () => {
       hasApprovals: true,
       approvalRequirementsSatisfied: true,
       approvalsLeft: 0,
+      headSha: 'reviewed-head',
       approvers: [{ id: 'human-1', username: 'rzwambag' }],
       awaitingReviewers: ['other'],
       reviewersComplete: true,
       approvalsComplete: true,
       autoMergeEnabled: false,
-      unresolvedThreads: 1,
+      unresolvedThreads: 2,
       threadsComplete: true,
       mergeStatus: 'DISCUSSIONS_NOT_RESOLVED',
       pipeline: { status: 'SUCCESS', label: 'passed' },
@@ -2403,10 +2404,20 @@ describe('reviewer approval notifications and automation', () => {
           },
         ],
       },
+      {
+        id: 'sibling',
+        notes: [{ id: '3', username: 'danger', bot: true, body: 'Informational summary' }],
+      },
     ]);
+    let duringPermission = () => {};
     const app = await harness({
       status: forge,
       reviewClaims: claims,
+      permissionDecision: () => 'ask',
+      permissionReply: () => {
+        duringPermission();
+        return 'allow';
+      },
       pluginOptions: {
         inbox: true,
         delivery: { reviews: 'inbox', lifecycle: 'inbox' },
@@ -2446,6 +2457,29 @@ describe('reviewer approval notifications and automation', () => {
         'Only Forgekeeper approval follow-up tools are allowed',
       );
 
+      expect(Object.keys((await app.request('one', false)).tools).sort()).toEqual([
+        'forgekeeper_approval_status',
+        'forgekeeper_resolve_discussion',
+      ]);
+      const owner = app.sessions.get('one') as { agent?: string };
+      const agent = owner.agent;
+      owner.agent = 'plan';
+      await expect(app.request('one', false)).rejects.toThrow('coding agent');
+      owner.agent = agent;
+      await expect(
+        app.callTool('forgekeeper_resolve_discussion', { discussion_id: '' }, 'one'),
+      ).rejects.toThrow('non-empty string');
+      await expect(
+        app.callTool('forgekeeper_resolve_discussion', { discussion_id: 'sibling' }, 'one', {
+          id: undefined,
+        }),
+      ).rejects.toThrow('invocation identity');
+      await expect(
+        app.callTool('forgekeeper_resolve_discussion', { discussion_id: 'sibling' }, 'one', {
+          signal: AbortSignal.abort(),
+        }),
+      ).rejects.toThrow('cancelled');
+
       // Unknown or foreign discussion ID is rejected with zero forge writes.
       await expect(
         app.callTool(
@@ -2455,6 +2489,38 @@ describe('reviewer approval notifications and automation', () => {
         ),
       ).rejects.toThrow('not an unresolved discussion');
       expect(forge.resolvedDiscussions).toEqual([]);
+
+      const key = 'group/project!275286';
+      const request = forge.requests.get(key)!;
+      if (request.forge !== 'gitlab') throw new Error('Expected GitLab fixture');
+      const threads = forge.discussions.get(key)!;
+      const invoke = () =>
+        app.callTool('forgekeeper_resolve_discussion', { discussion_id: threads[0].id }, 'one');
+      duringPermission = () => {
+        forge.discussions.set(key, [
+          {
+            ...threads[0],
+            notes: [
+              ...threads[0].notes,
+              { id: '2', username: 'reviewer', bot: false, body: 'Please fix this.' },
+            ],
+          },
+        ]);
+      };
+      await expect(invoke()).rejects.toThrow('discussion changed');
+      forge.discussions.set(key, threads);
+      duringPermission = () => {
+        forge.requests.set(key, { ...request, approved: false, approvalsLeft: 1 });
+      };
+      await expect(invoke()).rejects.toThrow('merge eligibility changed');
+      forge.requests.set(key, request);
+      duringPermission = () => {
+        forge.requests.set(key, { ...request, headSha: 'new-head' });
+      };
+      await expect(invoke()).rejects.toThrow('merge eligibility changed');
+      forge.requests.set(key, request);
+      expect(forge.resolvedDiscussions).toEqual([]);
+      duringPermission = () => {};
 
       // Resolving the verified discussion succeeds and updates live status.
       const resolved = await app.callTool(
@@ -2470,6 +2536,15 @@ describe('reviewer approval notifications and automation', () => {
           ref: { forge: 'gitlab', host: 'gitlab.com', project: 'group/project', iid: '275286' },
           discussionID: 'gid://gitlab/Discussion/disc-handoff',
         },
+      ]);
+      expect((await invoke()).content).toContain('already resolved');
+      expect(
+        (await app.callTool('forgekeeper_resolve_discussion', { discussion_id: 'sibling' }, 'one'))
+          .content,
+      ).toContain('Resolved discussion sibling');
+      expect(forge.resolvedDiscussions.map((entry) => entry.discussionID)).toEqual([
+        threads[0].id,
+        'sibling',
       ]);
 
       // Status tool remains readable after resolving the last thread in the turn.

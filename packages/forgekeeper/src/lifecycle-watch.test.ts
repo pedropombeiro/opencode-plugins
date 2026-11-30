@@ -416,6 +416,21 @@ describe('observe', () => {
     const again = run([blocked], [unblocked], [blocked]).get(blocked.url)!;
     expect(again.mergeBlockedCycles).toBe(2);
     expect(again.pending).toHaveLength(2);
+
+    const unknown = { ...blocked, conflictsKnown: false };
+    const seed = run([unblocked]).get(blocked.url)!;
+    const legacy: LifecycleRecord = { ...seed, mergeBlocked: undefined };
+    const [upgraded] = observe('one', [blocked], new Map([[blocked.url, legacy]]), reference, 2);
+    expect(upgraded.pending).toMatchObject([{ kind: 'merge-blocked' }]);
+    const firstKnown = run([unknown], [blocked], [unknown], [blocked]).get(blocked.url)!;
+    expect(firstKnown.mergeBlockedCycles).toBe(1);
+    expect(firstKnown.pending).toHaveLength(1);
+    expect(
+      settledFeedback(
+        { url: blocked.url, kind: 'merge-blocked', mergeBlocker: 'threads' },
+        { kind: 'found', requests: [unknown] },
+      ),
+    ).toBe(false);
   });
 });
 

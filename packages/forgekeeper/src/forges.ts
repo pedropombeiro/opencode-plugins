@@ -37,19 +37,29 @@ export const traitsOf = (request: Pick<ReviewRequest, 'forge'>): ForgeTraits =>
 // The request's number as its forge writes it, such as `!45` or `#7`.
 export const reference = (request: ReviewRequest) => traitsOf(request).reference(request.iid);
 
-export function mergeBlockedReason(request: ReviewRequest): MergeBlockerReason | undefined {
-  if (request.state !== 'opened' || request.draft) return undefined;
-  if (!approvalsComplete(request)) return undefined;
+export function discussionBlocker(request: ReviewRequest): 'threads' | 'none' | undefined {
+  if (request.discussionResolutionRequired === false) return 'none';
+  if (request.unresolvedThreads > 0)
+    return request.discussionResolutionRequired === true ? 'threads' : undefined;
+  return request.threadsComplete ? 'none' : undefined;
+}
+
+export function mergeBlockedState(request: ReviewRequest): MergeBlockerReason | 'none' | undefined {
+  if (request.state !== 'opened' || request.draft) return 'none';
+  if (!approvalsComplete(request) || !request.conflictsKnown) return undefined;
   const forgeTraits = traitsOf(request);
+  if (forgeTraits.automatedReview?.status(request)?.state === 'running') return undefined;
   const satisfied = forgeTraits.approvalsSatisfied
     ? forgeTraits.approvalsSatisfied(request)
     : request.approved && request.awaitingReviewers.length === 0;
-  if (!satisfied) return undefined;
-  if (!request.conflictsKnown || request.conflicts) return undefined;
-  if (changesRequestedState(request) === true) return undefined;
-  if (pipelineFails(request.pipeline)) return undefined;
-  if (request.unresolvedThreads > 0 || request.threadsComplete === false) return 'threads';
-  return forgeTraits.mergeBlocker?.(request);
+  if (!satisfied || request.conflicts || changesRequestedState(request) === true) return 'none';
+  if (pipelineFails(request.pipeline) || request.pipeline?.status === 'FAILED') return 'none';
+  return forgeTraits.mergeBlocker?.(request) ?? discussionBlocker(request);
+}
+
+export function mergeBlockedReason(request: ReviewRequest): MergeBlockerReason | undefined {
+  const state = mergeBlockedState(request);
+  return state === 'none' ? undefined : state;
 }
 
 export function sharedForge(forges: Iterable<ForgeKind | undefined>): ForgeKind | undefined {

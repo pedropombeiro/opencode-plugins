@@ -210,6 +210,16 @@ export class StatusForge implements Forge {
     };
   }
 
+  async discussion(ref: ReviewRef, { id }: Pick<UnresolvedDiscussion, 'id'>) {
+    if (
+      this.resolvedDiscussions.some(
+        (entry) => entry.ref.iid === ref.iid && entry.discussionID === id,
+      )
+    )
+      return 'resolved' as const;
+    return this.discussions.get(`${ref.project}!${ref.iid}`)?.find((thread) => thread.id === id);
+  }
+
   async resolveDiscussion(
     ref: ReviewRef,
     discussionID: string,

@@ -7,7 +7,7 @@ import {
   type FeedbackItem,
 } from './feedback-inbox';
 import { approversOf, type ReviewRef } from './forge';
-import { parseUrl } from './forges';
+import { mergeBlockedReason, parseUrl } from './forges';
 import { localRunnerOf as runnerOf } from './local-automation-environment';
 import {
   allowedModelsFor,
@@ -171,7 +171,11 @@ export async function authorizeUnblockStart(
   const configured = await start.rules();
   await start.check(record.item, false, configured);
   const current = await host.unblock(record.item);
-  if (!current.discussions.length || discussionsDigest(current.discussions) !== record.digest)
+  if (
+    !record.reviewedThreads ||
+    current.request.headSha !== record.reviewedThreads.head ||
+    discussionsDigest(current.discussions) !== record.digest
+  )
     throw new Error(
       'The unresolved discussions changed after the task was queued. Explicitly retry to act on the current discussions.',
     );
@@ -299,7 +303,9 @@ export async function readApprovalStatus(
   ) {
     await host.save({ ...latest, readiness: nextReadiness }, latest).catch(() => {});
   }
-  return JSON.stringify(data);
+  return JSON.stringify(
+    discussionsResult ? { ...data, discussionsComplete: discussionsResult.complete } : data,
+  );
 }
 
 export async function markApprovalReady(
@@ -482,6 +488,10 @@ export async function resolveApprovalDiscussion(
   };
 
   const verifyLiveDiscussion = async (record: AutomationRecord, ref: ReviewRef) => {
+    const reviewed = record.reviewedThreads;
+    const thread = reviewed?.entries.find((entry) => entry.id === discussionID);
+    if (!reviewed || !thread)
+      throw new Error('This is not an unresolved discussion verified for this turn.');
     const policy = await resolvePolicy(
       host.deps,
       host.directory,
@@ -491,24 +501,28 @@ export async function resolveApprovalDiscussion(
       false,
     );
     checkAborted();
-    if (policy.request.draft)
-      throw new Error('The PR/MR is a draft; refusing to resolve discussions.');
     const forge = host.deps.forges.forHost(ref.host, host.directory);
-    if (!forge?.unresolvedDiscussions || !forge.resolveDiscussion)
+    if (!forge?.discussion || !forge.resolveDiscussion)
       throw new Error('This forge does not support resolving review discussions.');
-    const live = await forge.unresolvedDiscussions(ref);
+    const live = await forge.discussion(ref, thread);
     checkAborted();
-    if (!live) throw new Error('Could not read unresolved discussions from the forge.');
-    const discussion = live.discussions.find((entry) => entry.id === discussionID);
-    if (!discussion)
+    if (live === 'resolved') return { request: policy.request, forge, resolved: true };
+    if (
+      policy.request.headSha !== reviewed.head ||
+      mergeBlockedReason(policy.request) !== 'threads'
+    )
+      throw new Error('The head or merge eligibility changed. Retry to review the current state.');
+    if (!live || live.incomplete || discussionsDigest([live]) !== thread.digest)
       throw new Error(
-        `Discussion ${discussionID} is not an unresolved discussion on ${policy.request.url}.`,
+        'The discussion changed or could not be read completely. Retry to review the current replies.',
       );
-    return { request: policy.request, forge, discussion };
+    return { request: policy.request, forge, resolved: false };
   };
 
   const initial = await verifyTurn();
   const before = await verifyLiveDiscussion(initial.record, initial.ref);
+  if (before.resolved)
+    return `Discussion ${discussionID} is already resolved on ${before.request.url}.`;
   checkAborted();
   await host.ctx.permission.assert({
     sessionID,
@@ -527,6 +541,8 @@ export async function resolveApprovalDiscussion(
   });
   const afterTurn = await verifyTurn(initial.record);
   const after = await verifyLiveDiscussion(afterTurn.record, afterTurn.ref);
+  if (after.resolved)
+    return `Discussion ${discussionID} is already resolved on ${after.request.url}.`;
   checkAborted();
   await after.forge.resolveDiscussion!(afterTurn.ref, discussionID, {
     beforeMutate: async () => {

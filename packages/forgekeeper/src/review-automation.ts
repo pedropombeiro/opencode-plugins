@@ -100,6 +100,7 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 interface PreparedExecution {
   // Identifies the data the prompt holds; see `findingsDigest`.
   digest: string;
+  reviewedThreads?: AutomationRecord['reviewedThreads'];
   readiness?: string;
   text: string;
   placement: Placement;
@@ -371,9 +372,20 @@ export function createReviewAutomation(host: AutomationHost) {
       const { request, discussions, complete } = await readUnblock(record.item);
       if (!discussions.length)
         return { skip: 'No unresolved discussions are blocking this merge.' };
+      const eligible = discussions.filter((thread) => !thread.incomplete && thread.notes.length);
+      if (!request.headSha || !eligible.length)
+        return { skip: 'Could not verify the current head and complete replies of any thread.' };
       const statusApprovers = approversOf(request);
       prepared = {
         digest: discussionsDigest(discussions),
+        reviewedThreads: {
+          head: request.headSha,
+          entries: eligible.map(({ id, anchor, ...thread }) => ({
+            id,
+            anchor,
+            digest: discussionsDigest([{ id, ...thread }]),
+          })),
+        },
         readiness: readinessDigest(request, statusApprovers),
         text: unblockPrompt(request, statusApprovers, discussions, complete),
       };
@@ -444,6 +456,7 @@ export function createReviewAutomation(host: AutomationHost) {
       state: 'running',
       at: now(),
       digest: prepared.digest,
+      ...(prepared.reviewedThreads ? { reviewedThreads: prepared.reviewedThreads } : {}),
       ...(prepared.readiness ? { readiness: prepared.readiness } : {}),
       ...(placement === 'environment' ? { placement } : {}),
     };

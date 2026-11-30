@@ -69,6 +69,10 @@ export interface AutomationRecord extends AutomationStatus {
   startedAt?: number;
   // The findings the turn's prompt holds; see `findingsDigest`.
   digest?: string;
+  reviewedThreads?: {
+    head: string;
+    entries: { id: string; anchor?: string; digest: string }[];
+  };
   // Readiness snapshot hash last shown to the model in an approval turn.
   readiness?: string;
   // The models the turn's requests may use, set when it starts. Without

@@ -468,7 +468,17 @@ describe('waitingOn', () => {
         pipeline: { status: 'SUCCESS', label: 'passed with warnings' },
       },
     ],
-    ['auto-merge blocked', { ...ready, autoMergeEnabled: true, unresolvedThreads: 1 }],
+    [
+      'auto-merge blocked',
+      {
+        ...ready,
+        autoMergeEnabled: true,
+        unresolvedThreads: 1,
+        discussionResolutionRequired: true,
+        awaitingReviewers: ['optional'],
+      },
+    ],
+    ['auto-merge set', { ...ready, autoMergeEnabled: true, unresolvedThreads: 1 }],
     [
       'auto-merge blocked',
       { ...ready, autoMergeEnabled: true, mergeStatus: 'DISCUSSIONS_NOT_RESOLVED' },

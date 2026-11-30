@@ -7,7 +7,7 @@ import {
   pipelineFails,
   type FeedbackSnapshot,
 } from './forge';
-import { mergeBlockedReason } from './forges';
+import { mergeBlockedState } from './forges';
 import type { Lookup } from './store';
 import { commentIDsOf } from './summary-delivery';
 
@@ -41,8 +41,8 @@ export function settledFeedback(
   if (item.kind === 'conflict') return request.conflictsKnown && !request.conflicts;
   if (item.kind === 'changes-requested') return changesRequestedState(request) === false;
   if (item.kind === 'merge-blocked') {
-    if (!request.conflictsKnown || !approvalsComplete(request)) return false;
-    return mergeBlockedReason(request) === undefined;
+    const state = mergeBlockedState(request);
+    return state !== undefined && state !== (item.mergeBlocker ?? 'threads');
   }
   if (item.kind === 'approval') {
     if (!approvalsComplete(request) || !item.reviewers?.length) return false;

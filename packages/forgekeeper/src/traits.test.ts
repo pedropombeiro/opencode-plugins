@@ -116,6 +116,7 @@ describe('forge traits', () => {
       ...merge,
       approvalRequirementsSatisfied: true,
       approvalsLeft: 0,
+      duoReviewState: undefined,
       awaitingReviewers: ['alice'],
       unresolvedThreads: 1,
       mergeStatus: 'DISCUSSIONS_NOT_RESOLVED',
