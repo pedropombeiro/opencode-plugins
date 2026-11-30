@@ -1,6 +1,11 @@
 import type { Plugin } from '@opencode/plugin';
 import type { StartContext } from './automation-environment';
-import { isApproval, type FeedbackItem } from './feedback-inbox';
+import {
+  isApproval,
+  isApprovalFollowUp,
+  isMergeBlocked,
+  type FeedbackItem,
+} from './feedback-inbox';
 import { approversOf, type ReviewRef } from './forge';
 import { parseUrl } from './forges';
 import { localRunnerOf as runnerOf } from './local-automation-environment';
@@ -11,6 +16,7 @@ import {
   modelRefusal,
   type ApprovalContext,
   type AutomationRecord,
+  type UnblockContext,
 } from './review-automation';
 import {
   currentRequest,
@@ -24,9 +30,11 @@ import {
   APPROVAL_STATUS_TOOL,
   approvalDigest,
   approvalStatusData,
+  discussionsDigest,
   MARK_READY_TOOL,
   preparationBatch,
   readinessDigest,
+  RESOLVE_DISCUSSION_TOOL,
 } from './review-preparation';
 import { turnInput } from './review-summary';
 
@@ -38,6 +46,10 @@ export interface MarkReadyInvocation {
   messageID?: string;
   callID?: string;
   signal?: AbortSignal;
+}
+
+export interface ResolveDiscussionInvocation extends MarkReadyInvocation {
+  discussionID?: unknown;
 }
 
 export interface ResolvedPreparation {
@@ -111,6 +123,7 @@ export interface ApprovalTurnHost {
     reviewers: readonly string[] | undefined,
     tagged?: readonly string[],
   ) => Promise<ApprovalContext>;
+  unblock: (item: FeedbackItem) => Promise<UnblockContext>;
   model: (sessionID: string) => Promise<string | undefined>;
   resolveAuthor: AuthorResolver;
   assertPending: (item: FeedbackItem) => Promise<void>;
@@ -148,11 +161,47 @@ export async function authorizeApprovalStart(
   return started;
 }
 
+export async function authorizeUnblockStart(
+  host: ApprovalTurnHost,
+  start: StartContext,
+  record: AutomationRecord,
+  ref: ReviewRef | undefined,
+): Promise<AutomationRecord> {
+  if (!ref) throw new Error('The review target is invalid');
+  const configured = await start.rules();
+  await start.check(record.item, false, configured);
+  const current = await host.unblock(record.item);
+  if (!current.discussions.length || discussionsDigest(current.discussions) !== record.digest)
+    throw new Error(
+      'The unresolved discussions changed after the task was queued. Explicitly retry to act on the current discussions.',
+    );
+  await start.pending(record.item);
+  await host.assertSoleOwner(record.item);
+  await start.admit();
+  const started = host.startedRecord(record, undefined);
+  if (!(await host.save(started, record)))
+    throw new Error('Review automation changed before the merge-unblock turn');
+  return started;
+}
+
 export async function authorizeApprovalContinuation(
   host: ApprovalTurnHost,
   record: AutomationRecord,
   requested: string,
 ): Promise<void> {
+  if (isMergeBlocked(record.item)) {
+    if (record.ended || record.state !== 'running')
+      throw new Error('Merge-unblock follow-up is no longer active.');
+    const session = await host.ctx.session.get({ sessionID: record.item.sessionID });
+    if (session.agent === 'plan')
+      throw new Error(
+        'Switch the owning session to a coding agent before continuing merge-unblock follow-up.',
+      );
+    await host.assertSoleOwner(record.item);
+    const request = await currentRequest(host.deps, host.directory, record.item.url);
+    if (!request || request.state !== 'opened') throw new Error('The PR/MR is no longer open.');
+    return;
+  }
   if (!isApproval(record.item)) {
     const refusal = modelRefusal(record.models, requested, 'inspect');
     if (refusal) throw new Error(refusal);
@@ -192,6 +241,21 @@ export async function authorizeApprovalContinuation(
   if (refusal) throw new Error(refusal);
 }
 
+function isRunningAttempt(record: AutomationRecord | undefined): record is AutomationRecord {
+  return Boolean(
+    record && record.startedAt !== undefined && record.state === 'running' && !record.ended,
+  );
+}
+
+function hasTurnEndedSincePrompt(
+  afterPrompt: ResolvedPreparation['messages'],
+  sessionIdle: number | undefined,
+  promptCreated: number | undefined,
+): boolean {
+  if (afterPrompt.some((message) => message.type === 'idle')) return true;
+  return sessionIdle !== undefined && promptCreated !== undefined && sessionIdle >= promptCreated;
+}
+
 export async function readApprovalStatus(
   host: ApprovalTurnHost,
   sessionID: string,
@@ -203,24 +267,27 @@ export async function readApprovalStatus(
   };
   checkAborted();
   const record = await storedPreparation(host.ctx, host.claims, sessionID);
-  if (
-    !record ||
-    record.startedAt === undefined ||
-    record.state !== 'running' ||
-    record.ended ||
-    !isApproval(record.item)
-  )
+  if (!isRunningAttempt(record) || !isApprovalFollowUp(record.item))
     throw new Error(
-      'This tool is only available during an active Forgekeeper review approval follow-up.',
+      'This tool is only available during an active Forgekeeper review approval or merge-unblock follow-up.',
     );
-  await host.assertPending(record.item);
+  if (isApproval(record.item)) await host.assertPending(record.item);
+  else if (host.env.closing() || (await host.env.inbox.list()).paused)
+    throw new Error('Approval follow-up was cancelled.');
   await host.assertSoleOwner(record.item);
   checkAborted();
   const request = await currentRequest(host.deps, host.directory, record.item.url);
   checkAborted();
   if (!request) throw new Error('The PR/MR could not be read from the forge.');
+  const ref = parseUrl(record.item.url);
+  const forge = ref && host.deps.forges.forHost(ref.host, host.directory);
+  const discussionsResult =
+    isMergeBlocked(record.item) && ref && forge?.unresolvedDiscussions
+      ? await forge.unresolvedDiscussions(ref)
+      : undefined;
+  checkAborted();
   const currentApprovers = approversOf(request);
-  const data = approvalStatusData(request, currentApprovers);
+  const data = approvalStatusData(request, currentApprovers, discussionsResult?.discussions);
   const nextReadiness = readinessDigest(request, currentApprovers);
   const latest = await host.read(record.batch);
   if (
@@ -254,12 +321,7 @@ export async function markApprovalReady(
         'Approval turn identity could not be verified from the active transcript; refusing to mark the PR/MR ready.',
       );
     const { record, messages, promptIndex } = resolved;
-    if (
-      record.startedAt === undefined ||
-      record.state !== 'running' ||
-      record.ended ||
-      !isApproval(record.item)
-    )
+    if (!isRunningAttempt(record) || !isApproval(record.item))
       throw new Error(
         'This tool is only available during an active Forgekeeper review approval follow-up.',
       );
@@ -272,13 +334,7 @@ export async function markApprovalReady(
     if (!promptMessage)
       throw new Error('Approval prompt is no longer active in the session transcript.');
     const afterPrompt = messages.slice(promptIndex + 1);
-    if (afterPrompt.some((message) => message.type === 'idle'))
-      throw new Error('Approval follow-up turn has already ended.');
-    if (
-      session.time.idle !== undefined &&
-      promptMessage.time?.created !== undefined &&
-      session.time.idle >= promptMessage.time.created
-    )
+    if (hasTurnEndedSincePrompt(afterPrompt, session.time.idle, promptMessage.time?.created))
       throw new Error('Approval follow-up turn has already ended.');
     const callerIndex = messages.findIndex((message) => message.id === invocation.messageID);
     if (callerIndex >= 0 && callerIndex <= promptIndex)
@@ -371,4 +427,112 @@ export async function markApprovalReady(
   });
   host.env.markedReady?.(afterTurn.ref);
   return `Marked ${after.request.url} as ready for review.`;
+}
+
+export async function resolveApprovalDiscussion(
+  host: ApprovalTurnHost,
+  invocation: ResolveDiscussionInvocation,
+): Promise<string> {
+  const { sessionID, signal } = invocation;
+  const discussionID =
+    typeof invocation.discussionID === 'string' ? invocation.discussionID.trim() : '';
+  if (!discussionID) throw new Error('discussion_id must be a non-empty string.');
+  const checkAborted = () => {
+    if (signal?.aborted || host.env.signal.aborted || host.env.closing())
+      throw new Error('Merge-unblock follow-up was cancelled.');
+  };
+  const verifyTurn = async (expected?: AutomationRecord) => {
+    checkAborted();
+    if (!invocation.messageID || !invocation.callID)
+      throw new Error('Missing tool invocation identity; refusing to resolve the discussion.');
+    const resolved = await resolvePreparation(host.ctx, host.claims, sessionID);
+    if (!resolved || resolved.compacted)
+      throw new Error(
+        'Merge-unblock turn identity could not be verified from the active transcript; refusing to resolve the discussion.',
+      );
+    const { record, messages, promptIndex } = resolved;
+    if (!isRunningAttempt(record) || !isMergeBlocked(record.item))
+      throw new Error(
+        'This tool is only available during an active Forgekeeper merge-unblock follow-up.',
+      );
+    if (expected && (record.batch !== expected.batch || record.messageID !== expected.messageID))
+      throw new Error('Merge-unblock follow-up is no longer active.');
+    const session = await host.ctx.session.get({ sessionID });
+    if (invocation.agent === 'plan' || session.agent === 'plan')
+      throw new Error('Switch the owning session to a coding agent before resolving a discussion.');
+    const promptMessage = promptIndex >= 0 ? messages[promptIndex] : undefined;
+    if (!promptMessage)
+      throw new Error('Merge-unblock prompt is no longer active in the session transcript.');
+    const afterPrompt = messages.slice(promptIndex + 1);
+    if (hasTurnEndedSincePrompt(afterPrompt, session.time.idle, promptMessage.time?.created))
+      throw new Error('Merge-unblock follow-up turn has already ended.');
+    const callerIndex = messages.findIndex((message) => message.id === invocation.messageID);
+    if (callerIndex >= 0 && callerIndex <= promptIndex)
+      throw new Error('Tool call does not belong to the active merge-unblock follow-up turn.');
+    const assistantsAfter = afterPrompt.filter((message) => message.type === 'assistant');
+    if (assistantsAfter.length > 0 && assistantsAfter.at(-1)!.id !== invocation.messageID)
+      throw new Error(
+        'Tool call does not belong to the active assistant response for this merge-unblock follow-up.',
+      );
+    await host.assertPending(record.item);
+    await host.assertSoleOwner(record.item);
+    const ref = parseUrl(record.item.url);
+    if (!ref) throw new Error('The review target is invalid.');
+    return { record, ref };
+  };
+
+  const verifyLiveDiscussion = async (record: AutomationRecord, ref: ReviewRef) => {
+    const policy = await resolvePolicy(
+      host.deps,
+      host.directory,
+      host.env.rules,
+      host.resolveAuthor,
+      record.item,
+      false,
+    );
+    checkAborted();
+    if (policy.request.draft)
+      throw new Error('The PR/MR is a draft; refusing to resolve discussions.');
+    const forge = host.deps.forges.forHost(ref.host, host.directory);
+    if (!forge?.unresolvedDiscussions || !forge.resolveDiscussion)
+      throw new Error('This forge does not support resolving review discussions.');
+    const live = await forge.unresolvedDiscussions(ref);
+    checkAborted();
+    if (!live) throw new Error('Could not read unresolved discussions from the forge.');
+    const discussion = live.discussions.find((entry) => entry.id === discussionID);
+    if (!discussion)
+      throw new Error(
+        `Discussion ${discussionID} is not an unresolved discussion on ${policy.request.url}.`,
+      );
+    return { request: policy.request, forge, discussion };
+  };
+
+  const initial = await verifyTurn();
+  const before = await verifyLiveDiscussion(initial.record, initial.ref);
+  checkAborted();
+  await host.ctx.permission.assert({
+    sessionID,
+    ...(invocation.agent ? { agent: invocation.agent } : {}),
+    source: { type: 'tool', messageID: invocation.messageID!, id: invocation.callID! },
+    action: RESOLVE_DISCUSSION_TOOL,
+    resources: [before.request.url],
+    save: [before.request.url],
+    metadata: {
+      url: before.request.url,
+      forge: initial.ref.forge,
+      project: initial.ref.project,
+      iid: initial.ref.iid,
+      discussionID,
+    },
+  });
+  const afterTurn = await verifyTurn(initial.record);
+  const after = await verifyLiveDiscussion(afterTurn.record, afterTurn.ref);
+  checkAborted();
+  await after.forge.resolveDiscussion!(afterTurn.ref, discussionID, {
+    beforeMutate: async () => {
+      await verifyTurn(initial.record);
+    },
+  });
+  host.env.discussionResolved?.(afterTurn.ref);
+  return `Resolved discussion ${discussionID} on ${after.request.url}.`;
 }

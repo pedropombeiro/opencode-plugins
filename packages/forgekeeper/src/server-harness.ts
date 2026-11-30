@@ -14,6 +14,7 @@ import type {
   ReviewRef,
   ReviewRequest,
   ReviewRequestHistory,
+  UnresolvedDiscussion,
 } from './forge';
 import { kinds, traits, type ForgeCatalog } from './forges';
 import type { RemoteProject } from './git';
@@ -177,6 +178,8 @@ export class StatusForge implements Forge {
   }
 
   readonly markedReady: ReviewRef[] = [];
+  readonly discussions = new Map<string, UnresolvedDiscussion[]>();
+  readonly resolvedDiscussions: Array<{ ref: ReviewRef; discussionID: string }> = [];
   readonly issues = new Map<string, IssueSnapshot>();
   readonly issueReads: string[] = [];
   readonly issueReadTargets: string[] = [];
@@ -197,6 +200,37 @@ export class StatusForge implements Forge {
     const key = `${ref.project}!${ref.iid}`;
     const existing = this.requests.get(key);
     if (existing) this.requests.set(key, { ...existing, draft: false });
+  }
+
+  async unresolvedDiscussions(ref: ReviewRef) {
+    const key = `${ref.project}!${ref.iid}`;
+    return {
+      complete: true,
+      discussions: [...(this.discussions.get(key) ?? [])],
+    };
+  }
+
+  async resolveDiscussion(
+    ref: ReviewRef,
+    discussionID: string,
+    options?: { beforeMutate?: () => Promise<void> | void },
+  ) {
+    await options?.beforeMutate?.();
+    this.resolvedDiscussions.push({ ref, discussionID });
+    const key = `${ref.project}!${ref.iid}`;
+    const current = this.discussions.get(key);
+    if (current) {
+      const next = current.filter((entry) => entry.id !== discussionID);
+      this.discussions.set(key, next);
+      const existing = this.requests.get(key);
+      if (existing) {
+        this.requests.set(key, {
+          ...existing,
+          unresolvedThreads: next.length,
+          ...(existing.forge === 'gitlab' && next.length === 0 ? { mergeStatus: 'MERGEABLE' } : {}),
+        });
+      }
+    }
   }
 }
 
@@ -735,6 +769,9 @@ export async function harness(options: Options = {}) {
             : {}),
           ...(registeredTools.has('forgekeeper_mark_ready')
             ? { forgekeeper_mark_ready: { description: 'Mark ready' } }
+            : {}),
+          ...(registeredTools.has('forgekeeper_resolve_discussion')
+            ? { forgekeeper_resolve_discussion: { description: 'Resolve discussion' } }
             : {}),
         } as Record<string, unknown>,
         model,

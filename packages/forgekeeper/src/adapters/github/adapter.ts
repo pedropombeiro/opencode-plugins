@@ -2,6 +2,7 @@ import type { Exec } from '../../exec';
 import {
   type CopilotReview,
   type AutomatedReviewStatus,
+  type DiscussionNoteItem,
   ForgeError,
   humanize,
   ownedBy,
@@ -16,6 +17,7 @@ import {
   type RequestStateSnapshot,
   type ReviewerApproval,
   type ReviewRef,
+  type UnresolvedDiscussion,
 } from '../../forge';
 import type { RemoteProject, Repository } from '../../git';
 import { fetchComments, fetchDetails } from './feedback';
@@ -719,6 +721,120 @@ export class GitHubForge implements Forge {
     const updated = data.markPullRequestReadyForReview?.pullRequest;
     if (!updated || updated.isDraft)
       throw new ForgeError('request', 'Could not mark the GitHub pull request as ready');
+  }
+
+  async unresolvedDiscussions(
+    ref: ReviewRef,
+  ): Promise<{ complete: boolean; discussions: UnresolvedDiscussion[] } | undefined> {
+    const [owner, repo] = ref.project.split('/');
+    const number = Number(ref.iid);
+    if (!owner || !repo || !Number.isInteger(number) || number < 1) return undefined;
+    type ThreadItem = {
+      id: string;
+      isResolved: boolean;
+      path?: string | null;
+      line?: number | null;
+      comments?: {
+        nodes: Array<{
+          id: string;
+          url?: string | null;
+          body: string;
+          createdAt?: string | null;
+          isMinimized?: boolean;
+          author?: { __typename?: string; id?: string; login?: string } | null;
+        }>;
+      } | null;
+    };
+    const discussions: UnresolvedDiscussion[] = [];
+    let after: string | undefined;
+    for (let page = 0; page < MAX_PAGES; page++) {
+      const data = await this.graphql(
+        ref.host,
+        query<
+          RepositoryData<{
+            pullRequest?: {
+              reviewThreads?: Connection<ThreadItem> | null;
+            } | null;
+          }>
+        >(
+          `query($owner:String!,$repo:String!,$number:Int!${after ? ',$after:String!' : ''}) {
+        repository(owner:$owner,name:$repo) {
+          pullRequest(number:$number) {
+            reviewThreads(first:100${after ? ',after:$after' : ''}) {
+              nodes {
+                id isResolved path line
+                comments(first:20) {
+                  nodes {
+                    id url body createdAt isMinimized
+                    author { __typename login ... on User { id } ... on Bot { id } ... on Mannequin { id } }
+                  }
+                }
+              }
+              pageInfo { hasNextPage endCursor }
+            }
+          }
+        }
+      }`,
+        ),
+        { owner, repo, number, ...(after ? { after } : {}) },
+      );
+      const pr = data.repository?.pullRequest;
+      if (!pr?.reviewThreads) return page === 0 ? undefined : { complete: false, discussions };
+      for (const thread of pr.reviewThreads.nodes) {
+        if (thread.isResolved || !thread.id) continue;
+        const notes: DiscussionNoteItem[] = (thread.comments?.nodes ?? []).flatMap((comment) => {
+          if (comment.isMinimized || !comment.author?.login) return [];
+          const bot = comment.author.__typename === 'Bot' || comment.author.login.endsWith('[bot]');
+          return [
+            {
+              id: comment.id,
+              ...(comment.url ? { url: comment.url } : {}),
+              ...(comment.author.id ? { authorID: comment.author.id } : {}),
+              username: botUsername(comment.author.login, comment.author.__typename),
+              bot,
+              body: comment.body,
+              ...(comment.createdAt ? { createdAt: comment.createdAt } : {}),
+              ...(thread.path ? { path: thread.path } : {}),
+              ...(thread.line === undefined || thread.line === null ? {} : { line: thread.line }),
+            },
+          ];
+        });
+        const firstUrl = notes.find((note) => note.url)?.url;
+        discussions.push({
+          id: thread.id,
+          ...(firstUrl ? { url: firstUrl } : {}),
+          notes,
+        });
+      }
+      if (!pr.reviewThreads.pageInfo?.hasNextPage) return { complete: true, discussions };
+      after = pr.reviewThreads.pageInfo.endCursor;
+      if (!after) return { complete: false, discussions };
+    }
+    return { complete: false, discussions };
+  }
+
+  async resolveDiscussion(
+    ref: ReviewRef,
+    discussionID: string,
+    options?: { beforeMutate?: () => Promise<void> | void },
+  ): Promise<void> {
+    await options?.beforeMutate?.();
+    const data = await this.graphql(
+      ref.host,
+      query<{
+        resolveReviewThread?: {
+          thread?: { id?: string; isResolved?: boolean } | null;
+        } | null;
+      }>(
+        `mutation($id:ID!) {
+      resolveReviewThread(input:{threadId:$id}) { thread { id isResolved } }
+    }`,
+      ),
+      { id: discussionID },
+    );
+    const thread = data.resolveReviewThread?.thread;
+    if (!thread || !thread.isResolved)
+      throw new ForgeError('request', 'Could not resolve the GitHub review thread');
   }
 
   async findByBranch(repository: Repository): Promise<GitHubPullRequest[]> {

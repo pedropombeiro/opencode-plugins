@@ -19,6 +19,7 @@ import {
   APPROVAL_TOOLS,
   MARK_READY_TOOL,
   PREPARE_PREFIX,
+  RESOLVE_DISCUSSION_TOOL,
 } from './review-preparation';
 import { storedPreparation } from './review-automation-host';
 import { createReviewClaims } from './review-claim';
@@ -474,6 +475,34 @@ export async function setupServer(
           }),
         }),
       });
+      editor.add({
+        name: RESOLVE_DISCUSSION_TOOL,
+        options: { codemode: false },
+        description:
+          'Resolve a non-actionable review discussion thread on the verified PR/MR bound to the active Forgekeeper merge-unblock follow-up turn. Re-verifies turn identity and live discussion ownership before mutating.',
+        input: {
+          type: 'object',
+          properties: {
+            discussion_id: {
+              type: 'string',
+              description:
+                'The ID of the unresolved discussion thread to resolve, exactly as listed in the merge-unblock status data.',
+            },
+          },
+          required: ['discussion_id'],
+          additionalProperties: false,
+        },
+        execute: async (input, context) => ({
+          content: await summaries.resolveApprovalDiscussion({
+            sessionID: context.sessionID,
+            agent: context.agent,
+            messageID: context.messageID,
+            callID: context.id,
+            signal: context.signal,
+            discussionID: (input as { discussion_id?: unknown })?.discussion_id,
+          }),
+        }),
+      });
     }
   });
 
@@ -656,7 +685,7 @@ export async function setupServer(
       return;
     }
     if (watcher && (await watcher.approvalTurn(event.sessionID))) {
-      if (event.action === MARK_READY_TOOL) {
+      if (event.action === MARK_READY_TOOL || event.action === RESOLVE_DISCUSSION_TOOL) {
         if (event.effect !== 'ask') return;
       } else {
         event.effect = 'deny';

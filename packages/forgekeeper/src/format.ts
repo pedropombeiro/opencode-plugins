@@ -8,7 +8,14 @@ import {
   type ReviewRequest,
   type Tone,
 } from './forge';
-import { reference, requestNoun, requestPlural, sharedForge, traitsOf } from './forges';
+import {
+  mergeBlockedReason,
+  reference,
+  requestNoun,
+  requestPlural,
+  sharedForge,
+  traitsOf,
+} from './forges';
 import { snapshotForge, type Snapshot } from './store';
 
 export type { Tone };
@@ -88,6 +95,13 @@ function targetsSummary(requests: ReviewRequest[]): Segment[] {
   const conflicts = open.filter((request) => request.conflicts).length;
   if (conflicts)
     segments.push({ text: plural(conflicts, 'conflict'), tone: 'error', essential: true });
+  const blocked = open.filter((request) => mergeBlockedReason(request) !== undefined).length;
+  if (blocked)
+    segments.push({
+      text: `${blocked} merge blocked`,
+      compact: `${blocked} blocked`,
+      tone: 'warning',
+    });
   const approved = open.filter(
     (request) => request.approved && request.awaitingReviewers.length === 0,
   ).length;

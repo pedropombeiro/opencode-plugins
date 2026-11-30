@@ -7,6 +7,7 @@ import {
   prefixReferences,
   yesNo,
   type AutomatedReviewState,
+  type DiscussionNoteItem,
   type FailedJob,
   type Forge,
   type ForgeTraits,
@@ -16,6 +17,7 @@ import {
   type RequestStateSnapshot,
   type ReviewerApproval,
   type ReviewRef,
+  type UnresolvedDiscussion,
 } from '../../forge';
 import type { RemoteProject, Repository } from '../../git';
 import { ISSUE_LABEL_PREFIXES } from '../../issue-watch';
@@ -25,7 +27,12 @@ import { fetchLinkedNote, linkedNotes } from './linked-notes';
 import { duoFindings, duoReady } from './review-feedback';
 import { subscribeToNotes } from './subscription';
 import { query, typed, type Query, type Transport, type Typed } from '../../graphql';
-import { reviewIndicators } from './approval-status';
+import {
+  approvalsSatisfied,
+  autoMergeDetail,
+  mergeBlocker,
+  reviewIndicators,
+} from './approval-status';
 
 interface DiscussionPage {
   pageInfo: { hasNextPage: boolean; endCursor: string | null };
@@ -363,6 +370,71 @@ const MARK_READY_MUTATION = query<{
   }
 }`);
 
+interface UnresolvedDiscussionNode {
+  id: string;
+  resolvable: boolean;
+  resolved: boolean;
+  notes?: {
+    nodes: Array<{
+      id: string;
+      url: string | null;
+      body: string;
+      createdAt?: string | null;
+      system: boolean;
+      position?: {
+        newPath: string | null;
+        newLine: number | null;
+        oldPath: string | null;
+        oldLine: number | null;
+      } | null;
+      author: { id: string; username: string; bot: boolean } | null;
+    }>;
+  } | null;
+}
+
+export const UNRESOLVED_DISCUSSIONS_QUERY = query<{
+  project?: {
+    mergeRequest?: {
+      state?: string;
+      discussions?: {
+        pageInfo: { hasNextPage: boolean; endCursor: string | null };
+        nodes: UnresolvedDiscussionNode[];
+      } | null;
+    } | null;
+  } | null;
+}>(`query($project: ID!, $iid: String!, $after: String) {
+  project(fullPath: $project) {
+    mergeRequest(iid: $iid) {
+      state
+      discussions(first: ${PAGE_SIZE}, after: $after) {
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          id resolvable resolved
+          notes(first: 20) {
+            nodes {
+              id url body createdAt system
+              position { newPath newLine oldPath oldLine }
+              author { id username bot }
+            }
+          }
+        }
+      }
+    }
+  }
+}`);
+
+export const RESOLVE_DISCUSSION_MUTATION = query<{
+  discussionToggleResolve?: {
+    discussion?: { id?: string | null; resolved?: boolean | null } | null;
+    errors?: string[] | null;
+  } | null;
+}>(`mutation($id: DiscussionID!) {
+  discussionToggleResolve(input: { id: $id, resolve: true }) {
+    discussion { id resolved }
+    errors
+  }
+}`);
+
 const unsupportedApprovedAtHosts = new Set<string>();
 const unsupportedExtendedStatusHosts = new Set<string>();
 
@@ -455,6 +527,8 @@ export const gitlabTraits: ForgeTraits<GitLabMergeRequest, GitLabForge> = {
   titleReferences: (title) => prefixReferences(title, '!'),
   indicators: () => [],
   reviewIndicators,
+  approvalsSatisfied,
+  mergeBlocker,
   details(request) {
     const requirements =
       request.approvalRequirementsSatisfied === null
@@ -478,7 +552,7 @@ export const gitlabTraits: ForgeTraits<GitLabMergeRequest, GitLabForge> = {
       lines.push(`Still needed: ${rule.name} (${rule.required} required in total${who})`);
     }
     if (missing.length > 2) lines.push(`+${missing.length - 2} more rules`);
-    if (request.autoMergeEnabled) lines.push('Auto-merge: set');
+    if (request.autoMergeEnabled) lines.push(autoMergeDetail(request));
     if (request.mergeTrainIndex != null)
       lines.push(`Merge train: position ${request.mergeTrainIndex + 1}`);
     if (request.mergeStatus) lines.push(`Merge status: ${humanize(request.mergeStatus)}`);
@@ -910,6 +984,69 @@ export class GitLabForge implements Forge {
     if (result?.errors?.length) throw new ForgeError('request', result.errors[0]);
     if (!result?.mergeRequest || result.mergeRequest.draft !== false)
       throw new ForgeError('request', 'Could not mark the GitLab merge request as ready');
+  }
+
+  async unresolvedDiscussions(
+    ref: ReviewRef,
+  ): Promise<{ complete: boolean; discussions: UnresolvedDiscussion[] } | undefined> {
+    const discussions: UnresolvedDiscussion[] = [];
+    let after: string | undefined;
+    for (let page = 0; page < MAX_DISCUSSION_PAGES; page++) {
+      const data = await this.graphql(ref.host, UNRESOLVED_DISCUSSIONS_QUERY, {
+        project: ref.project,
+        iid: ref.iid,
+        ...(after ? { after } : {}),
+      });
+      const mr = data.project?.mergeRequest;
+      if (!mr?.discussions) return page === 0 ? undefined : { complete: false, discussions };
+      for (const node of mr.discussions.nodes) {
+        if (!node.resolvable || node.resolved || !node.id) continue;
+        const notes: DiscussionNoteItem[] = (node.notes?.nodes ?? []).flatMap((note) => {
+          if (note.system || !note.author?.username) return [];
+          const id = note.id.slice(note.id.lastIndexOf('/') + 1);
+          const path = note.position?.newPath ?? note.position?.oldPath ?? undefined;
+          const line = note.position?.newLine ?? note.position?.oldLine ?? undefined;
+          return [
+            {
+              id,
+              ...(note.url ? { url: note.url } : {}),
+              ...(note.author.id ? { authorID: note.author.id } : {}),
+              username: note.author.username,
+              bot: note.author.bot === true,
+              body: note.body,
+              ...(note.createdAt ? { createdAt: note.createdAt } : {}),
+              ...(path ? { path } : {}),
+              ...(line === undefined ? {} : { line }),
+            },
+          ];
+        });
+        const firstUrl = notes.find((note) => note.url)?.url;
+        discussions.push({
+          id: node.id,
+          ...(firstUrl ? { url: firstUrl } : {}),
+          notes,
+        });
+      }
+      if (!mr.discussions.pageInfo.hasNextPage) return { complete: true, discussions };
+      after = mr.discussions.pageInfo.endCursor ?? undefined;
+      if (!after) return { complete: false, discussions };
+    }
+    return { complete: false, discussions };
+  }
+
+  async resolveDiscussion(
+    ref: ReviewRef,
+    discussionID: string,
+    options?: { beforeMutate?: () => Promise<void> | void },
+  ): Promise<void> {
+    await options?.beforeMutate?.();
+    const data = await this.graphql(ref.host, RESOLVE_DISCUSSION_MUTATION, {
+      id: discussionID,
+    });
+    const result = data.discussionToggleResolve;
+    if (result?.errors?.length) throw new ForgeError('request', result.errors[0]);
+    if (!result?.discussion || result.discussion.resolved !== true)
+      throw new ForgeError('request', 'Could not resolve the GitLab discussion');
   }
 
   async findByNumber(

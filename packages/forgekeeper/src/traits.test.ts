@@ -78,6 +78,36 @@ describe('forge traits', () => {
       'Human approvals: no · Approval requirements satisfied: unknown',
       'Merge status: ci must pass',
     ]);
+    expect(
+      traitsOf(merge).details({
+        ...merge,
+        approved: true,
+        hasApprovals: true,
+        approvalRequirementsSatisfied: true,
+        autoMergeEnabled: true,
+        unresolvedThreads: 1,
+        mergeStatus: 'DISCUSSIONS_NOT_RESOLVED',
+      }),
+    ).toEqual([
+      'Human approvals: yes · Approval requirements satisfied: yes',
+      'Auto-merge: set (blocked by unresolved threads)',
+      'Merge status: discussions not resolved',
+    ]);
+    expect(
+      traitsOf(merge).details({
+        ...merge,
+        approved: true,
+        hasApprovals: true,
+        approvalRequirementsSatisfied: true,
+        autoMergeEnabled: true,
+        unresolvedThreads: 0,
+        mergeStatus: 'NEED_REBASE',
+      }),
+    ).toEqual([
+      'Human approvals: yes · Approval requirements satisfied: yes',
+      'Auto-merge: set (blocked: need rebase)',
+      'Merge status: need rebase',
+    ]);
     expect(traitsOf(pull).details(pull)).toEqual(['Review decision: changes requested']);
   });
 

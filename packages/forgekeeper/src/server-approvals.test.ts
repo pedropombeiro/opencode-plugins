@@ -2366,4 +2366,121 @@ describe('reviewer approval notifications and automation', () => {
       await app.cleanup();
     }
   });
+
+  test('runs a restricted merge-unblock turn for a thread-blocked MR and resolves verified discussions', async () => {
+    const forge = new StatusForge();
+    const url = 'https://gitlab.com/group/project/-/merge_requests/275286';
+    const claims = createReviewClaims(':memory:');
+    forge.set('group/project', '275286', {
+      draft: false,
+      sourceBranch: 'other-mr-branch',
+      approved: true,
+      hasApprovals: true,
+      approvalRequirementsSatisfied: true,
+      approvers: [{ id: 'human-1', username: 'rzwambag' }],
+      reviewersComplete: true,
+      approvalsComplete: true,
+      autoMergeEnabled: true,
+      unresolvedThreads: 1,
+      threadsComplete: true,
+      mergeStatus: 'DISCUSSIONS_NOT_RESOLVED',
+      pipeline: { status: 'SUCCESS', label: 'passed' },
+    });
+    forge.discussions.set('group/project!275286', [
+      {
+        id: 'gid://gitlab/Discussion/disc-handoff',
+        url: `${url}#note_1`,
+        notes: [
+          {
+            id: '1',
+            url: `${url}#note_1`,
+            authorID: 'human-1',
+            username: 'rzwambag',
+            bot: false,
+            body: 'Thanks! LGTM :thumbsup: approving. Hi @other could you do backend review?',
+          },
+        ],
+      },
+    ]);
+    const app = await harness({
+      status: forge,
+      reviewClaims: claims,
+      pluginOptions: {
+        inbox: true,
+        delivery: { reviews: 'inbox', lifecycle: 'inbox' },
+      },
+    });
+    try {
+      await app.set({ target: url }, 'one');
+      await app.watch(['one'], 'one');
+      await settle();
+
+      const inbox = await app.feedback();
+      const blockedItem = inbox.items.find((entry) => entry.kind === 'merge-blocked');
+      expect(blockedItem).toMatchObject({
+        kind: 'merge-blocked',
+        mergeBlocker: 'threads',
+        title: '!275286 has auto-merge set but is blocked by unresolved threads',
+        canAct: true,
+      });
+
+      await app.actOnFeedback(blockedItem!.id);
+      await until(() => app.prompts.length === 1);
+      expect(app.prompts[0]).toMatchObject({
+        sessionID: 'one',
+        metadata: { forgekeeper: 'review-unblock' },
+      });
+      expect(app.prompts[0].text).toContain('gid://gitlab/Discussion/disc-handoff');
+
+      const req = await app.request('one', true);
+      expect(req.system.map((part) => part.text).join('\n')).toContain(
+        'Forgekeeper authorized a restricted merge-unblock follow-up',
+      );
+      expect(Object.keys(req.tools).sort()).toEqual([
+        'forgekeeper_approval_status',
+        'forgekeeper_resolve_discussion',
+      ]);
+      expect(await app.toolCall('one', 'bash')).toContain(
+        'Only Forgekeeper approval follow-up tools are allowed',
+      );
+
+      // Unknown or foreign discussion ID is rejected with zero forge writes.
+      await expect(
+        app.callTool(
+          'forgekeeper_resolve_discussion',
+          { discussion_id: 'gid://gitlab/Discussion/unknown' },
+          'one',
+        ),
+      ).rejects.toThrow('not an unresolved discussion');
+      expect(forge.resolvedDiscussions).toEqual([]);
+
+      // Resolving the verified discussion succeeds and updates live status.
+      const resolved = await app.callTool(
+        'forgekeeper_resolve_discussion',
+        { discussion_id: 'gid://gitlab/Discussion/disc-handoff' },
+        'one',
+      );
+      expect(resolved.content).toContain(
+        `Resolved discussion gid://gitlab/Discussion/disc-handoff on ${url}.`,
+      );
+      expect(forge.resolvedDiscussions).toEqual([
+        {
+          ref: { forge: 'gitlab', host: 'gitlab.com', project: 'group/project', iid: '275286' },
+          discussionID: 'gid://gitlab/Discussion/disc-handoff',
+        },
+      ]);
+
+      // Status tool remains readable after resolving the last thread in the turn.
+      const statusRead = await app.callTool('forgekeeper_approval_status', {}, 'one');
+      expect(JSON.parse(statusRead.content)).toMatchObject({
+        url,
+        unresolvedThreads: 0,
+        mergeStatus: 'MERGEABLE',
+        unresolvedDiscussions: [],
+      });
+    } finally {
+      await app.cleanup();
+      claims.close();
+    }
+  });
 });

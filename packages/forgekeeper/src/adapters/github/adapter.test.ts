@@ -794,3 +794,77 @@ test('markReady runs beforeMutate after lookup and aborts before sending the mut
   await expect(pending).rejects.toThrow('cancelled');
   expect(mutations).toEqual([]);
 });
+
+test('unresolvedDiscussions reads open review threads and resolveDiscussion resolves a thread', async () => {
+  const calls: Array<{ query: string; variables: Record<string, unknown> }> = [];
+  const forge = new GitHubForge(async (_host, query, variables) => {
+    calls.push({ query, variables });
+    if (query.includes('resolveReviewThread')) {
+      return {
+        resolveReviewThread: {
+          thread: { id: variables.id, isResolved: true },
+        },
+      };
+    }
+    return {
+      repository: {
+        pullRequest: {
+          reviewThreads: {
+            nodes: [
+              {
+                id: 'PRRT_1',
+                isResolved: false,
+                path: 'src/index.ts',
+                line: 12,
+                comments: {
+                  nodes: [
+                    {
+                      id: 'PRRC_1',
+                      url: 'https://github.com/o/r/pull/7#discussion_r1',
+                      body: 'Thanks, LGTM!',
+                      createdAt: '2026-11-30T10:00:00Z',
+                      isMinimized: false,
+                      author: { __typename: 'User', id: 'U_1', login: 'alice' },
+                    },
+                  ],
+                },
+              },
+              {
+                id: 'PRRT_2',
+                isResolved: true,
+                comments: { nodes: [] },
+              },
+            ],
+            pageInfo: { hasNextPage: false },
+          },
+        },
+      },
+    };
+  });
+  const ref = { forge: 'github' as const, host: 'github.com', project: 'o/r', iid: '7' };
+  const unresolved = await forge.unresolvedDiscussions(ref);
+  expect(unresolved).toEqual({
+    complete: true,
+    discussions: [
+      {
+        id: 'PRRT_1',
+        url: 'https://github.com/o/r/pull/7#discussion_r1',
+        notes: [
+          {
+            id: 'PRRC_1',
+            url: 'https://github.com/o/r/pull/7#discussion_r1',
+            authorID: 'U_1',
+            username: 'alice',
+            bot: false,
+            body: 'Thanks, LGTM!',
+            createdAt: '2026-11-30T10:00:00Z',
+            path: 'src/index.ts',
+            line: 12,
+          },
+        ],
+      },
+    ],
+  });
+  await forge.resolveDiscussion(ref, 'PRRT_1');
+  expect(calls.at(-1)?.variables).toEqual({ id: 'PRRT_1' });
+});

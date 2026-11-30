@@ -35,6 +35,57 @@ describe('PR/MR status lifecycle', () => {
     await app.cleanup();
   });
 
+  test('announces an approved MR that is blocked by unresolved threads, marks it actionable, and clears it when resolved', async () => {
+    const forge = new StatusForge();
+    forge.set('group/a', '1', {
+      draft: false,
+      approved: true,
+      hasApprovals: true,
+      approvalRequirementsSatisfied: true,
+      reviewersComplete: true,
+      approvalsComplete: true,
+      autoMergeEnabled: true,
+      unresolvedThreads: 1,
+      threadsComplete: true,
+      mergeStatus: 'DISCUSSIONS_NOT_RESOLVED',
+      pipeline: { status: 'SUCCESS', label: 'passed' },
+    });
+    const { app } = await watchedTargets([projectA], { status: forge });
+    try {
+      const inbox = await app.feedback();
+      expect(inbox.items).toMatchObject([
+        {
+          kind: 'merge-blocked',
+          mergeBlocker: 'threads',
+          url: projectA,
+          title: '!1 has auto-merge set but is blocked by unresolved threads',
+          details: ['Auto-merge is enabled.', '1 unresolved thread prevents merging.'],
+          canAct: true,
+        },
+      ]);
+
+      // Resolving the thread clears the merge-blocked item from the inbox.
+      forge.set('group/a', '1', {
+        draft: false,
+        approved: true,
+        hasApprovals: true,
+        approvalRequirementsSatisfied: true,
+        reviewersComplete: true,
+        approvalsComplete: true,
+        autoMergeEnabled: true,
+        unresolvedThreads: 0,
+        threadsComplete: true,
+        mergeStatus: 'MERGEABLE',
+        pipeline: { status: 'SUCCESS', label: 'passed' },
+      });
+      await app.refresh();
+      await settle();
+      expect((await app.feedback()).items).toEqual([]);
+    } finally {
+      await app.cleanup();
+    }
+  });
+
   test('keeps GitLab changes requested independently of merge blockers and approval rules', async () => {
     const { GitLabForge } = await import('./adapters/gitlab/adapter');
     let mergeStatus = 'MERGEABLE';

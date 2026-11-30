@@ -397,4 +397,83 @@ describe('glabGraphQL', () => {
       expect(attempts).toBe(1);
     }
   });
+
+  test('unresolvedDiscussions paginates resolvable open threads and resolveDiscussion toggles resolution', async () => {
+    const calls: Array<{ query: string; variables: Record<string, unknown> }> = [];
+    const forge = new GitLabForge(async (_host, query, variables) => {
+      calls.push({ query, variables });
+      if (query.includes('discussionToggleResolve')) {
+        return {
+          discussionToggleResolve: {
+            discussion: { id: variables.id, resolved: true },
+            errors: [],
+          },
+        };
+      }
+      return {
+        project: {
+          mergeRequest: {
+            state: 'opened',
+            discussions: {
+              pageInfo: { hasNextPage: false, endCursor: null },
+              nodes: [
+                {
+                  id: 'gid://gitlab/Discussion/disc-bot',
+                  resolvable: true,
+                  resolved: false,
+                  notes: {
+                    nodes: [
+                      {
+                        id: 'gid://gitlab/DiscussionNote/101',
+                        url: 'https://gitlab.com/g/p/-/merge_requests/275286#note_101',
+                        body: 'Danger summary',
+                        createdAt: '2026-11-30T10:00:00Z',
+                        system: false,
+                        position: null,
+                        author: {
+                          id: 'gid://gitlab/User/99',
+                          username: 'gitlab-bot',
+                          bot: true,
+                        },
+                      },
+                    ],
+                  },
+                },
+                {
+                  id: 'gid://gitlab/Discussion/disc-resolved',
+                  resolvable: true,
+                  resolved: true,
+                  notes: { nodes: [] },
+                },
+              ],
+            },
+          },
+        },
+      };
+    });
+    const ref = { forge: 'gitlab' as const, host: 'gitlab.com', project: 'g/p', iid: '275286' };
+    const unresolved = await forge.unresolvedDiscussions(ref);
+    expect(unresolved).toEqual({
+      complete: true,
+      discussions: [
+        {
+          id: 'gid://gitlab/Discussion/disc-bot',
+          url: 'https://gitlab.com/g/p/-/merge_requests/275286#note_101',
+          notes: [
+            {
+              id: '101',
+              url: 'https://gitlab.com/g/p/-/merge_requests/275286#note_101',
+              authorID: 'gid://gitlab/User/99',
+              username: 'gitlab-bot',
+              bot: true,
+              body: 'Danger summary',
+              createdAt: '2026-11-30T10:00:00Z',
+            },
+          ],
+        },
+      ],
+    });
+    await forge.resolveDiscussion(ref, 'gid://gitlab/Discussion/disc-bot');
+    expect(calls.at(-1)?.variables).toEqual({ id: 'gid://gitlab/Discussion/disc-bot' });
+  });
 });

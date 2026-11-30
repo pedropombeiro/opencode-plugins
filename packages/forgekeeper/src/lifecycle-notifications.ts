@@ -77,6 +77,67 @@ function failureDetails(ci: PipelineState, failures: ReturnType<typeof splitFail
   ];
 }
 
+function mergeBlockedTitle(reference: string, event: LifecycleEvent): string {
+  const blocker = event.blocker ?? 'threads';
+  switch (blocker) {
+    case 'threads':
+      return event.autoMergeEnabled
+        ? `${reference} has auto-merge set but is blocked by unresolved threads`
+        : `${reference} is approved but blocked from merging by unresolved threads`;
+    case 'rebase':
+      return `${reference} is approved but needs a rebase before merging`;
+    case 'jira':
+      return `${reference} is approved but is missing a Jira issue association`;
+    case 'status-checks':
+      return `${reference} is approved but is waiting on external status checks`;
+    case 'blocked':
+      return `${reference} is approved but blocked from merging`;
+  }
+}
+
+function mergeBlockedDetails(event: LifecycleEvent): string[] {
+  const details: string[] = [];
+  const blocker = event.blocker ?? 'threads';
+  if (event.autoMergeEnabled) details.push('Auto-merge is enabled.');
+  switch (blocker) {
+    case 'threads': {
+      const count = event.unresolvedThreads ?? 1;
+      const singular = count === 1 && event.threadsComplete !== false;
+      details.push(
+        `${count}${event.threadsComplete === false ? '+' : ''} unresolved thread${singular ? ' prevents' : 's prevent'} merging.`,
+      );
+      break;
+    }
+    case 'rebase':
+      details.push('The branch must be rebased onto the target branch before merging.');
+      break;
+    case 'jira':
+      details.push('A Jira issue association is required before merging.');
+      break;
+    case 'status-checks':
+      details.push('External status checks must pass before merging.');
+      break;
+    case 'blocked':
+      details.push('Another merge request or blocker prevents merging.');
+      break;
+  }
+  return details;
+}
+
+function supersedesLifecycleItem(item: FeedbackItem, entry: FeedbackItem): boolean {
+  if (entry.sessionID !== item.sessionID || entry.url !== item.url || entry.kind !== item.kind) {
+    return false;
+  }
+  switch (item.kind) {
+    case 'ci-failed':
+      return entry.pipeline === item.pipeline;
+    case 'merge-blocked':
+      return true;
+    default:
+      return false;
+  }
+}
+
 interface LifecycleHost {
   targets: (sessionID: string, url: string) => Promise<Target[] | undefined>;
   storedTargets: (sessionID: string) => Promise<Target[]>;
@@ -126,6 +187,12 @@ export function createLifecycleNotifications(
         )
       : undefined;
 
+  function isMergeBlockedCurrent(record: LifecycleRecord, event: LifecycleEvent): boolean {
+    if (record.state !== 'opened' || record.mergeBlocked === 'none') return false;
+    if (event.blocker && record.mergeBlocked && record.mergeBlocked !== event.blocker) return false;
+    return true;
+  }
+
   async function record(
     record: LifecycleRecord,
     event: LifecycleEvent,
@@ -140,6 +207,7 @@ export function createLifecycleNotifications(
       (record.state !== 'opened' || record.changesRequested === false)
     )
       return;
+    if (event.kind === 'merge-blocked' && !isMergeBlockedCurrent(record, event)) return;
     const still = new Set(record.ci ? failureKeys(record.ci) : []);
     if (
       event.kind === 'ci-failed' &&
@@ -170,7 +238,12 @@ export function createLifecycleNotifications(
     }
     const ci = event.kind === 'ci-failed' ? record.ci : undefined;
     const failures = ci && splitFailures(ci, event.jobs ?? []);
-    const details = ci && failures ? failureDetails(ci, failures) : proposals;
+    let details: string[] = proposals;
+    if (ci && failures) {
+      details = failureDetails(ci, failures);
+    } else if (event.kind === 'merge-blocked') {
+      details = mergeBlockedDetails(event);
+    }
     const forge = feedbackTarget(record.url);
     const resolveTitle = (): string => {
       if (ci && failures) {
@@ -186,6 +259,8 @@ export function createLifecycleNotifications(
           return `${record.reference} can no longer merge: it conflicts with ${record.targetBranch}`;
         case 'changes-requested':
           return `${record.reference}: a reviewer requested changes`;
+        case 'merge-blocked':
+          return mergeBlockedTitle(record.reference, event);
         default:
           return `${record.reference} merged into ${record.targetBranch}`;
       }
@@ -194,6 +269,7 @@ export function createLifecycleNotifications(
     const item: FeedbackItem = {
       id: event.id,
       kind: event.kind,
+      ...(event.blocker ? { mergeBlocker: event.blocker } : {}),
       sessionID: record.sessionID,
       url: record.url,
       title,
@@ -210,13 +286,7 @@ export function createLifecycleNotifications(
       ...(event.delivery ? { delivery: event.delivery } : {}),
       at: event.detectedAt,
     };
-    const samePipeline = (entry: FeedbackItem) =>
-      item.kind === 'ci-failed' &&
-      entry.kind === 'ci-failed' &&
-      entry.sessionID === item.sessionID &&
-      entry.url === item.url &&
-      entry.pipeline === item.pipeline;
-    await publish(item, samePipeline);
+    await publish(item, (entry) => supersedesLifecycleItem(item, entry));
   }
 
   const watcher = settings.watch.lifecycle

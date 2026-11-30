@@ -1,3 +1,4 @@
+import type { MergeBlockerReason } from './forge';
 import { parseReference, requestNoun } from './forges';
 import type { AutomationStatus } from './review-automation';
 
@@ -21,9 +22,11 @@ export interface FeedbackItem {
     | 'merged'
     | 'ci-failed'
     | 'changes-requested'
+    | 'merge-blocked'
     | 'issue-outdated'
     | 'review-request'
     | 'approval';
+  mergeBlocker?: MergeBlockerReason;
   reviewers?: string[];
   approverKind?: 'automated' | 'bot' | 'human';
   approverID?: string;
@@ -72,26 +75,37 @@ export const formatTime = (at: number) =>
 
 // Whether the update is about a change to the PR/MR itself, which follows
 // the lifecycle delivery mode.
+const LIFECYCLE_KINDS = new Set<FeedbackItem['kind']>([
+  'conflict',
+  'merged',
+  'ci-failed',
+  'changes-requested',
+  'merge-blocked',
+  'issue-outdated',
+]);
+
 export const isLifecycle = (item: Pick<FeedbackItem, 'kind'>) =>
-  item.kind === 'conflict' ||
-  item.kind === 'merged' ||
-  item.kind === 'ci-failed' ||
-  item.kind === 'changes-requested' ||
-  item.kind === 'issue-outdated';
+  item.kind !== undefined && LIFECYCLE_KINDS.has(item.kind);
 
 export const isReviewRequest = (item: Pick<FeedbackItem, 'kind'>) => item.kind === 'review-request';
 
 export const isApproval = (item: Pick<FeedbackItem, 'kind'>) => item.kind === 'approval';
 
+export const isMergeBlocked = (item: Pick<FeedbackItem, 'kind'>) => item.kind === 'merge-blocked';
+
+export const isApprovalFollowUp = (item: Pick<FeedbackItem, 'kind'>) =>
+  isApproval(item) || isMergeBlocked(item);
+
 export function canActOnFeedback(
   item: Pick<
     FeedbackItem,
-    'kind' | 'approverKind' | 'automationAllowed' | 'humanApprovalOnly' | 'canAct'
+    'kind' | 'mergeBlocker' | 'approverKind' | 'automationAllowed' | 'humanApprovalOnly' | 'canAct'
   >,
 ): boolean {
   if (item.canAct !== undefined) return item.canAct;
   if (item.humanApprovalOnly) return false;
   if (isApproval(item)) return item.approverKind !== 'human' && !!item.automationAllowed;
+  if (isMergeBlocked(item)) return (item.mergeBlocker ?? 'threads') === 'threads';
   if (item.kind && item.kind !== 'ci-failed') return false;
   return true;
 }
@@ -99,7 +113,7 @@ export function canActOnFeedback(
 export function listAllowsAct(
   items: readonly Pick<
     FeedbackItem,
-    'kind' | 'approverKind' | 'automationAllowed' | 'humanApprovalOnly' | 'canAct'
+    'kind' | 'mergeBlocker' | 'approverKind' | 'automationAllowed' | 'humanApprovalOnly' | 'canAct'
   >[],
 ): boolean {
   return items.length > 0 && items.every((item) => canActOnFeedback(item));

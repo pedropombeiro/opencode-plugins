@@ -373,6 +373,50 @@ describe('observe', () => {
     expect(unchanged(a, { ...b, conflicts: true })).toBe(false);
     expect(unchanged(undefined, b)).toBe(false);
   });
+
+  test('emits merge-blocked on initial observation of an approved blocked MR and on transitions', () => {
+    const blocked = mr('275286', {
+      draft: false,
+      approved: true,
+      hasApprovals: true,
+      approvalRequirementsSatisfied: true,
+      reviewersComplete: true,
+      approvalsComplete: true,
+      autoMergeEnabled: true,
+      unresolvedThreads: 1,
+      threadsComplete: true,
+      mergeStatus: 'DISCUSSIONS_NOT_RESOLVED',
+      pipeline: { status: 'SUCCESS', label: 'passed' },
+    });
+    const first = run([blocked]).get(blocked.url)!;
+    expect(first.mergeBlocked).toBe('threads');
+    expect(first.mergeBlockedCycles).toBe(1);
+    expect(first.pending).toMatchObject([
+      {
+        kind: 'merge-blocked',
+        blocker: 'threads',
+        unresolvedThreads: 1,
+        autoMergeEnabled: true,
+      },
+    ]);
+
+    // Clearing the thread settles the item; becoming blocked again increments the cycle.
+    const unblocked = {
+      ...blocked,
+      unresolvedThreads: 0,
+      mergeStatus: 'MERGEABLE',
+    } as ReviewRequest;
+    expect(
+      settledFeedback(
+        { url: blocked.url, kind: 'merge-blocked', mergeBlocker: 'threads' },
+        { kind: 'found', requests: [unblocked] },
+      ),
+    ).toBe(true);
+
+    const again = run([blocked], [unblocked], [blocked]).get(blocked.url)!;
+    expect(again.mergeBlockedCycles).toBe(2);
+    expect(again.pending).toHaveLength(2);
+  });
 });
 
 describe('createLifecycleWatcher', () => {

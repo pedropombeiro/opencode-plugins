@@ -1,5 +1,15 @@
 import type { Exec } from './exec';
-import type { Forge, ForgeKind, ForgeTraits, ReviewRef, ReviewRequest } from './forge';
+import {
+  approvalsComplete,
+  changesRequestedState,
+  pipelineFails,
+  type Forge,
+  type ForgeKind,
+  type ForgeTraits,
+  type MergeBlockerReason,
+  type ReviewRef,
+  type ReviewRequest,
+} from './forge';
 import {
   resolveProjects,
   resolveRemoteProjects,
@@ -26,6 +36,21 @@ export const traitsOf = (request: Pick<ReviewRequest, 'forge'>): ForgeTraits =>
 
 // The request's number as its forge writes it, such as `!45` or `#7`.
 export const reference = (request: ReviewRequest) => traitsOf(request).reference(request.iid);
+
+export function mergeBlockedReason(request: ReviewRequest): MergeBlockerReason | undefined {
+  if (request.state !== 'opened' || request.draft) return undefined;
+  if (!approvalsComplete(request) || request.awaitingReviewers.length > 0) return undefined;
+  const forgeTraits = traitsOf(request);
+  const satisfied = forgeTraits.approvalsSatisfied
+    ? forgeTraits.approvalsSatisfied(request)
+    : request.approved;
+  if (!satisfied) return undefined;
+  if (!request.conflictsKnown || request.conflicts) return undefined;
+  if (changesRequestedState(request) === true) return undefined;
+  if (pipelineFails(request.pipeline)) return undefined;
+  if (request.unresolvedThreads > 0 || request.threadsComplete === false) return 'threads';
+  return forgeTraits.mergeBlocker?.(request);
+}
 
 export function sharedForge(forges: Iterable<ForgeKind | undefined>): ForgeKind | undefined {
   const unique = new Set<ForgeKind>();

@@ -9,19 +9,24 @@
 // and its new events are one storage write, so a crash neither loses an
 // event nor repeats it, and a merged PR/MR that nothing polls anymore still
 // gets its event delivered.
+import { automatedReview } from './automated-review-watch';
 import {
+  approvalsComplete,
   changesRequestedState,
   jobKey,
   pipelineFails,
   pipelineRunning,
   unlistedFailure,
   type FailedJob,
+  type MergeBlockerReason,
   type ReviewRequest,
 } from './forge';
+import { mergeBlockedReason } from './forges';
 import type { EventPolicy, FeedbackDelivery } from './options';
 import { createKeyedQueue } from './keyed-queue';
 
-export type LifecycleKind = 'conflict' | 'merged' | 'ci-failed' | 'changes-requested';
+export type LifecycleKind =
+  'conflict' | 'merged' | 'ci-failed' | 'changes-requested' | 'merge-blocked';
 
 // The head pipeline as a lookup last saw it.
 export interface PipelineState {
@@ -67,6 +72,10 @@ export interface LifecycleEvent {
   // failed in it, by `jobKey`.
   pipeline?: string;
   jobs?: string[];
+  blocker?: MergeBlockerReason;
+  unresolvedThreads?: number;
+  threadsComplete?: boolean;
+  autoMergeEnabled?: boolean;
 }
 
 export interface LifecycleRecord {
@@ -85,6 +94,9 @@ export interface LifecycleRecord {
   // How many times a reviewer requested changes, for distinct event IDs.
   requestCycles?: number;
   seenChangeReviewIDs?: string[];
+  // The last known merge-blocked reason for an approved PR/MR, or 'none'.
+  mergeBlocked?: MergeBlockerReason | 'none';
+  mergeBlockedCycles?: number;
   // Absent in records from before Forgekeeper watched pipelines, whose next
   // lookup only records the pipeline.
   ci?: PipelineState;
@@ -159,6 +171,22 @@ function newFailures(previous: PipelineState, current: PipelineState): string[] 
   return failureKeys(current).filter((key) => !known.has(key));
 }
 
+function observedMergeBlocker(request: ReviewRequest): MergeBlockerReason | 'none' | undefined {
+  if (request.state !== 'opened' || request.draft) return 'none';
+  if (!request.conflictsKnown || !approvalsComplete(request)) return undefined;
+  if (automatedReview(request)?.state === 'running') return undefined;
+  return mergeBlockedReason(request) ?? 'none';
+}
+
+function shouldEmitMergeBlocked(
+  previous: LifecycleRecord | undefined,
+  observedBlocker: MergeBlockerReason | 'none' | undefined,
+): observedBlocker is MergeBlockerReason {
+  if (!observedBlocker || observedBlocker === 'none') return false;
+  if (!previous) return true;
+  return previous.mergeBlocked !== undefined && previous.mergeBlocked !== observedBlocker;
+}
+
 // The session's records after a lookup of its targets. Returns a record for
 // each request. A request without a record gets one without events.
 export function observe(
@@ -187,6 +215,7 @@ export function observe(
     const parent = found?.url ?? kept;
     let cycles = previous?.cycles ?? 0;
     let requestCycles = previous?.requestCycles ?? 0;
+    let mergeBlockedCycles = previous?.mergeBlockedCycles ?? 0;
     const observedRequest = changesRequestedState(request);
     const reviewIDs =
       request.forge === 'github' && observedRequest ? request.changeReviewIDs : undefined;
@@ -196,6 +225,8 @@ export function observe(
         ? reviewIDs.some((id) => !seen.has(id))
         : (observedRequest ?? previous?.changesRequested);
     for (const id of reviewIDs ?? []) seen.add(id);
+    const observedBlocker = observedMergeBlocker(request);
+    const mergeBlocked = observedBlocker ?? previous?.mergeBlocked;
     const pending = [...(previous?.pending ?? [])];
     const add = (kind: LifecycleKind, id: string, extra: Partial<LifecycleEvent> = {}) => {
       if (pending.some((event) => event.id === id)) return;
@@ -245,6 +276,21 @@ export function observe(
       if (previous.state === 'opened' && request.state === 'merged')
         add('merged', JSON.stringify([sessionID, request.url, 'merged']));
     }
+    if (shouldEmitMergeBlocked(previous, observedBlocker)) {
+      mergeBlockedCycles++;
+      add(
+        'merge-blocked',
+        JSON.stringify([sessionID, request.url, 'merge-blocked', mergeBlockedCycles]),
+        {
+          blocker: observedBlocker,
+          ...(request.unresolvedThreads > 0
+            ? { unresolvedThreads: request.unresolvedThreads }
+            : {}),
+          ...(request.threadsComplete === false ? { threadsComplete: false } : {}),
+          ...(request.autoMergeEnabled ? { autoMergeEnabled: true } : {}),
+        },
+      );
+    }
     return {
       sessionID,
       url: request.url,
@@ -255,6 +301,8 @@ export function observe(
       ...(requested === undefined ? {} : { changesRequested: requested }),
       requestCycles,
       ...(seen.size ? { seenChangeReviewIDs: [...seen] } : {}),
+      ...(mergeBlocked === undefined ? {} : { mergeBlocked }),
+      ...(mergeBlockedCycles ? { mergeBlockedCycles } : {}),
       ci,
       targetProject: request.targetProject,
       targetBranch: request.targetBranch,
