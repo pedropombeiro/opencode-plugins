@@ -1,6 +1,12 @@
+import {
+  botUsername,
+  query,
+  typed,
+  type Query,
+  type TypedTransport as Typed,
+} from '../../../../_merge-readiness/src/index.ts';
 import type { CommentDetail, FeedbackSnapshot, ReviewComment } from '../../forge';
-import { botUsername, type GraphQL } from './adapter';
-import { query, typed, type Query, type Typed } from '../../graphql';
+import type { GraphQL } from './adapter';
 import { EXCERPT_RADIUS } from '../../review-summary';
 
 type Variables = Record<string, string | number>;

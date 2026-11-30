@@ -3,7 +3,7 @@
 // count, so nothing a linked note says can widen what a summary reads.
 import type { CommentDetail, LinkedNote } from '../../forge';
 import type { GraphQL } from './adapter';
-import { query, typed } from '../../graphql';
+import { query, typed } from '../../../../_merge-readiness/src/index.ts';
 import { MAX_LINK_LENGTH, MAX_LINKED_NOTES } from '../../review-summary';
 
 export interface NoteLink {

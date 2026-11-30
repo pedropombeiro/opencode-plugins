@@ -1,3 +1,8 @@
+import {
+  mergeNextStep,
+  newestRequestsFirst,
+  type MergeNextStep,
+} from '../../_merge-readiness/src/index.ts';
 import { automatedReview } from './automated-review-watch';
 import { canReviewBlockingThreads, type FeedbackItem } from './feedback-inbox';
 import {
@@ -19,10 +24,9 @@ import {
 } from './forges';
 import { snapshotForge, type Snapshot } from './store';
 
-export type { Tone };
+export type { MergeNextStep, Tone };
 export type Segment = Indicator;
-
-export type MergeNextStep = Segment & { detail: string };
+export { mergeNextStep, newestRequestsFirst };
 
 export function hasThreadReviewItem(
   items: readonly Pick<
@@ -38,51 +42,6 @@ export function hasThreadReviewItem(
   url: string,
 ): boolean {
   return items.some((item) => item.url === url && canReviewBlockingThreads(item));
-}
-
-export function mergeNextStep(
-  request: ReviewRequest,
-  options: { canReviewThreads?: boolean } = {},
-): MergeNextStep | undefined {
-  if (mergeBlockedReason(request) === 'threads') {
-    const offerAutoMergeAfterThreads =
-      request.forge === 'gitlab' &&
-      request.autoMergeEnabled === false &&
-      request.mergeTrainIndex == null;
-    const base = offerAutoMergeAfterThreads
-      ? 'Resolve the blocking threads, then select Set to auto-merge in GitLab when available.'
-      : 'Resolve the blocking threads.';
-    const shortcut = options.canReviewThreads
-      ? ' In /forge-feedback, select the merge-blocked item and choose Review blocking threads.'
-      : '';
-    return {
-      text: offerAutoMergeAfterThreads ? 'resolve threads → Set to auto-merge' : 'resolve threads',
-      compact: offerAutoMergeAfterThreads ? 'threads → auto-merge' : 'resolve threads',
-      tone: 'warning',
-      essential: true,
-      detail: `${base}${shortcut}`,
-    };
-  }
-  if (traitsOf(request).readyToMerge?.(request) === true) {
-    return {
-      text: 'Set to auto-merge',
-      tone: 'warning',
-      essential: true,
-      url: request.url,
-      detail: 'Open the merge request in GitLab and select Set to auto-merge.',
-    };
-  }
-  return undefined;
-}
-
-export function newestRequestsFirst(requests: readonly ReviewRequest[]): ReviewRequest[] {
-  return requests
-    .map((request) => {
-      const updatedAt = Date.parse(request.updatedAt ?? '');
-      return { request, updatedAt: Number.isNaN(updatedAt) ? Number.MIN_SAFE_INTEGER : updatedAt };
-    })
-    .sort((a, b) => b.updatedAt - a.updatedAt)
-    .map(({ request }) => request);
 }
 
 const RUNNING = new Set([

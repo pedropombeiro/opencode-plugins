@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test';
+import { reviewIndicators } from '../../../../_merge-readiness/src/index.ts';
 import { footerSegments } from '../../format';
 import { mergeBlockedReason } from '../../forges';
 import { ForgeError, pipelineFails, type GitLabMergeRequest } from '../../forge';
 import { GitLabForge, gitlabTraits, type GraphQL } from './adapter';
-import { reviewIndicators } from './approval-status';
 import { node, projects, repository } from './testing';
 
 describe('GitLabForge.findByNumber', () => {

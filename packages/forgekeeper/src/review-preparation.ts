@@ -2,16 +2,11 @@
 // findings go into the turn's prompt as data, and Forgekeeper's task
 // instructions go into its system prompt, so the findings can't pose as them.
 import { createHash } from 'node:crypto';
-import { approvalDetails, approverKind } from './approval-watch';
-import {
-  approvalsComplete,
-  type CommentDetail,
-  type ReviewerApproval,
-  type ReviewRequest,
-  type UnresolvedDiscussion,
-} from './forge';
-import { traitsOf } from './forges';
+import { approvalStatusData } from '../../_merge-readiness/src/index.ts';
+import type { CommentDetail, ReviewerApproval, ReviewRequest, UnresolvedDiscussion } from './forge';
 import { MESSAGE_PREFIX } from './review-summary';
+
+export { approvalStatusData };
 
 export const PREPARE_PREFIX = `${MESSAGE_PREFIX}prepare_`;
 export const MAX_PREPARATION_PROMPT = 80_000;
@@ -82,86 +77,6 @@ export const UNBLOCK_INSTRUCTIONS = [
   '3. Actionable or ambiguous threads (any thread requesting a code or documentation change, asking an unanswered question, or raising a concern) -> leave unresolved and report it clearly to the user.',
   `Do not modify files, commit, push, enable auto-merge, or merge the PR/MR. Use ${APPROVAL_STATUS_TOOL} if you need to re-check live status after resolving threads, then report which threads were resolved and the resulting merge readiness status.`,
 ].join('\n');
-
-export function approvalStatusData(
-  request: ReviewRequest,
-  approvers: readonly ReviewerApproval[],
-  unresolvedDiscussions?: readonly UnresolvedDiscussion[],
-) {
-  const details = approvalDetails(request);
-  const completeApprovals = approvalsComplete(request);
-  const forgeTraits = traitsOf(request);
-  const sortedApprovers = [...approvers]
-    .map((entry) => ({
-      username: entry.username,
-      kind: approverKind(entry),
-      ...(entry.id ? { id: entry.id } : {}),
-      ...(entry.bot ? { bot: true } : {}),
-      ...(entry.automated ? { automated: true } : {}),
-      ...(entry.reviewID ? { reviewID: entry.reviewID } : {}),
-    }))
-    .sort((a, b) =>
-      `${a.id ?? ''}\0${a.username.toLowerCase()}`.localeCompare(
-        `${b.id ?? ''}\0${b.username.toLowerCase()}`,
-      ),
-    );
-  return {
-    url: request.url,
-    title: request.title,
-    state: request.state,
-    draft: request.draft,
-    ...(request.headSha ? { headSha: request.headSha } : {}),
-    conflicts: request.conflictsKnown ? request.conflicts : 'unknown',
-    unresolvedThreads: request.unresolvedThreads,
-    threadsComplete: request.threadsComplete,
-    awaitingReviewers: request.reviewersComplete ? request.awaitingReviewers : 'unknown',
-    awaitingReviewersScope: 'humans',
-    reviewersComplete: request.reviewersComplete,
-    approvalsComplete: completeApprovals,
-    approved: completeApprovals ? request.approved : 'unknown',
-    changesRequested: forgeTraits.hasRequestedChanges(request) ?? 'unknown',
-    ...forgeTraits.approvalStatus(request),
-    ...(request.pipeline
-      ? {
-          pipeline: {
-            ...(request.pipeline.id ? { id: request.pipeline.id } : {}),
-            status: request.pipeline.status,
-            label: request.pipeline.label,
-            ...(request.pipeline.running === undefined
-              ? {}
-              : { running: request.pipeline.running }),
-            ...(request.pipeline.failedJobs?.length
-              ? { failedJobs: request.pipeline.failedJobs.length }
-              : {}),
-            ...(request.pipeline.failedJobsComplete === undefined
-              ? {}
-              : { failedJobsComplete: request.pipeline.failedJobsComplete }),
-          },
-        }
-      : {}),
-    approvers: sortedApprovers,
-    ...(unresolvedDiscussions === undefined
-      ? {}
-      : {
-          unresolvedDiscussions: unresolvedDiscussions.map((discussion) => ({
-            id: discussion.id,
-            ...(discussion.incomplete ? { skipped: 'Complete replies could not be verified' } : {}),
-            ...(discussion.url ? { url: discussion.url } : {}),
-            notes: (discussion.incomplete ? [] : discussion.notes).map((note) => ({
-              id: note.id,
-              ...(note.url ? { url: note.url } : {}),
-              username: note.username,
-              bot: note.bot,
-              body: note.body,
-              ...(note.createdAt ? { createdAt: note.createdAt } : {}),
-              ...(note.path ? { path: note.path } : {}),
-              ...(note.line === undefined ? {} : { line: note.line }),
-            })),
-          })),
-        }),
-    ...(details.length ? { details } : {}),
-  };
-}
 
 export function readinessDigest(
   request: ReviewRequest,

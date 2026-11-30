@@ -1,174 +1,44 @@
 import type { Exec } from './exec';
 import type { RemoteProject, Repository } from './git';
+import type {
+  ForgeKind,
+  Indicator,
+  MergeBlockerReason,
+  ReviewRef,
+  ReviewRequest,
+  UnresolvedDiscussion,
+} from '../../_merge-readiness/src/index.ts';
 
-// Forge-neutral review requests: GitLab merge requests and GitHub pull
-// requests. The store, footer, and commands work with these types; each forge
-// adapter owns its API calls and normalization.
-export type ForgeKind = 'gitlab' | 'github';
-
-export interface Pipeline {
-  status: string;
-  label: string;
-  url?: string;
-  // Identifies the run, so another run counts as new: GitLab's pipeline ID,
-  // or the commit GitHub's checks ran on.
-  id?: string;
-  // Jobs or checks that failed and fail the run, not ones allowed to fail or
-  // retried. Absent when the forge doesn't say.
-  failedJobs?: FailedJob[];
-  // False when the run has more failed jobs than the adapter reads, which may
-  // or may not fail it.
-  failedJobsComplete?: boolean;
-  // Whether jobs are still running, when the status doesn't say, such as for
-  // GitHub checks that report a failure while others run.
-  running?: boolean;
-}
-
-export interface FailedJob {
-  // Identifies the attempt, so a retry that fails again is a new failure.
-  id?: string;
-  name: string;
-  url?: string;
-  stage?: string;
-}
-
-// A failed job's identity, falling back to its name.
-export const jobKey = (job: FailedJob) => job.id ?? `name:${job.name}`;
-
-// Pipeline statuses that mean the run is over, on either forge.
-const FINISHED = new Set(['SUCCESS', 'FAILED', 'CANCELED', 'CANCELLED', 'SKIPPED', 'MANUAL']);
-export const pipelineRunning = (pipeline: Pipeline | undefined) =>
-  !!pipeline && (pipeline.running ?? !FINISHED.has(pipeline.status));
-
-// Whether a failed job the adapter didn't read fails the run. Only the run's
-// status can tell, once it's over: jobs allowed to fail never fail it.
-export const unlistedFailure = (pipeline: Pipeline | undefined) =>
-  pipeline?.failedJobsComplete === false &&
-  !pipeline.failedJobs?.length &&
-  pipeline.status === 'FAILED';
-
-// Whether a job that isn't allowed to fail failed the run. One is enough.
-export const pipelineFails = (pipeline: Pipeline | undefined) =>
-  !!pipeline?.failedJobs?.length || unlistedFailure(pipeline);
-
-export interface ReviewerApproval {
-  id?: string;
-  username: string;
-  bot?: boolean;
-  automated?: boolean;
-  reviewID?: string;
-}
-
-interface Common {
-  iid: string;
-  title: string;
-  url: string;
-  // opened, merged, closed, or locked.
-  state: string;
-  draft: boolean;
-  conflicts: boolean;
-  // False while the forge hasn't computed mergeability yet.
-  conflictsKnown: boolean;
-  // Approved, with no human reviewer still pending.
-  approved: boolean;
-  // Human reviewers who haven't approved or requested changes yet.
-  awaitingReviewers: string[];
-  // False when more reviewers exist than the adapter fetches.
-  reviewersComplete: boolean;
-  changesRequested?: boolean;
-  // False when approval sources are truncated or could not be paginated completely.
-  approvalsComplete?: boolean;
-  // The account IDs of the PR/MR's reviewers, requested or done, in the form
-  // the forge's `viewerID` reports. Absent when the forge doesn't say.
-  reviewerIDs?: string[];
-  approvers?: ReviewerApproval[];
-  targetProject: string;
-  targetBranch: string;
-  // Where the PR/MR's commits come from. Absent when the forge doesn't say,
-  // such as for a deleted fork.
-  sourceProject?: string;
-  sourceBranch?: string;
-  headSha?: string;
-  // The author's account ID, in the form the forge's `viewerID` reports.
-  authorID?: string;
-  updatedAt?: string;
-  pipeline?: Pipeline;
-  autoMergeEnabled?: boolean;
-  unresolvedThreads: number;
-  // False when more thread pages exist than the adapter fetches.
-  threadsComplete: boolean;
-  // Whether the forge requires resolving discussions to merge this request.
-  discussionResolutionRequired?: boolean;
-}
-
-export interface MissingRule {
-  name: string;
-  required: number;
-  type?: string;
-  // Unapproved assigned reviewers who can approve this rule.
-  eligibleReviewers: string[];
-  // The first few people who can approve this rule at all.
-  eligible: string[];
-  eligibleCount?: number;
-}
-
-export interface GitLabMergeRequest extends Common {
-  forge: 'gitlab';
-  // Approvals from people; bot approvals such as Duo's don't count.
-  hasApprovals: boolean;
-  approvalRequirementsSatisfied: boolean | null;
-  approvalsRequired?: number;
-  approvalsLeft?: number;
-  // Approval rules that need approvals and don't have them yet.
-  missingRules?: MissingRule[];
-  // Zero-based position in the merge train, when the MR is in one.
-  mergeTrainIndex?: number | null;
-  mergeStatus?: string;
-  autoMergeAvailable?: boolean;
-  duoReviewState?: string;
-}
-
-export interface GitHubPullRequest extends Common {
-  forge: 'github';
-  // GitHub's review decision. It doesn't cover every branch protection rule.
-  reviewDecision?: string;
-  changeReviewIDs?: string[];
-  copilotReview?: CopilotReview;
-}
-
-export interface CopilotReview {
-  requested: boolean;
-  reviewID?: string;
-  comments: number;
-  dismissed?: boolean;
-}
-
-export type ReviewRequest = GitLabMergeRequest | GitHubPullRequest;
-
-export function approversOf(request: ReviewRequest): ReviewerApproval[] {
-  if (request.approvers) return request.approvers;
-  if (request.forge === 'gitlab' && request.duoReviewState === 'APPROVED') {
-    return [{ username: 'GitLabDuo', bot: true, automated: true }];
-  }
-  return [];
-}
-
-export const approvalsComplete = (request: ReviewRequest): boolean =>
-  request.approvalsComplete !== false && request.reviewersComplete !== false;
-
-export function changesRequestedState(request: ReviewRequest): boolean | undefined {
-  return request.state === 'opened' && !request.draft ? request.changesRequested : false;
-}
-
-export type MergeBlockerReason = 'threads' | 'rebase' | 'jira' | 'status-checks' | 'blocked';
-
-// A PR/MR identified by URL, independent of the checked-out branch.
-export interface ReviewRef {
-  forge: ForgeKind;
-  host: string;
-  project: string;
-  iid: string;
-}
+export {
+  approvalsComplete,
+  approversOf,
+  awaitingText,
+  changesRequestedState,
+  ForgeError,
+  humanize,
+  jobKey,
+  parseWebUrl,
+  pipelineFails,
+  pipelineRunning,
+  unlistedFailure,
+  yesNo,
+  type CopilotReview,
+  type DiscussionNoteItem,
+  type ErrorKind,
+  type FailedJob,
+  type ForgeKind,
+  type GitHubPullRequest,
+  type GitLabMergeRequest,
+  type Indicator,
+  type MergeBlockerReason,
+  type MissingRule,
+  type Pipeline,
+  type ReviewerApproval,
+  type ReviewRef,
+  type ReviewRequest,
+  type Tone,
+  type UnresolvedDiscussion,
+} from '../../_merge-readiness/src/index.ts';
 
 export interface GitLabIssueSnapshot {
   forge: 'gitlab';
@@ -189,20 +59,6 @@ export interface GitHubIssueSnapshot {
 }
 
 export type IssueSnapshot = GitLabIssueSnapshot | GitHubIssueSnapshot;
-
-export type Tone = 'muted' | 'success' | 'warning' | 'error';
-
-// A footer segment. `compact` replaces the text when space runs short, and
-// essential segments are the last to be dropped.
-export interface Indicator {
-  text: string;
-  tone: Tone;
-  url?: string;
-  compact?: string;
-  essential?: boolean;
-  // Dropped before the segments that matter more, when the footer is too narrow.
-  optional?: boolean;
-}
 
 // Everything that differs between forges, apart from API access: identity,
 // host detection, URLs, vocabulary, and how the forge presents its own status
@@ -448,49 +304,6 @@ export function prefixReferences(title: string | undefined, sigil: string): stri
     );
 }
 
-// Parses a forge's web URL whose path matches `pattern`, capturing the project
-// path and the request number.
-export function parseWebUrl(
-  kind: ForgeKind,
-  value: string,
-  pattern: RegExp,
-): ReviewRef | undefined {
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    return undefined;
-  }
-  if (!['https:', 'http:'].includes(url.protocol)) return undefined;
-  const match = url.pathname.match(pattern);
-  if (!match) return undefined;
-  return {
-    forge: kind,
-    host: url.hostname.toLowerCase(),
-    project: decodeURIComponent(match[1]),
-    iid: match[2],
-  };
-}
-
-export const yesNo = (value: boolean) => (value ? 'yes' : 'no');
-export const humanize = (value: string) => value.toLowerCase().replace(/_/g, ' ');
-
-export function awaitingText(reviewers: string[]): string {
-  if (reviewers.length > 2) return `awaiting ${reviewers.length} reviewers`;
-  return `awaiting ${reviewers.map((username) => `@${username}`).join(', ')}`;
-}
-
-export type ErrorKind = 'auth' | 'rate-limit' | 'missing-glab' | 'missing-gh' | 'request';
-
-export class ForgeError extends Error {
-  constructor(
-    readonly kind: ErrorKind,
-    message: string,
-  ) {
-    super(message);
-  }
-}
-
 export interface RequestStateSnapshot {
   iid: string;
   title: string;
@@ -502,27 +315,6 @@ export interface RequestStateSnapshot {
 export interface IssueStateSnapshot {
   iid: string;
   open: boolean;
-}
-
-export interface DiscussionNoteItem {
-  id: string;
-  url?: string;
-  authorID?: string;
-  username: string;
-  bot: boolean;
-  body: string;
-  createdAt?: string;
-  path?: string;
-  line?: number;
-}
-
-export interface UnresolvedDiscussion {
-  id: string;
-  url?: string;
-  notes: DiscussionNoteItem[];
-  incomplete?: boolean;
-  // GitLab addresses a discussion through one of its notes.
-  anchor?: string;
 }
 
 export interface Forge {

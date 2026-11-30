@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test';
+import { checks } from '../../../../_merge-readiness/src/index.ts';
 import { detailsMessage, responsiveFooterSegments } from '../../format';
 import { mergeBlockedReason } from '../../forges';
-import { checks, ghGraphQL, GitHubForge, type GraphQL } from './adapter';
+import { ghGraphQL, GitHubForge, type GraphQL } from './adapter';
 import { byNumber, copilot, copilotReviewOf, pull } from './testing';
 
 test.each([

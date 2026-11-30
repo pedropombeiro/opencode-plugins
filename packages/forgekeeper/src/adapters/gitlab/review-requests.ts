@@ -3,7 +3,7 @@
 // stays assigned, as a note such as "requested review from @alice and @bob".
 import type { ReviewRequestEvent, ReviewRequestHistory } from '../../forge';
 import type { GraphQL } from './adapter';
-import { query, typed } from '../../graphql';
+import { query, typed } from '../../../../_merge-readiness/src/index.ts';
 
 interface ActivityNode {
   id: string;

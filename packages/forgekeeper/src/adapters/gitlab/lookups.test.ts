@@ -1,9 +1,11 @@
 import { describe, expect, test } from 'bun:test';
+import {
+  classifyGitLabError as classifyError,
+  DISCUSSIONS_QUERY,
+} from '../../../../_merge-readiness/src/index.ts';
 import type { Exec } from '../../exec';
 import { ForgeError } from '../../forge';
 import {
-  classifyError,
-  DISCUSSIONS_QUERY,
   GitLabForge,
   glabGraphQL,
   ISSUE_QUERY,

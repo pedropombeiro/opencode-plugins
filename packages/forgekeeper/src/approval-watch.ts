@@ -1,16 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import { approvalDetails, approverKind } from '../../_merge-readiness/src/index.ts';
 import type { FeedbackItem } from './feedback-inbox';
-import {
-  approvalsComplete,
-  approversOf,
-  pipelineFails,
-  pipelineRunning,
-  type ReviewerApproval,
-  type ReviewRequest,
-} from './forge';
+import { approvalsComplete, approversOf, type ReviewerApproval, type ReviewRequest } from './forge';
 import { traitsOf } from './forges';
 import { createKeyedQueue } from './keyed-queue';
 import type { FeedbackDelivery } from './options';
+
+export { approvalDetails, approverKind };
 
 export const APPROVAL_RETENTION = 30 * 24 * 60 * 60_000;
 
@@ -36,11 +32,6 @@ export interface ApprovalRecord {
   pending: ApprovalEvent[];
   at: number;
 }
-
-export const approverKind = (approver: ReviewerApproval): 'automated' | 'bot' | 'human' => {
-  if (approver.automated) return 'automated';
-  return approver.bot ? 'bot' : 'human';
-};
 
 export const approverKey = (
   approver: Pick<ReviewerApproval, 'id' | 'username' | 'bot' | 'automated'>,
@@ -95,42 +86,6 @@ export function approvalTitle(
     ? (traitsOf(request).automatedReview?.name ?? approver.username)
     : `@${approver.username}`;
   return `${label} approved ${ref}`;
-}
-
-export function approvalDetails(request: ReviewRequest): string[] {
-  const noun = traitsOf(request).noun;
-  const details: string[] = [];
-  if (request.draft) details.push(`The ${noun} is still a draft.`);
-  if (request.conflicts && request.conflictsKnown) details.push(`The ${noun} has merge conflicts.`);
-  else if (!request.conflictsKnown)
-    details.push(`The ${noun} mergeability is still being checked.`);
-  if (request.unresolvedThreads > 0 || request.threadsComplete === false) {
-    const singular = request.unresolvedThreads === 1 && request.threadsComplete !== false;
-    details.push(
-      `${request.unresolvedThreads}${request.threadsComplete === false ? '+' : ''} unresolved thread${singular ? ' remains' : 's remain'}.`,
-    );
-  }
-  if (request.awaitingReviewers?.length) {
-    details.push(
-      `Still awaiting review from ${request.awaitingReviewers.map((username) => `@${username}`).join(', ')}.`,
-    );
-  }
-  if (traitsOf(request).hasRequestedChanges(request) === true) {
-    details.push('A reviewer requested changes.');
-  }
-  if (request.reviewersComplete === false) {
-    details.push('Reviewer list is incomplete.');
-  }
-  if (request.approvalsComplete === false) {
-    details.push('Approval list is incomplete.');
-  }
-  if (request.pipeline) {
-    if (pipelineFails(request.pipeline))
-      details.push(`The ${traitsOf(request).ci} has failed jobs.`);
-    else if (pipelineRunning(request.pipeline))
-      details.push(`The ${traitsOf(request).ci} is still running.`);
-  }
-  return details;
 }
 
 export function observeApprovals(

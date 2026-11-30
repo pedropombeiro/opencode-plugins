@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { approvalCount, waitingOn } from '../../_merge-readiness/src/index.ts';
 import {
   detailsMessage,
   footerSegments,
@@ -6,7 +7,6 @@ import {
   responsiveFooterSegments,
   segmentsWidth,
 } from './format';
-import { approvalCount, waitingOn } from './adapters/gitlab/approval-status';
 import type { Repository } from './git';
 import type { GitLabMergeRequest } from './forge';
 import type { Snapshot } from './store';

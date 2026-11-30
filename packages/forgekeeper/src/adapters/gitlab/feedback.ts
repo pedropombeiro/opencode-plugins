@@ -1,7 +1,12 @@
 // Reads a GitLab MR's comments for GitLab's `feedback` capability.
 import type { CommentDetail, FeedbackSnapshot, ReviewComment } from '../../forge';
 import type { GraphQL } from './adapter';
-import { query, typed, type Query, type Typed } from '../../graphql';
+import {
+  query,
+  typed,
+  type Query,
+  type TypedTransport as Typed,
+} from '../../../../_merge-readiness/src/index.ts';
 import { excerpt, MAX_EXCERPT_FILES } from '../../review-summary';
 
 interface NoteNode {
