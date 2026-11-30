@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -49,6 +49,10 @@ interface MockOptions {
   remoteSessions?: Record<string, MockSessionRecord>;
   permissions?: Record<string, Array<Record<string, unknown>>>;
   forms?: Record<string, Array<Record<string, unknown>>>;
+  remotePermissions?: Record<string, Array<Record<string, unknown>>>;
+  remoteForms?: Record<string, Array<Record<string, unknown>>>;
+  permissionSyncFailures?: Record<string, number>;
+  formSyncFailures?: Record<string, number>;
 }
 
 function createContext(options: MockOptions = {}) {
@@ -68,6 +72,16 @@ function createContext(options: MockOptions = {}) {
   const forms = new Map<string, Array<Record<string, unknown>>>(
     Object.entries(options.forms ?? {}),
   );
+  const remotePermissions = new Map<string, Array<Record<string, unknown>>>(
+    Object.entries(options.remotePermissions ?? {}),
+  );
+  const remoteForms = new Map<string, Array<Record<string, unknown>>>(
+    Object.entries(options.remoteForms ?? {}),
+  );
+  const permissionSyncFailures = new Map<string, number>(
+    Object.entries(options.permissionSyncFailures ?? {}),
+  );
+  const formSyncFailures = new Map<string, number>(Object.entries(options.formSyncFailures ?? {}));
   const focused: string[] = [];
   const navigated: string[] = [];
   const syncedSessions: string[] = [];
@@ -130,11 +144,27 @@ function createContext(options: MockOptions = {}) {
         },
         permission: {
           list: (sessionID: string) => permissions.get(sessionID),
-          sync: async () => {},
+          sync: async (sessionID: string) => {
+            const remaining = permissionSyncFailures.get(sessionID) ?? 0;
+            if (remaining > 0) {
+              permissionSyncFailures.set(sessionID, remaining - 1);
+              throw new Error('Permission sync failed');
+            }
+            const remote = remotePermissions.get(sessionID);
+            if (remote) permissions.set(sessionID, remote);
+          },
         },
         form: {
           list: (sessionID: string) => forms.get(sessionID),
-          sync: async () => {},
+          sync: async (sessionID: string) => {
+            const remaining = formSyncFailures.get(sessionID) ?? 0;
+            if (remaining > 0) {
+              formSyncFailures.set(sessionID, remaining - 1);
+              throw new Error('Form sync failed');
+            }
+            const remote = remoteForms.get(sessionID);
+            if (remote) forms.set(sessionID, remote);
+          },
         },
       },
     },
@@ -266,22 +296,30 @@ test('syncs pre-existing waits on startup and tab open, and opens sessions via T
     process.env.TMUX = `${socket},0,0`;
     process.env.TMUX_PANE = '%0';
 
+    const realRepo = join(realpathSync(folder), 'repo');
+    mkdirSync(realRepo);
+    const symlinkRepo = join(folder, 'repo-symlink');
+    symlinkSync(realRepo, symlinkRepo);
+
     const mock = createContext({
-      directory: '/Users/example/repo',
+      directory: symlinkRepo,
       initialTabs: ['ses_startup'],
       sessions: {
-        ses_startup: { id: 'ses_startup', directory: '/Users/example/repo' },
+        ses_startup: { id: 'ses_startup', directory: realRepo },
       },
       remoteSessions: {
-        ses_orphaned: { id: 'ses_orphaned', directory: '/Users/example/repo' },
+        ses_orphaned: { id: 'ses_orphaned', directory: realRepo },
         ses_child: {
           id: 'ses_child',
-          directory: '/Users/example/repo',
+          directory: `${realRepo}/`,
           parentID: 'ses_orphaned',
         },
         ses_foreign: { id: 'ses_foreign', directory: '/Users/example/other' },
       },
-      permissions: {
+      permissionSyncFailures: {
+        ses_startup: 1,
+      },
+      remotePermissions: {
         ses_startup: [
           {
             id: 'per_startup',
@@ -319,9 +357,16 @@ test('syncs pre-existing waits on startup and tab open, and opens sessions via T
     expect(tuiLine).toBeDefined();
     const bridgeSocket = tuiLine!.slice(tuiLine!.indexOf(' ') + 1).trim();
 
-    expect(await callSocket(bridgeSocket, '/info')).toEqual({
+    expect(
+      await eventually(
+        () => callSocket(bridgeSocket, '/info'),
+        (res) =>
+          Array.isArray((res.body as { waiting?: string[] }).waiting) &&
+          (res.body as { waiting: string[] }).waiting.includes('ses_startup'),
+      ),
+    ).toEqual({
       status: 200,
-      body: { directory: '/Users/example/repo', waiting: ['ses_startup'] },
+      body: { directory: realRepo, waiting: ['ses_startup'] },
     });
 
     const flag = async () =>

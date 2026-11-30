@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs';
+import { realpathSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import type { Plugin } from '@opencode/plugin/tui';
 import { createEffect } from 'solid-js';
@@ -16,8 +16,18 @@ async function tmux(...args: string[]): Promise<string> {
   return result.stdout;
 }
 
+function canonicalPath(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path.replace(/\/+$/, '');
+  }
+}
+
 function resolveDirectory(context: Plugin.Context): string | undefined {
-  return context.location?.directory ?? context.data.location?.default?.().directory ?? undefined;
+  const raw =
+    context.location?.directory ?? context.data.location?.default?.().directory ?? undefined;
+  return raw ? canonicalPath(raw) : undefined;
 }
 
 function visibleSessions(context: Plugin.Context): Set<string> {
@@ -74,7 +84,11 @@ async function openSession(
   if (!session) return 'not-found';
   const currentDirectory = resolveDirectory(context);
   const sessionDirectory = session.location?.directory;
-  if (currentDirectory && sessionDirectory && currentDirectory !== sessionDirectory) {
+  if (
+    currentDirectory &&
+    sessionDirectory &&
+    currentDirectory !== canonicalPath(sessionDirectory)
+  ) {
     return 'wrong-directory';
   }
   focusSession(context, sessionID);
@@ -177,22 +191,23 @@ export async function setupTmuxIndicator(
     onError: deactivate,
   });
 
-  const syncSession = async (sessionID: string): Promise<void> => {
-    if (disposed) return;
+  const syncSession = async (sessionID: string): Promise<boolean> => {
+    if (disposed) return true;
     const permissionApi = context.data.session.permission;
     const formApi = context.data.session.form;
+    let succeeded = true;
     if (permissionApi) {
       try {
         await permissionApi.sync(sessionID);
       } catch {
-        // Ignore sync errors for unavailable sessions
+        succeeded = false;
       }
     }
     if (formApi) {
       try {
         await formApi.sync(sessionID);
       } catch {
-        // Ignore sync errors for unavailable sessions
+        succeeded = false;
       }
     }
     await enqueue(async () => {
@@ -204,23 +219,56 @@ export async function setupTmuxIndicator(
         await tracker.handle({ type: 'form.created', data: { form } } as OpenCodeEvent);
       }
     });
+    return succeeded;
   };
 
-  let previouslyVisible = new Set<string>();
+  const syncedSessions = new Set<string>();
   const inFlightSyncs = new Set<string>();
+  const retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+  const scheduleSync = (sessionID: string, attempt = 0): void => {
+    if (disposed || syncedSessions.has(sessionID) || inFlightSyncs.has(sessionID)) return;
+    const existingTimer = retryTimers.get(sessionID);
+    if (existingTimer) {
+      clearTimeout(existingTimer);
+      retryTimers.delete(sessionID);
+    }
+    inFlightSyncs.add(sessionID);
+    void syncSession(sessionID)
+      .catch(() => false)
+      .then((ok) => {
+        inFlightSyncs.delete(sessionID);
+        if (disposed) return;
+        if (ok) {
+          syncedSessions.add(sessionID);
+          return;
+        }
+        if (!visibleSessions(context).has(sessionID)) return;
+        const delay = Math.min(200 * 2 ** attempt, 2000);
+        const retry = setTimeout(() => {
+          retryTimers.delete(sessionID);
+          if (!disposed && visibleSessions(context).has(sessionID)) {
+            scheduleSync(sessionID, attempt + 1);
+          }
+        }, delay);
+        retry.unref();
+        retryTimers.set(sessionID, retry);
+      });
+  };
 
   syncVisible = (): void => {
     const current = visibleSessions(context);
-    const added = [...current].filter((id) => !previouslyVisible.has(id));
-    previouslyVisible = current;
-    for (const sessionID of added) {
-      if (inFlightSyncs.has(sessionID)) continue;
-      inFlightSyncs.add(sessionID);
-      void syncSession(sessionID)
-        .catch(() => {})
-        .finally(() => {
-          inFlightSyncs.delete(sessionID);
-        });
+    for (const sessionID of [...syncedSessions]) {
+      if (!current.has(sessionID)) syncedSessions.delete(sessionID);
+    }
+    for (const [sessionID, retry] of retryTimers) {
+      if (!current.has(sessionID)) {
+        clearTimeout(retry);
+        retryTimers.delete(sessionID);
+      }
+    }
+    for (const sessionID of current) {
+      scheduleSync(sessionID);
     }
   };
 
@@ -247,6 +295,8 @@ export async function setupTmuxIndicator(
     stopSlot?.();
     disposed = true;
     clearTimeout(timer);
+    for (const retry of retryTimers.values()) clearTimeout(retry);
+    retryTimers.clear();
     await pending;
     await navigation.close();
     await exec('tmux', ['set-option', '-p', '-u', '-t', tmuxPane, waitingOption]);
