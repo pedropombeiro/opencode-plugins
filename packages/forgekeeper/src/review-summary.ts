@@ -122,6 +122,7 @@ export const LIFECYCLE_SYSTEM = [
   'target branch are resolved; for a failed job, which jobs failed in its pipeline, and',
   'whether the pipeline is still running; for requested changes, that a reviewer asked for',
   'changes; for a merge-blocked request, what is preventing the approved request from merging;',
+  'if its details offer Act on feedback, explicitly tell the user to open the merge-blocked item in /forge-feedback and choose Act on feedback to review its threads;',
   'for a ready-to-merge request, that the user can select Set to auto-merge;',
   'for a merge, that it merged; for an approval, who',
   'approved it; for an outdated issue, which of its fields look wrong. Then list each',

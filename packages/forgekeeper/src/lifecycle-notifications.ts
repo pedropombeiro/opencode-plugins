@@ -105,6 +105,7 @@ function mergeBlockedDetails(event: LifecycleEvent): string[] {
       const singular = count === 1 && event.threadsComplete !== false;
       details.push(
         `${count}${event.threadsComplete === false ? '+' : ''} unresolved thread${singular ? ' prevents' : 's prevent'} merging.`,
+        'In /forge-feedback, open this merge-blocked item and choose Act on feedback. Forgekeeper can review the threads and resolve those that need no further action.',
       );
       break;
     }

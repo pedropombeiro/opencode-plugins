@@ -104,7 +104,11 @@ describe('PR/MR status lifecycle', () => {
           mergeBlocker: 'threads',
           url: projectA,
           title: '!1 has auto-merge set but is blocked by unresolved threads',
-          details: ['Auto-merge is enabled.', '1 unresolved thread prevents merging.'],
+          details: [
+            'Auto-merge is enabled.',
+            '1 unresolved thread prevents merging.',
+            expect.stringContaining('open this merge-blocked item and choose Act on feedback'),
+          ],
           canAct: true,
         },
       ]);
