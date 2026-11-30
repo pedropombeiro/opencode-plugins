@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.2](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-vent-0.2.1...opencode-vent-0.2.2) (2026-11-30)
+
+
+### Bug Fixes
+
+* **vent:** constrain destination input schema to configured keys ([e7df20d](https://github.com/pedropombeiro/opencode-plugins/commit/e7df20d792b5be9f4077e69f221d86dc12d8503c))
+
 ## [0.2.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-vent-0.2.0...opencode-vent-0.2.1) (2026-11-27)
 
 
