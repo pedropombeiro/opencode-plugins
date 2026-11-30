@@ -1,5 +1,11 @@
 import { describe, expect, test } from 'bun:test';
-import { detailsMessage, footerSegments, responsiveFooterSegments, segmentsWidth } from './format';
+import {
+  detailsMessage,
+  footerSegments,
+  newestRequestsFirst,
+  responsiveFooterSegments,
+  segmentsWidth,
+} from './format';
 import { approvalCount, waitingOn } from './adapters/gitlab/approval-status';
 import type { Repository } from './git';
 import type { GitLabMergeRequest } from './forge';
@@ -242,7 +248,48 @@ describe('footerSegments', () => {
           }),
         ]),
       ),
-    ).toBe('2 MRs · 1 merge blocked · 2 approved');
+    ).toBe('2 MRs · 1 needs threads resolved · 2 approved');
+  });
+
+  test('guides an approved MR from blocking threads to GitLab auto-merge', () => {
+    const blocked = mr({
+      approvalRequirementsSatisfied: true,
+      awaitingReviewers: ['optional-reviewer'],
+      autoMergeEnabled: false,
+      autoMergeAvailable: false,
+      mergeStatus: 'DISCUSSIONS_NOT_RESOLVED',
+      pipeline: { status: 'RUNNING', label: 'running' },
+      unresolvedThreads: 1,
+    });
+    const before = snapshot([blocked]);
+    expect(text(before)).toContain('resolve threads → Set to auto-merge');
+    expect(detailsMessage(before)).toContain('select Set to auto-merge in GitLab when available');
+    expect(detailsMessage(before)).toContain('choose Review blocking threads');
+    expect(responsiveFooterSegments(before, 30).map((segment) => segment.text)).toContain(
+      'threads → auto-merge',
+    );
+
+    const ready = { ...blocked, unresolvedThreads: 0, mergeStatus: 'CI_STILL_RUNNING' };
+    expect(text(snapshot([ready]))).not.toContain('Set to auto-merge');
+    const available = snapshot([{ ...ready, autoMergeAvailable: true }]);
+    expect(footerSegments(available)).toContainEqual(
+      expect.objectContaining({ text: 'Set to auto-merge', url: ready.url }),
+    );
+    expect(detailsMessage(available)).not.toContain('Resolve the blocking threads');
+  });
+
+  test('keeps the auto-merge blocker visible without suggesting it be set again', () => {
+    const blocked = snapshot([
+      mr({
+        approvalRequirementsSatisfied: true,
+        autoMergeEnabled: true,
+        mergeStatus: 'DISCUSSIONS_NOT_RESOLVED',
+        pipeline: { status: 'SUCCESS', label: 'passed' },
+      }),
+    ]);
+    expect(text(blocked)).toContain('resolve threads');
+    expect(text(blocked)).toContain('auto-merge blocked');
+    expect(detailsMessage(blocked)).not.toContain('Set to auto-merge');
   });
 
   test('shows only the state of a merged or closed session target', () => {
@@ -277,6 +324,17 @@ describe('footerSegments', () => {
 });
 
 describe('detailsMessage', () => {
+  test('lists requests by most recent update and leaves undated requests in their original order', () => {
+    const unknown = mr({ iid: '1' });
+    const older = mr({ iid: '2', updatedAt: '2026-11-30T11:00:00+02:00' });
+    const newest = mr({ iid: '3', updatedAt: '2026-11-30T10:00:00Z' });
+    const invalid = mr({ iid: '4', updatedAt: 'unknown' });
+    const requests = [unknown, older, newest, invalid];
+    expect(newestRequestsFirst(requests)).toEqual([newest, older, unknown, invalid]);
+    expect(requests).toEqual([unknown, older, newest, invalid]);
+    const message = detailsMessage(snapshot(requests));
+    expect(message.indexOf('!3')).toBeLessThan(message.indexOf('!2'));
+  });
   test("includes Duo's review state when available", () => {
     expect(detailsMessage(snapshot([mr({ duoReviewState: 'REVIEW_STARTED' })]))).toContain(
       'Duo review: review started',

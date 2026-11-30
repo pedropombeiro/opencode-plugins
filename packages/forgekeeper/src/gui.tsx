@@ -28,6 +28,7 @@ import {
 } from './client-core';
 import {
   canActOnFeedback,
+  canReviewBlockingThreads,
   feedbackFooter,
   feedbackTime,
   linkOptions,
@@ -37,7 +38,14 @@ import {
 } from './feedback-inbox';
 import { yesNo, type ForgeKind, type ReviewRequest } from './forge';
 import { forgeScope, reference, requestNoun, requestPlural, traitsOf } from './forges';
-import { detailsMessage, pipelineTone, type Tone } from './format';
+import {
+  detailsMessage,
+  mergeNextStep,
+  newestRequestsFirst,
+  pipelineTone,
+  type MergeNextStep,
+  type Tone,
+} from './format';
 import { statusPill } from './gui-status';
 import { mapLimit } from './limit';
 import { showNotice } from './notice';
@@ -391,6 +399,11 @@ export default Plugin.define({
               {reference(request())} {request().title}
             </b>
           </a>
+          <Show when={mergeNextStep(request())}>
+            {(step: () => MergeNextStep) => (
+              <Field label="Next step" value={step().detail} tone={step().tone} url={step().url} />
+            )}
+          </Show>
           <section>
             <Field
               label="State"
@@ -562,7 +575,7 @@ export default Plugin.define({
                   <Show when={lookup().requests.length === 0}>
                     <div class="fk-muted">No {noun()} status available.</div>
                   </Show>
-                  <For each={lookup().requests}>
+                  <For each={newestRequestsFirst(lookup().requests)}>
                     {(request) => (
                       <RequestDetails request={request} head={lookup().repository?.head} />
                     )}
@@ -618,7 +631,9 @@ export default Plugin.define({
         inboxAction(props.directory, method, { id: item().id, ...input });
       return (
         <div class="fk-card">
-          <b>{item().title}</b>
+          <b class={toneClass(canReviewBlockingThreads(item()) ? 'warning' : undefined)}>
+            {canReviewBlockingThreads(item()) ? `🚧 ${item().title}` : item().title}
+          </b>
           <div class="fk-muted">{facts()}</div>
           <For each={item().details ?? []}>{(detail) => <div>{detail}</div>}</For>
           <section>
@@ -632,7 +647,7 @@ export default Plugin.define({
             </ui.Button>
             <Show when={canActOnFeedback(item())}>
               <ui.Button size="small" onClick={() => void run('actOnFeedback')}>
-                Act on feedback
+                {canReviewBlockingThreads(item()) ? 'Review blocking threads' : 'Act on feedback'}
               </ui.Button>
               <ui.Button
                 size="small"

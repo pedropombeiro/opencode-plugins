@@ -618,10 +618,15 @@ export function createAutomationHost(
       if (isJobFailure(record.item)) forgekeeper = 'job-investigate';
       else if (isApproval(record.item)) forgekeeper = 'review-approval';
       else if (isMergeBlocked(record.item)) forgekeeper = 'review-unblock';
+      // Label the turn itself so a second queued message cannot get ahead of it.
+      const action = isMergeBlocked(record.item)
+        ? 'a review of blocking threads'
+        : 'a feedback follow-up';
+      const heading = `Forgekeeper: You requested ${action} on ${record.item.url}.`;
       await ctx.session.prompt({
         sessionID: record.item.sessionID,
         id: record.messageID,
-        text,
+        text: record.manual ? `${heading}\n\n${text}` : text,
         metadata: {
           forgekeeper,
           batch: record.batch,

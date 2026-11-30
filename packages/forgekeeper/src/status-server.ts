@@ -841,7 +841,7 @@ export async function setupStatus(
       const item = (await inbox.list()).items.find((item) => item.id === id);
       if (!item) throw new Error('The update is no longer in the feedback inbox');
       await automation.act(item, retry);
-      return decorateInbox(await inbox.list());
+      return decorateInbox(await inbox.markRead([id]));
     },
     // Adds the task instructions to a preparation turn's model requests, and
     // returns whether the request is one. It's checked before summaries, so

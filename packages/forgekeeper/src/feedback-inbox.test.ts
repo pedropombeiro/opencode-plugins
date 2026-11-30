@@ -567,6 +567,18 @@ describe('feedback inbox', () => {
     expect(listAllowsAct([])).toBe(false);
   });
 
+  test('offers thread review only for actionable merge blockers in a mixed inbox', async () => {
+    const { canReviewBlockingThreads, listAllowsAct } = await import('./feedback-inbox');
+    const items = [
+      { kind: 'approval', canAct: false },
+      { kind: 'merge-blocked', mergeBlocker: 'threads', canAct: true },
+      { kind: 'merge-blocked', mergeBlocker: 'threads', canAct: false },
+      { kind: 'merge-blocked', mergeBlocker: 'rebase' },
+    ] as const;
+    expect(listAllowsAct(items)).toBe(false);
+    expect(items.map(canReviewBlockingThreads)).toEqual([false, true, false, false]);
+  });
+
   test('retainReceipts preserves receipts recorded after the snapshot was taken', async () => {
     let state: InboxState | undefined;
     const inbox = createFeedbackInbox({

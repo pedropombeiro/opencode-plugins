@@ -121,6 +121,9 @@ export function listAllowsAct(
   return items.length > 0 && items.every((item) => canActOnFeedback(item));
 }
 
+export const canReviewBlockingThreads = (item: Parameters<typeof canActOnFeedback>[0]) =>
+  isMergeBlocked(item) && (item.mergeBlocker ?? 'threads') === 'threads' && canActOnFeedback(item);
+
 // When an update's feedback happened: its newest comment, or for updates
 // without comments, such as Copilot reviews, when Forgekeeper recorded it. A
 // review request shows when it was made.

@@ -107,7 +107,9 @@ describe('PR/MR status lifecycle', () => {
           details: [
             'Auto-merge is enabled.',
             '1 unresolved thread prevents merging.',
-            expect.stringContaining('open this merge-blocked item and choose Act on feedback'),
+            expect.stringContaining(
+              'select this merge-blocked item and choose Review blocking threads',
+            ),
           ],
           canAct: true,
         },
@@ -157,6 +159,9 @@ describe('PR/MR status lifecycle', () => {
         expect(item.title).toContain(title);
         expect(item.details?.join(' ')).toContain(detail);
         await expect(app.actOnFeedback(item.id)).rejects.toThrow('unresolved threads');
+        expect(
+          (await app.feedback()).items.find((entry) => entry.id === item.id)?.read,
+        ).toBeUndefined();
       } finally {
         await app.cleanup();
       }

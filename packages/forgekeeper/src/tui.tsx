@@ -11,9 +11,12 @@ import { exec } from './exec';
 import {
   detailsMessage,
   footerSegments,
+  mergeNextStep,
+  newestRequestsFirst,
   pipelineTone,
   responsiveFooterSegments,
   segmentsWidth,
+  type MergeNextStep,
   type Tone,
 } from './format';
 import { yesNo, type ForgeKind, type ReviewRequest } from './forge';
@@ -44,8 +47,10 @@ import { samePlace, type Place } from './status-client';
 import { snapshotForge, type Lookup, type Snapshot } from './store';
 import {
   canActOnFeedback,
+  canReviewBlockingThreads,
   feedbackFooter,
   feedbackTime,
+  isMergeBlocked,
   linkOptions,
   listAllowsAct,
   sessionItems,
@@ -74,6 +79,9 @@ function statusActionLabel(action: StatusDialogAction, loading: boolean): string
 
 function feedbackItemDescription(item: FeedbackItem): string {
   const parts = [item.read ? 'Read' : 'Unread', feedbackTime(item)];
+  if (canReviewBlockingThreads(item)) {
+    parts.unshift('Review blocking threads · Ctrl+A');
+  }
   if (item.automation) {
     const reason = item.automation.reason ? `: ${item.automation.reason}` : '';
     parts.push(`${item.automation.state}${reason}`);
@@ -305,6 +313,16 @@ export default {
               </b>
             </u>
           </text>
+          <Show when={mergeNextStep(request())}>
+            {(step: () => MergeNextStep) => (
+              <DetailField
+                label="Next step"
+                value={step().detail}
+                tone={step().tone}
+                url={step().url}
+              />
+            )}
+          </Show>
           <box flexShrink={0}>
             <DetailField
               label="State"
@@ -426,7 +444,7 @@ export default {
                 <Show when={found().requests.length === 0}>
                   <text fg={context.theme.text.muted}>No {noun()} status available.</text>
                 </Show>
-                <For each={found().requests}>
+                <For each={newestRequestsFirst(found().requests)}>
                   {(request) => (
                     <RequestDetails request={request} head={found().repository?.head} />
                   )}
@@ -773,6 +791,8 @@ export default {
       const state = await loadFeedback(directory);
       const items = sessionItems(state, place.key || undefined);
       const triggerAct = async (id: string, retry = false) => {
+        const item = items.find((entry) => entry.id === id);
+        if (!item || !canActOnFeedback(item)) return;
         if (retry) {
           const confirmed = await context.ui.dialog.select({
             title: 'Retry may repeat earlier changes. Inspect the session first.',
@@ -783,15 +803,46 @@ export default {
           });
           if (confirmed !== 'retry') return;
         }
+        const threadReview = isMergeBlocked(item);
+        context.ui.dialog.clear();
+        context.ui.toast.show({
+          message: threadReview
+            ? 'Requesting a review of the blocking threads…'
+            : 'Submitting feedback work…',
+          variant: 'info',
+        });
         try {
-          await rpc.actOnFeedback(
+          const updated = (await rpc.actOnFeedback(
             { id, ...(retry ? { retry: true } : {}) },
             { location: { directory } },
-          );
-          context.ui.dialog.clear();
-          void showFeedback();
+          )) as InboxState;
+          const attempt = updated.items.find((entry) => entry.id === id)?.automation;
+          if (attempt?.state === 'skipped' || attempt?.state === 'failed') {
+            context.ui.toast.show({
+              message:
+                attempt.reason ?? 'Feedback work could not start. See the session for details.',
+              variant: 'error',
+            });
+            return;
+          }
+          if (threadReview) {
+            if (!context.ui.tabs.enabled() || !context.ui.tabs.focus(item.sessionID)) {
+              context.ui.router.navigate({ type: 'session', sessionID: item.sessionID });
+            }
+          } else {
+            void showFeedback();
+          }
+          context.ui.toast.show({
+            message: threadReview
+              ? 'Thread review submitted. Follow its progress in this session.'
+              : 'Feedback work submitted.',
+            variant: 'info',
+          });
         } catch (error) {
-          context.ui.toast.show({ message: String(error), variant: 'error' });
+          context.ui.toast.show({
+            message: `Could not start feedback work: ${String(error)}`,
+            variant: 'error',
+          });
         }
       };
       const triggerSummarize = async (id: string) => {
@@ -816,21 +867,38 @@ export default {
       };
       const inboxForge =
         forgeScope(items.map((item) => parseReference(item.url)?.ref.forge)) ?? sessionForge(place);
+      const allActionable = listAllowsAct(items);
+      const firstThreadReview = items.find(canReviewBlockingThreads);
       const selected = await context.ui.dialog.select({
         title: `Review feedback and ${requestNoun(inboxForge)} updates${state.paused ? ' (monitoring paused)' : ''}`,
+        current: firstThreadReview?.id,
         options: items.map((item) => ({
-          title: item.title,
+          title: canReviewBlockingThreads(item) ? `🚧 ${item.title}` : item.title,
           description: feedbackItemDescription(item),
           value: item.id,
         })),
         actions: [
-          ...(listAllowsAct(items)
+          ...(allActionable || firstThreadReview
             ? [
                 {
                   bind: 'ctrl+a',
-                  title: 'Act on feedback',
-                  onTrigger: (id: string) => void triggerAct(id, false),
+                  title: allActionable ? 'Act on feedback' : 'Review blocking threads',
+                  onTrigger: (id: string) => {
+                    const item = items.find((entry) => entry.id === id);
+                    if (item && (allActionable || canReviewBlockingThreads(item))) {
+                      void triggerAct(id);
+                    } else {
+                      context.ui.toast.show({
+                        message: 'Select the update about unresolved blocking threads first.',
+                        variant: 'info',
+                      });
+                    }
+                  },
                 },
+              ]
+            : []),
+          ...(allActionable
+            ? [
                 {
                   bind: 'ctrl+t',
                   title: 'Retry feedback work',
@@ -875,15 +943,29 @@ export default {
       });
       const item = items.find((entry) => entry.id === selected);
       if (!item) return;
+      const canReviewThreads = canReviewBlockingThreads(item);
+      const reviewThreads = 'review-blocking-threads';
       const link = await context.ui.dialog.select({
         title: item.title,
-        options: linkOptions(item),
+        options: [
+          ...(canReviewThreads
+            ? [
+                {
+                  title: 'Review blocking threads',
+                  description:
+                    'Start a session turn to resolve threads that need no further action.',
+                  value: reviewThreads,
+                },
+              ]
+            : []),
+          ...linkOptions(item),
+        ],
         actions: [
           ...(canActOnFeedback(item)
             ? [
                 {
                   bind: 'ctrl+a',
-                  title: 'Act on feedback',
+                  title: canReviewThreads ? 'Review blocking threads' : 'Act on feedback',
                   selection: 'none' as const,
                   onTrigger: () => void triggerAct(item.id, false),
                 },
@@ -909,7 +991,8 @@ export default {
           },
         ],
       });
-      if (link) openUrl(link);
+      if (link === reviewThreads) await triggerAct(item.id);
+      else if (link) openUrl(link);
     }
 
     async function openRequest() {

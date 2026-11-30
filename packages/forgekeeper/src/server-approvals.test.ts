@@ -2445,12 +2445,20 @@ describe('reviewer approval notifications and automation', () => {
         canAct: true,
       });
 
+      expect(blockedItem!.read).toBeUndefined();
       await app.actOnFeedback(blockedItem!.id);
+      expect((await app.feedback()).items.find((entry) => entry.id === blockedItem!.id)?.read).toBe(
+        true,
+      );
       await until(() => app.prompts.length === 1);
       expect(app.prompts[0]).toMatchObject({
         sessionID: 'one',
         metadata: { forgekeeper: 'review-unblock' },
       });
+      expect(app.prompts[0].text).toStartWith(
+        `Forgekeeper: You requested a review of blocking threads on ${url}.\n\n`,
+      );
+      expect(app.passive).toEqual([]);
       expect(app.prompts[0].text).toContain('gid://gitlab/Discussion/disc-handoff');
 
       const req = await app.request('one', true);

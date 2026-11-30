@@ -21,6 +21,46 @@ import { snapshotForge, type Snapshot } from './store';
 export type { Tone };
 export type Segment = Indicator;
 
+export type MergeNextStep = Segment & { detail: string };
+
+export function mergeNextStep(request: ReviewRequest): MergeNextStep | undefined {
+  if (mergeBlockedReason(request) === 'threads') {
+    const offerAutoMergeAfterThreads =
+      request.forge === 'gitlab' &&
+      request.autoMergeEnabled === false &&
+      request.mergeTrainIndex == null;
+    return {
+      text: offerAutoMergeAfterThreads ? 'resolve threads → Set to auto-merge' : 'resolve threads',
+      compact: offerAutoMergeAfterThreads ? 'threads → auto-merge' : 'resolve threads',
+      tone: 'warning',
+      essential: true,
+      detail: offerAutoMergeAfterThreads
+        ? 'Resolve the blocking threads, then select Set to auto-merge in GitLab when available. In /forge-feedback, select the merge-blocked item and choose Review blocking threads.'
+        : 'Resolve the blocking threads. In /forge-feedback, select the merge-blocked item and choose Review blocking threads.',
+    };
+  }
+  if (traitsOf(request).readyToMerge?.(request) === true) {
+    return {
+      text: 'Set to auto-merge',
+      tone: 'warning',
+      essential: true,
+      url: request.url,
+      detail: 'Open the merge request in GitLab and select Set to auto-merge.',
+    };
+  }
+  return undefined;
+}
+
+export function newestRequestsFirst(requests: readonly ReviewRequest[]): ReviewRequest[] {
+  return requests
+    .map((request) => {
+      const updatedAt = Date.parse(request.updatedAt ?? '');
+      return { request, updatedAt: Number.isNaN(updatedAt) ? Number.MIN_SAFE_INTEGER : updatedAt };
+    })
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .map(({ request }) => request);
+}
+
 const RUNNING = new Set([
   'CREATED',
   'WAITING_FOR_RESOURCE',
@@ -95,7 +135,23 @@ function targetsSummary(requests: ReviewRequest[]): Segment[] {
   const conflicts = open.filter((request) => request.conflicts).length;
   if (conflicts)
     segments.push({ text: plural(conflicts, 'conflict'), tone: 'error', essential: true });
-  const blocked = open.filter((request) => mergeBlockedReason(request) !== undefined).length;
+  const blockers = open.map(mergeBlockedReason);
+  const threadBlocked = blockers.filter((reason) => reason === 'threads').length;
+  const blocked = blockers.filter((reason) => reason && reason !== 'threads').length;
+  const ready = open.filter((request) => traitsOf(request).readyToMerge?.(request) === true).length;
+  if (threadBlocked)
+    segments.push({
+      text: `${threadBlocked} ${threadBlocked === 1 ? 'needs' : 'need'} threads resolved`,
+      compact: `${threadBlocked} resolve threads`,
+      tone: 'warning',
+      essential: true,
+    });
+  if (ready)
+    segments.push({
+      text: `${ready} ${ready === 1 ? 'needs' : 'need'} auto-merge`,
+      tone: 'warning',
+      essential: true,
+    });
   if (blocked)
     segments.push({
       text: `${blocked} merge blocked`,
@@ -160,6 +216,8 @@ export function footerSegments(snapshot: Snapshot, defaultForge?: ForgeKind): Se
     ];
   }
   const segments = [link(request), ci(request)];
+  const nextStep = mergeNextStep(request);
+  if (nextStep) segments.push(nextStep);
   if (request.unresolvedThreads > 0 || !request.threadsComplete) {
     const text = threadsText(request);
     segments.push({ text, compact: text.replace('unresolved ', ''), tone: 'warning' });
@@ -214,8 +272,10 @@ const time = (value: number) => new Date(value).toLocaleTimeString();
 
 function describe(request: ReviewRequest, head: string): string[] {
   const traits = traitsOf(request);
+  const nextStep = mergeNextStep(request);
   const lines = [
     `${reference(request)} ${request.title}${request.state === 'opened' ? '' : ` (${request.state})`}`,
+    ...(nextStep ? [`Next step: ${nextStep.detail}`] : []),
     `Target: ${request.targetProject} → ${request.targetBranch}`,
     `${capitalize(traits.ci)}: ${request.pipeline ? request.pipeline.label : 'none'}${request.pipeline?.url ? ` (${request.pipeline.url})` : ''}`,
     `Unresolved threads: ${request.unresolvedThreads}${request.threadsComplete ? '' : '+'}`,
@@ -260,7 +320,8 @@ export function detailsMessage(snapshot: Snapshot, defaultForge?: ForgeKind): st
     }
     for (const { url, reason } of lookup.failed ?? [])
       lines.push(`Unavailable: ${url} (${reason})`);
-    for (const request of requests) lines.push('', ...describe(request, repository?.head ?? ''));
+    for (const request of newestRequestsFirst(requests))
+      lines.push('', ...describe(request, repository?.head ?? ''));
   }
 
   if (error) lines.push('', `Last refresh failed at ${time(error.at)}: ${error.message}`);
