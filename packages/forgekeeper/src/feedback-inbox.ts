@@ -23,6 +23,7 @@ export interface FeedbackItem {
     | 'ci-failed'
     | 'changes-requested'
     | 'merge-blocked'
+    | 'ready-to-merge'
     | 'issue-outdated'
     | 'review-request'
     | 'approval';
@@ -81,6 +82,7 @@ const LIFECYCLE_KINDS = new Set<FeedbackItem['kind']>([
   'ci-failed',
   'changes-requested',
   'merge-blocked',
+  'ready-to-merge',
   'issue-outdated',
 ]);
 

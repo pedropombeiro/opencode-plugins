@@ -19,12 +19,12 @@ import {
   type MergeBlockerReason,
   type ReviewRequest,
 } from './forge';
-import { mergeBlockedState } from './forges';
+import { mergeBlockedState, traitsOf } from './forges';
 import type { EventPolicy, FeedbackDelivery } from './options';
 import { createKeyedQueue } from './keyed-queue';
 
 export type LifecycleKind =
-  'conflict' | 'merged' | 'ci-failed' | 'changes-requested' | 'merge-blocked';
+  'conflict' | 'merged' | 'ci-failed' | 'changes-requested' | 'merge-blocked' | 'ready-to-merge';
 
 // The head pipeline as a lookup last saw it.
 export interface PipelineState {
@@ -95,6 +95,8 @@ export interface LifecycleRecord {
   // The last known merge-blocked reason for an approved PR/MR, or 'none'.
   mergeBlocked?: MergeBlockerReason | 'none';
   mergeBlockedCycles?: number;
+  readyToMerge?: boolean;
+  readyToMergeCycles?: number;
   // Absent in records from before Forgekeeper watched pipelines, whose next
   // lookup only records the pipeline.
   ci?: PipelineState;
@@ -217,6 +219,9 @@ export function observe(
     for (const id of reviewIDs ?? []) seen.add(id);
     const observedBlocker = mergeBlockedState(request);
     const mergeBlocked = observedBlocker ?? previous?.mergeBlocked;
+    const observedReady = traitsOf(request).readyToMerge?.(request);
+    const readyToMerge = observedReady ?? previous?.readyToMerge;
+    let readyToMergeCycles = previous?.readyToMergeCycles ?? 0;
     const pending = [...(previous?.pending ?? [])];
     const add = (kind: LifecycleKind, id: string, extra: Partial<LifecycleEvent> = {}) => {
       if (pending.some((event) => event.id === id)) return;
@@ -281,6 +286,13 @@ export function observe(
         },
       );
     }
+    if (observedReady === true && previous?.readyToMerge !== true) {
+      readyToMergeCycles++;
+      add(
+        'ready-to-merge',
+        JSON.stringify([sessionID, request.url, 'ready-to-merge', readyToMergeCycles]),
+      );
+    }
     return {
       sessionID,
       url: request.url,
@@ -293,6 +305,8 @@ export function observe(
       ...(seen.size ? { seenChangeReviewIDs: [...seen] } : {}),
       ...(mergeBlocked === undefined ? {} : { mergeBlocked }),
       ...(mergeBlockedCycles ? { mergeBlockedCycles } : {}),
+      ...(readyToMerge === undefined ? {} : { readyToMerge }),
+      ...(readyToMergeCycles ? { readyToMergeCycles } : {}),
       ci,
       targetProject: request.targetProject,
       targetBranch: request.targetBranch,

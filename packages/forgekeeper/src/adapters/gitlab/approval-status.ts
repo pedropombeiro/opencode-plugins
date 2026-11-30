@@ -1,11 +1,55 @@
 import {
+  approvalsComplete,
   approversOf,
   awaitingText,
   humanize,
+  pipelineFails,
+  pipelineRunning,
   type GitLabMergeRequest,
   type Indicator,
   type MergeBlockerReason,
 } from '../../forge';
+
+// Undefined means a later read may establish readiness without starting a new cycle.
+export function autoMergeCandidate(request: GitLabMergeRequest): boolean | undefined {
+  if (
+    request.state !== 'opened' ||
+    request.draft ||
+    request.autoMergeEnabled === true ||
+    request.mergeTrainIndex != null
+  )
+    return false;
+  if (!request.conflictsKnown || !approvalsComplete(request) || request.autoMergeEnabled !== false)
+    return undefined;
+  if (
+    !approvalsSatisfied(request) ||
+    request.conflicts ||
+    request.changesRequested ||
+    request.duoReviewState === 'REVIEW_STARTED'
+  )
+    return false;
+  if (
+    mergeBlocker(request) ||
+    pipelineFails(request.pipeline) ||
+    request.pipeline?.status === 'FAILED'
+  )
+    return false;
+  if (
+    !request.threadsComplete ||
+    (request.unresolvedThreads > 0 && request.discussionResolutionRequired !== false)
+  )
+    return undefined;
+  if (!request.mergeStatus) return undefined;
+  return (
+    request.mergeStatus === 'MERGEABLE' ||
+    (request.mergeStatus === 'CI_STILL_RUNNING' && pipelineRunning(request.pipeline))
+  );
+}
+
+export function readyToMerge(request: GitLabMergeRequest): boolean | undefined {
+  const candidate = autoMergeCandidate(request);
+  return candidate === true ? request.autoMergeAvailable : candidate;
+}
 
 export function gitlabMergeStatusBlocker(
   mergeStatus: string | undefined,

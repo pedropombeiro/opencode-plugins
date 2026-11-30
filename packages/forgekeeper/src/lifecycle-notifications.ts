@@ -132,6 +132,7 @@ function supersedesLifecycleItem(item: FeedbackItem, entry: FeedbackItem): boole
     case 'ci-failed':
       return entry.pipeline === item.pipeline;
     case 'merge-blocked':
+    case 'ready-to-merge':
       return true;
     default:
       return false;
@@ -208,6 +209,7 @@ export function createLifecycleNotifications(
     )
       return;
     if (event.kind === 'merge-blocked' && !isMergeBlockedCurrent(record, event)) return;
+    if (event.kind === 'ready-to-merge' && record.readyToMerge !== true) return;
     const still = new Set(record.ci ? failureKeys(record.ci) : []);
     if (
       event.kind === 'ci-failed' &&
@@ -243,6 +245,8 @@ export function createLifecycleNotifications(
       details = failureDetails(ci, failures);
     } else if (event.kind === 'merge-blocked') {
       details = mergeBlockedDetails(event);
+    } else if (event.kind === 'ready-to-merge') {
+      details = ['Open the merge request and select Set to auto-merge.'];
     }
     const forge = feedbackTarget(record.url);
     const resolveTitle = (): string => {
@@ -261,6 +265,8 @@ export function createLifecycleNotifications(
           return `${record.reference}: a reviewer requested changes`;
         case 'merge-blocked':
           return mergeBlockedTitle(record.reference, event);
+        case 'ready-to-merge':
+          return `${record.reference} is ready to set to auto-merge`;
         default:
           return `${record.reference} merged into ${record.targetBranch}`;
       }

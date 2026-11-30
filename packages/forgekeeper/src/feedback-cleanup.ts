@@ -7,7 +7,7 @@ import {
   pipelineFails,
   type FeedbackSnapshot,
 } from './forge';
-import { mergeBlockedState } from './forges';
+import { mergeBlockedState, traitsOf } from './forges';
 import type { Lookup } from './store';
 import { commentIDsOf } from './summary-delivery';
 
@@ -16,6 +16,7 @@ const SETTLEABLE_KINDS = new Set<FeedbackItem['kind']>([
   'ci-failed',
   'changes-requested',
   'merge-blocked',
+  'ready-to-merge',
   'approval',
 ]);
 
@@ -38,6 +39,7 @@ export function settledFeedback(
     lookup?.kind === 'found' ? lookup.requests.find((entry) => entry.url === item.url) : undefined;
   if (!request) return false;
   if (request.state !== 'opened') return true;
+  if (item.kind === 'ready-to-merge') return traitsOf(request).readyToMerge?.(request) === false;
   if (item.kind === 'conflict') return request.conflictsKnown && !request.conflicts;
   if (item.kind === 'changes-requested') return changesRequestedState(request) === false;
   if (item.kind === 'merge-blocked') {

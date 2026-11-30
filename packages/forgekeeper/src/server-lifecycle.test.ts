@@ -13,6 +13,51 @@ import {
 import { deferred } from './testing';
 
 describe('PR/MR status lifecycle', () => {
+  test('nudges once when the last discussion clears and GitLab can queue behind CI', async () => {
+    const forge = new StatusForge();
+    const ready = {
+      approvalRequirementsSatisfied: true,
+      approvalsLeft: 0,
+      reviewersComplete: true,
+      awaitingReviewers: ['optional'],
+      threadsComplete: true,
+      unresolvedThreads: 0,
+      autoMergeEnabled: false,
+      mergeStatus: 'CI_STILL_RUNNING',
+      pipeline: { status: 'RUNNING', label: 'running' },
+    };
+    forge.set('group/a', '1', {
+      ...ready,
+      mergeStatus: 'DISCUSSIONS_NOT_RESOLVED',
+      unresolvedThreads: 1,
+    });
+    const { app } = await watchedTargets([projectA], { status: forge });
+    try {
+      const update = async (changes = {}) => {
+        forge.set('group/a', '1', { ...ready, ...changes });
+        await app.refresh();
+        await settle();
+        return (await app.feedback()).items;
+      };
+      expect((await app.feedback()).items).toMatchObject([{ kind: 'merge-blocked' }]);
+      expect(await update()).toEqual([]);
+      expect(await update({ autoMergeAvailable: false })).toEqual([]);
+      const [nudge] = await update({ autoMergeAvailable: true });
+      expect(nudge).toMatchObject({
+        kind: 'ready-to-merge',
+        title: '!1 is ready to set to auto-merge',
+        url: projectA,
+        links: [projectA],
+        canAct: false,
+      });
+      expect((await update()).map(({ id }) => id)).toEqual([nudge.id]);
+      expect((await update({ autoMergeAvailable: true })).map(({ id }) => id)).toEqual([nudge.id]);
+      expect(await update({ autoMergeEnabled: true, mergeTrainIndex: 0 })).toEqual([]);
+    } finally {
+      await app.cleanup();
+    }
+  });
+
   test('announces a target that starts to conflict, once, and clears it once the conflict ends', async () => {
     const forge = new StatusForge();
     forge.set('group/a', '1');

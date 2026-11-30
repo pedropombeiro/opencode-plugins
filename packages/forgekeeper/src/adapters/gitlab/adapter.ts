@@ -30,8 +30,10 @@ import { query, typed, type Query, type Transport, type Typed } from '../../grap
 import { discussionPages, MAX_REVIEW_THREADS } from '../../discussion-pages';
 import {
   approvalsSatisfied,
+  autoMergeCandidate,
   autoMergeDetail,
   mergeBlocker,
+  readyToMerge,
   reviewIndicators,
 } from './approval-status';
 
@@ -545,6 +547,7 @@ export const gitlabTraits: ForgeTraits<GitLabMergeRequest, GitLabForge> = {
   reviewIndicators,
   approvalsSatisfied,
   mergeBlocker,
+  readyToMerge,
   details(request) {
     const requirements =
       request.approvalRequirementsSatisfied === null
@@ -1245,7 +1248,7 @@ export class GitLabForge implements Forge {
         },
       ];
     });
-    return {
+    const request: GitLabMergeRequest = {
       forge: 'gitlab',
       iid: node.iid,
       title: node.title,
@@ -1313,5 +1316,41 @@ export class GitLabForge implements Forge {
         reviewersPage.nodes.find((reviewer) => reviewer.type === 'DUO_CODE_REVIEW_BOT')
           ?.mergeRequestInteraction?.reviewState ?? undefined,
     };
+    if (autoMergeCandidate(request) === true && request.headSha) {
+      const data = await this.graphql(
+        host,
+        query<{
+          project?: {
+            mergeRequest?: {
+              diffHeadSha?: string;
+              autoMergeEnabled?: boolean;
+              detailedMergeStatus?: string;
+              userPermissions?: { canMerge?: boolean };
+              availableAutoMergeStrategies?: string[] | null;
+            };
+          };
+        }>(`query($project: ID!, $iid: String!) {
+          project(fullPath: $project) { mergeRequest(iid: $iid) {
+            diffHeadSha autoMergeEnabled detailedMergeStatus userPermissions { canMerge }
+            availableAutoMergeStrategies
+          } }
+        }`),
+        { project: request.targetProject, iid: request.iid },
+      ).catch(() => undefined);
+      const live = data?.project?.mergeRequest;
+      if (
+        live?.diffHeadSha === request.headSha &&
+        live.autoMergeEnabled === false &&
+        live.detailedMergeStatus === request.mergeStatus
+      ) {
+        if (live.userPermissions?.canMerge === false) request.autoMergeAvailable = false;
+        else if (
+          live.userPermissions?.canMerge === true &&
+          Array.isArray(live.availableAutoMergeStrategies)
+        )
+          request.autoMergeAvailable = live.availableAutoMergeStrategies.length > 0;
+      }
+    }
+    return request;
   }
 }

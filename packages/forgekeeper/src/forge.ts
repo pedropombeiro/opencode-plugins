@@ -124,6 +124,7 @@ export interface GitLabMergeRequest extends Common {
   // Zero-based position in the merge train, when the MR is in one.
   mergeTrainIndex?: number | null;
   mergeStatus?: string;
+  autoMergeAvailable?: boolean;
   duoReviewState?: string;
 }
 
@@ -242,6 +243,7 @@ export interface ForgeTraits<
   approvalsSatisfied?(request: Request): boolean;
   // Forge-specific reason an otherwise ready PR/MR is blocked from merging.
   mergeBlocker?(request: Request): MergeBlockerReason | undefined;
+  readyToMerge?(request: Request): boolean | undefined;
   // Status dialog lines for forge-specific fields, such as approval rules.
   details(request: Request): string[];
   // Optional capabilities. Shared code checks for these, never for a forge.

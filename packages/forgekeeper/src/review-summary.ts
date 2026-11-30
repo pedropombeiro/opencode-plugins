@@ -122,6 +122,7 @@ export const LIFECYCLE_SYSTEM = [
   'target branch are resolved; for a failed job, which jobs failed in its pipeline, and',
   'whether the pipeline is still running; for requested changes, that a reviewer asked for',
   'changes; for a merge-blocked request, what is preventing the approved request from merging;',
+  'for a ready-to-merge request, that the user can select Set to auto-merge;',
   'for a merge, that it merged; for an approval, who',
   'approved it; for an outdated issue, which of its fields look wrong. Then list each',
   '<mr-detail> line, keeping what it says Forgekeeper did or proposes. Do not claim anything',
