@@ -458,6 +458,15 @@ describe('waitingOn', () => {
     ['a partial reviewer list', { reviewersComplete: false, approvalsLeft: 1 }],
     ['approved with CI running', { ...ready, pipeline: { status: 'RUNNING', label: 'running' } }],
     ['a draft nobody is awaited on', { draft: true }],
+    [
+      'changes requested even when approval rules and auto-merge are set',
+      {
+        ...noRequiredApprovals,
+        autoMergeEnabled: true,
+        changesRequested: true,
+        approvalsLeft: 1,
+      },
+    ],
     ['approved but failing', { ...ready, pipeline: { status: 'FAILED', label: 'failed' } }],
     ['approved but conflicting', { ...ready, conflicts: true }],
   ] as Array<[string, Partial<GitLabMergeRequest>]>)('says nothing for %s', (_name, overrides) => {

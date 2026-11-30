@@ -17,7 +17,7 @@ export function approvalCount(request: GitLabMergeRequest): Indicator | undefine
 export function waitingOn(request: GitLabMergeRequest): Indicator | undefined {
   if (request.awaitingReviewers.length)
     return { text: awaitingText(request.awaitingReviewers), tone: 'muted' };
-  if (request.draft) return undefined;
+  if (request.draft || request.changesRequested === true) return undefined;
 
   const missingRules = request.missingRules ?? [];
   const needsApproval =
@@ -37,7 +37,6 @@ export function waitingOn(request: GitLabMergeRequest): Indicator | undefined {
   }
 
   if (request.approved || request.approvalRequirementsSatisfied === true) return undefined;
-  if (request.changesRequested === true) return undefined;
   const rule = missingRules.find((rule) => rule.type === 'CODE_OWNER' || rule.type === 'REGULAR');
   if (rule)
     return {

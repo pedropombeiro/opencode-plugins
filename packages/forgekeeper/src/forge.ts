@@ -71,7 +71,7 @@ interface Common {
   conflictsKnown: boolean;
   // Approved, with no human reviewer still pending.
   approved: boolean;
-  // Human reviewers who haven't approved yet.
+  // Human reviewers who haven't approved or requested changes yet.
   awaitingReviewers: string[];
   // False when more reviewers exist than the adapter fetches.
   reviewersComplete: boolean;
@@ -102,7 +102,7 @@ export interface MissingRule {
   name: string;
   required: number;
   type?: string;
-  // Awaited reviewers who can approve this rule.
+  // Unapproved assigned reviewers who can approve this rule.
   eligibleReviewers: string[];
   // The first few people who can approve this rule at all.
   eligible: string[];

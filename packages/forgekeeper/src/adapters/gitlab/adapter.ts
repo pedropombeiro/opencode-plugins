@@ -1032,7 +1032,8 @@ export class GitLabForge implements Forge {
       const eligibleNames = new Set(eligible.map(({ username }) => username.toLowerCase()));
       const humans = eligible.filter(({ type }) => type === 'HUMAN');
       const humanNames = new Set(humans.map(({ username }) => username.toLowerCase()));
-      const eligibleReviewers = awaitingReviewers
+      const eligibleReviewers = unapproved
+        .map((reviewer) => reviewer.username!)
         .filter((username) => eligibleNames.has(username.toLowerCase()))
         .sort(
           (a, b) =>

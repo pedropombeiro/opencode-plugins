@@ -309,14 +309,30 @@ describe('GitLabForge.findByNumber', () => {
             pageInfo: { hasNextPage: false, endCursor: null },
             nodes: [human('richard', false, 'REQUESTED_CHANGES')],
           },
+          approvalState: {
+            rules: [
+              {
+                name: 'Maintainers',
+                type: 'CODE_OWNER',
+                approvalsRequired: 1,
+                approved: false,
+                eligibleApprovers: [{ username: 'richard', type: 'HUMAN', bot: false }],
+              },
+            ],
+          },
         }),
       },
     });
     const mr = await new GitLabForge(graphql).findByNumber(projects, '1');
     const texts = reviewIndicators(mr!).map((indicator) => indicator.text);
     expect(mr?.awaitingReviewers).toEqual([]);
+    expect(mr?.missingRules?.[0]?.eligibleReviewers).toEqual(['richard']);
+    expect(gitlabTraits.details(mr!)).toContain(
+      'Still needed: Maintainers (1 required in total, @richard can approve)',
+    );
     expect(texts).toContain('changes requested');
     expect(texts).not.toContain('needs a reviewer');
+    expect(texts).not.toContain('needs a code owner');
   });
 
   test('is not approved while another reviewer requested changes', async () => {
