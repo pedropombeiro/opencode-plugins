@@ -1,5 +1,17 @@
 # Changelog
 
+## [6.3.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.2.1...opencode-forgekeeper-6.3.0) (2026-12-01)
+
+
+### Features
+
+* **forgekeeper:** allow wildcard projects and excludeProjects in automation rules ([#251](https://github.com/pedropombeiro/opencode-plugins/issues/251)) ([a602acb](https://github.com/pedropombeiro/opencode-plugins/commit/a602acb204dfcbf3e11afd063372e17041de02b6))
+
+
+### Bug Fixes
+
+* **merge-readiness,forgekeeper:** harden sources, evaluator, transport, CLI, and traits ([#248](https://github.com/pedropombeiro/opencode-plugins/issues/248)) ([c67af00](https://github.com/pedropombeiro/opencode-plugins/commit/c67af00f0d955f75a7d6a67910e6195e5507b511))
+
 ## [6.2.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.2.0...opencode-forgekeeper-6.2.1) (2026-11-30)
 
 
