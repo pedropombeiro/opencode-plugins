@@ -11,6 +11,7 @@ import {
   type ForgeKind,
   type Indicator,
   type Pipeline,
+  type ReadyToMergeMode,
   type ReviewRequest,
   type Tone,
 } from './forge';
@@ -121,7 +122,12 @@ function targetsSummary(requests: ReviewRequest[]): Segment[] {
   const blockers = open.map(mergeBlockedReason);
   const threadBlocked = blockers.filter((reason) => reason === 'threads').length;
   const blocked = blockers.filter((reason) => reason && reason !== 'threads').length;
-  const ready = open.filter((request) => traitsOf(request).readyToMerge?.(request) === true).length;
+  const readyStates = open
+    .map((request) => traitsOf(request).readyToMergeState?.(request))
+    .filter((state): state is ReadyToMergeMode => state !== undefined && state !== 'none');
+  const mergeReady = readyStates.filter((state) => state === 'merge').length;
+  const maintainerReady = readyStates.filter((state) => state === 'maintainer-merge').length;
+  const autoMergeReady = readyStates.filter((state) => state === 'auto-merge').length;
   if (threadBlocked)
     segments.push({
       text: `${threadBlocked} ${threadBlocked === 1 ? 'needs' : 'need'} threads resolved`,
@@ -129,9 +135,21 @@ function targetsSummary(requests: ReviewRequest[]): Segment[] {
       tone: 'warning',
       essential: true,
     });
-  if (ready)
+  if (mergeReady)
     segments.push({
-      text: `${ready} ${ready === 1 ? 'needs' : 'need'} auto-merge`,
+      text: `${mergeReady} ready to merge`,
+      tone: 'warning',
+      essential: true,
+    });
+  if (maintainerReady)
+    segments.push({
+      text: `${maintainerReady} ${maintainerReady === 1 ? 'needs' : 'need'} maintainer merge`,
+      tone: 'warning',
+      essential: true,
+    });
+  if (autoMergeReady)
+    segments.push({
+      text: `${autoMergeReady} ${autoMergeReady === 1 ? 'needs' : 'need'} auto-merge`,
       tone: 'warning',
       essential: true,
     });

@@ -125,6 +125,30 @@ function mergeBlockedDetails(event: LifecycleEvent): string[] {
   return details;
 }
 
+function readyToMergeTitle(reference: string, event: LifecycleEvent): string {
+  switch (event.readyMode ?? 'auto-merge') {
+    case 'merge':
+      return `${reference} is ready to merge`;
+    case 'maintainer-merge':
+      return `${reference} is ready to merge (maintainer required)`;
+    case 'auto-merge':
+      return `${reference} is ready to set to auto-merge`;
+  }
+}
+
+function readyToMergeDetails(event: LifecycleEvent): string[] {
+  switch (event.readyMode ?? 'auto-merge') {
+    case 'merge':
+      return ['Open the merge request and select Merge.'];
+    case 'maintainer-merge':
+      return [
+        'All merge requirements are met, but your account does not have permission to merge. Ask a maintainer to merge it.',
+      ];
+    case 'auto-merge':
+      return ['Open the merge request and select Set to auto-merge.'];
+  }
+}
+
 function supersedesLifecycleItem(item: FeedbackItem, entry: FeedbackItem): boolean {
   if (entry.sessionID !== item.sessionID || entry.url !== item.url || entry.kind !== item.kind) {
     return false;
@@ -195,6 +219,14 @@ export function createLifecycleNotifications(
     return true;
   }
 
+  function isReadyToMergeCurrent(record: LifecycleRecord, event: LifecycleEvent): boolean {
+    if (record.state !== 'opened' || record.readyToMerge !== true) return false;
+    if (event.readyMode && record.readyToMergeMode && record.readyToMergeMode !== event.readyMode) {
+      return false;
+    }
+    return true;
+  }
+
   async function record(
     record: LifecycleRecord,
     event: LifecycleEvent,
@@ -210,7 +242,7 @@ export function createLifecycleNotifications(
     )
       return;
     if (event.kind === 'merge-blocked' && !isMergeBlockedCurrent(record, event)) return;
-    if (event.kind === 'ready-to-merge' && record.readyToMerge !== true) return;
+    if (event.kind === 'ready-to-merge' && !isReadyToMergeCurrent(record, event)) return;
     const still = new Set(record.ci ? failureKeys(record.ci) : []);
     if (
       event.kind === 'ci-failed' &&
@@ -247,7 +279,7 @@ export function createLifecycleNotifications(
     } else if (event.kind === 'merge-blocked') {
       details = mergeBlockedDetails(event);
     } else if (event.kind === 'ready-to-merge') {
-      details = ['Open the merge request and select Set to auto-merge.'];
+      details = readyToMergeDetails(event);
     }
     const forge = feedbackTarget(record.url);
     const resolveTitle = (): string => {
@@ -267,7 +299,7 @@ export function createLifecycleNotifications(
         case 'merge-blocked':
           return mergeBlockedTitle(record.reference, event);
         case 'ready-to-merge':
-          return `${record.reference} is ready to set to auto-merge`;
+          return readyToMergeTitle(record.reference, event);
         default:
           return `${record.reference} merged into ${record.targetBranch}`;
       }
@@ -277,6 +309,7 @@ export function createLifecycleNotifications(
       id: event.id,
       kind: event.kind,
       ...(event.blocker ? { mergeBlocker: event.blocker } : {}),
+      ...(event.readyMode ? { readyMode: event.readyMode } : {}),
       sessionID: record.sessionID,
       url: record.url,
       title,

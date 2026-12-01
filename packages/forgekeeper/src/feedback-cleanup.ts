@@ -26,6 +26,7 @@ export function settledFeedback(
     | 'url'
     | 'kind'
     | 'mergeBlocker'
+    | 'readyMode'
     | 'pipeline'
     | 'reviewers'
     | 'approverID'
@@ -39,7 +40,11 @@ export function settledFeedback(
     lookup?.kind === 'found' ? lookup.requests.find((entry) => entry.url === item.url) : undefined;
   if (!request) return false;
   if (request.state !== 'opened') return true;
-  if (item.kind === 'ready-to-merge') return traitsOf(request).readyToMerge?.(request) === false;
+  if (item.kind === 'ready-to-merge') {
+    const state = traitsOf(request).readyToMergeState?.(request);
+    if (state !== undefined) return state !== (item.readyMode ?? 'auto-merge');
+    return traitsOf(request).readyToMerge?.(request) === false;
+  }
   if (item.kind === 'conflict') return request.conflictsKnown && !request.conflicts;
   if (item.kind === 'changes-requested') return changesRequestedState(request) === false;
   if (item.kind === 'merge-blocked') {

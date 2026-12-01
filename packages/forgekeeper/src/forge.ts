@@ -3,6 +3,7 @@ import type { RemoteProject, Repository } from './git';
 import type {
   ForgeKind,
   Indicator,
+  ReadyToMergeMode,
   ReviewRef,
   ReviewRequest,
   UnresolvedDiscussion,
@@ -30,6 +31,7 @@ export {
   type Indicator,
   type MergeBlockerReason,
   type Pipeline,
+  type ReadyToMergeMode,
   type ReviewerApproval,
   type ReviewRef,
   type ReviewRequest,
@@ -93,6 +95,7 @@ export interface ForgeTraits<
   indicators(request: Request): Indicator[];
   reviewIndicators?(request: Request): Indicator[];
   readyToMerge?(request: Request): boolean | undefined;
+  readyToMergeState?(request: Request): ReadyToMergeMode | 'none' | undefined;
   // Whether a reviewer has requested changes on this request.
   hasRequestedChanges(request: Request): boolean | undefined;
   // Status dialog lines for forge-specific fields, such as approval rules.

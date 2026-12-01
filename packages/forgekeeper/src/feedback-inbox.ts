@@ -1,4 +1,4 @@
-import type { MergeBlockerReason } from './forge';
+import type { MergeBlockerReason, ReadyToMergeMode } from './forge';
 import { parseReference, requestNoun } from './forges';
 import type { AutomationStatus } from './review-automation';
 
@@ -28,6 +28,7 @@ export interface FeedbackItem {
     | 'review-request'
     | 'approval';
   mergeBlocker?: MergeBlockerReason;
+  readyMode?: ReadyToMergeMode;
   reviewers?: string[];
   approverKind?: 'automated' | 'bot' | 'human';
   approverID?: string;

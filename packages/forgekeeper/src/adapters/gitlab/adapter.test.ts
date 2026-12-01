@@ -47,6 +47,57 @@ describe('GitLabForge.findByNumber', () => {
     },
   );
 
+  test.each([
+    ['merge train available', true, ['merge_train'], 'abc', 'MERGEABLE', true, 'auto-merge'],
+    ['immediate merge (no strategies)', true, [], 'abc', 'MERGEABLE', false, 'merge'],
+    ['immediate merge (null strategies)', true, null, 'abc', 'MERGEABLE', undefined, 'merge'],
+    ['maintainer required', false, [], 'abc', 'MERGEABLE', false, 'maintainer-merge'],
+    ['new commit', true, [], 'new-head', 'MERGEABLE', undefined, undefined],
+    ['stale merge status', true, [], 'abc', 'CHECKING', undefined, undefined],
+  ] as const)(
+    'checks merge readiness for a MERGEABLE MR: %s',
+    async (
+      _label,
+      canMerge,
+      strategies,
+      diffHeadSha,
+      detailedMergeStatus,
+      expectedAutoMerge,
+      expectedState,
+    ) => {
+      const forge = new GitLabForge(async (_host, query) => {
+        if (query.includes('availableAutoMergeStrategies')) {
+          return {
+            project: {
+              mergeRequest: {
+                diffHeadSha,
+                detailedMergeStatus,
+                autoMergeEnabled: false,
+                userPermissions: { canMerge },
+                availableAutoMergeStrategies: strategies,
+              },
+            },
+          };
+        }
+        return {
+          p0: {
+            mergeRequest: node({
+              approved: true,
+              detailedMergeStatus: 'MERGEABLE',
+              headPipeline: { status: 'SUCCESS', detailedStatus: { label: 'passed' } },
+            }),
+          },
+        };
+      });
+      const mr = await forge.findByNumber(projects, '1');
+      expect(mr?.autoMergeAvailable).toBe(expectedAutoMerge);
+      expect(mr && gitlabTraits.readyToMergeState?.(mr)).toBe(expectedState);
+      expect(mr && gitlabTraits.readyToMerge?.(mr)).toBe(
+        expectedState === undefined ? undefined : true,
+      );
+    },
+  );
+
   test.each([true, false, undefined])(
     'checks the project conversation policy: %s',
     async (required) => {
