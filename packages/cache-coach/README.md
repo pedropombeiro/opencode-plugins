@@ -42,17 +42,18 @@ server part only keeps the expiry messages out of model requests.
 
 ### GitLab Duo Agentic Chat
 
-The CLI footer and Desktop indicator show usage since your last message, for example
-`Duo this turn: 8 calls · ~5.93 cr` on Opus 5.5. Several tool executions in one model response
-count as one call. When the agent requests more tools after eight or more observed Duo calls,
-Cache Coach suggests narrowing the task or batching independent checks. The tip appears at most
-once per turn. Set `tips` to `false` to keep only the meter.
+The CLI footer and Desktop indicator show estimated credits since your last message, for example
+`~5.93 cr` on Opus 5.5, when the model's rate is known. Several tool executions in one model
+response count as one call. When the agent requests more tools after eight or more observed Duo
+calls, Cache Coach suggests narrowing the task or batching independent checks. The tip appears at
+most once per turn. Set `tips` to `false` to keep only the meter.
 
-For `gitlab/duo-chat-*` models, run `/cache` to see observed model calls by model. For example,
+For `gitlab/duo-chat-*` models, run `/cache` to see the turn call count
+(`Duo this turn: 8 calls · ~5.93 cr`) and observed calls by model. For example,
 12 completed calls on Sonnet 5.5 use approximately 3.75 GitLab Credits at GitLab-managed rates.
 One message can require several calls. Cache Coach counts completed assistant steps in the session
 history, even when they report no cache tokens. It skips failed steps and can't see idle keep-alives.
-For unknown rates, it shows only the call count. For billed usage, check the
+For unknown rates, `/cache` shows only the call count. For billed usage, check the
 [GitLab Credits dashboard](https://docs.gitlab.com/subscriptions/gitlab_credits_dashboard/).
 
 A cache miss by itself doesn't change the credit rate. Cache Coach still reports cache health and

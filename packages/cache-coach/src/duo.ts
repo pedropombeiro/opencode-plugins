@@ -89,12 +89,13 @@ export function duoTurn(messages: readonly Message[]) {
     if (message.type === 'user') {
       if (!usage.calls) return undefined;
       const credits =
-        usage.credits === undefined ? '' : ` · ~${Number(usage.credits.toFixed(2))} cr`;
+        usage.credits === undefined ? undefined : `~${Number(usage.credits.toFixed(2))} cr`;
       return {
         id: message.id,
         lastCall,
         calls: usage.calls,
-        text: `Duo this turn: ${usage.calls} ${usage.calls === 1 ? 'call' : 'calls'}${credits}`,
+        credits,
+        text: `Duo this turn: ${usage.calls} ${usage.calls === 1 ? 'call' : 'calls'}${credits ? ` · ${credits}` : ''}`,
       };
     }
     const model = observed(message);

@@ -223,10 +223,11 @@ export function createCoach(options: CoachOptions) {
         : undefined;
     const cache = indicator(state, next, alternative);
     const turn = duoTurn(data.session.message.list(sessionID));
+    const credits = turn?.credits;
     return {
-      indicator: turn
+      indicator: credits
         ? {
-            text: cache ? `${cache.text} · ${turn.text}` : turn.text,
+            text: cache ? `${cache.text} · ${credits}` : credits,
             tone: cache?.tone ?? ('muted' as const),
           }
         : cache,

@@ -131,11 +131,58 @@ describe('createCoach', () => {
         const tips =
           coach.stepEnded({ sessionID: 'one', assistantMessageID: id, tokens: usage, finish }, true)
             ?.tips ?? [];
-        expect(tips.filter((tip) => gate.take('one', tip))).toHaveLength(i === 9 ? 1 : 0);
-        if (i === 8)
-          expect(coach.view('one', i).indicator?.text).toBe('Duo this turn: 8 calls · ~2.5 cr');
+        const delivered = tips.filter((tip) => gate.take('one', tip));
+        expect(delivered).toHaveLength(i === 9 ? 1 : 0);
+        if (i === 9) expect(delivered[0]?.title).toBe('Duo this turn: 9 calls · ~2.81 cr');
+        if (i === 8) {
+          expect(coach.view('one', i).indicator).toEqual({ text: '~2.5 cr', tone: 'muted' });
+          expect(coach.describe('one', i)).toContain('Duo this turn: 8 calls · ~2.5 cr');
+        }
       }
     }
+  });
+  test('appends only Duo credits to the cache indicator and omits unknown rates', () => {
+    const { coach, messages } = harness();
+    messages.push(
+      { type: 'user', id: 'u1', time: { created: 0 } },
+      {
+        type: 'assistant',
+        id: 'a1',
+        model: duo,
+        tokens: tokens(100_000),
+        time: { created: 0, completed: 1000 },
+      },
+    );
+    expect(coach.view('one', MINUTE).indicator).toEqual({
+      text: '● cache 4:00 · ~0.31 cr',
+      tone: 'success',
+    });
+
+    messages.push(
+      { type: 'user', id: 'u2', time: { created: 2 * MINUTE } },
+      {
+        type: 'assistant',
+        id: 'a2',
+        model: { ...duo, id: 'duo-chat-unknown' },
+        tokens: { ...tokens(0), input: 50 },
+        time: { created: 2 * MINUTE, completed: 2 * MINUTE + 1000 },
+      },
+    );
+    expect(coach.view('one', 2 * MINUTE + 2000).indicator).toBeUndefined();
+    expect(coach.describe('one', 2 * MINUTE + 2000)).toContain('Duo this turn: 1 call');
+
+    messages.push({
+      type: 'assistant',
+      id: 'a3',
+      model: { ...duo, id: 'duo-chat-unknown' },
+      tokens: tokens(100_000),
+      time: { created: 3 * MINUTE, completed: 3 * MINUTE + 1000 },
+    });
+    expect(coach.view('one', 4 * MINUTE).indicator).toEqual({
+      text: '● cache 4:00',
+      tone: 'success',
+    });
+    expect(coach.describe('one', 4 * MINUTE)).toContain('Duo this turn: 2 calls');
   });
   test('keeps Duo cache diagnostics separate from call-based billing', () => {
     const { coach, messages } = harness({ settings: { contextCeiling: 100_000 } });
