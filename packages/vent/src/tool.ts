@@ -1,3 +1,4 @@
+import { homedir } from 'node:os';
 import { ventToFile } from './destinations/file.ts';
 import { ventToGitHub } from './destinations/github.ts';
 import { ventToGitLab } from './destinations/gitlab.ts';
@@ -240,32 +241,48 @@ export async function collectGitContext(
   branch?: string;
 }> {
   const gitEnv = { LC_ALL: 'C' };
+  const execOptions = { cwd: directory, env: gitEnv, timeout: 5_000, signal };
   const [remoteResult, branchResult] = await Promise.all([
-    run('git', ['remote', '-v'], { cwd: directory, env: gitEnv, timeout: 5_000, signal }),
+    run('git', ['remote', '-v'], execOptions),
     options?.needBranch === false
       ? Promise.resolve({ stdout: '', stderr: '', code: 1 })
-      : run('git', ['rev-parse', '--abbrev-ref', 'HEAD'], {
-          cwd: directory,
-          env: gitEnv,
-          timeout: 5_000,
-          signal,
-        }),
+      : run('git', ['rev-parse', '--abbrev-ref', 'HEAD'], execOptions),
   ]);
 
+  // yadm manages the home directory with a bare repository elsewhere, so plain
+  // git lookups fail there. Fall back to yadm so home-directory sessions still
+  // record their repository and branch. Guarded to the home directory so other
+  // non-git directories are not mislabeled with the dotfiles repository.
+  const inHomeDirectory = directory === homedir();
+  const [yadmRemoteResult, yadmBranchResult] = await Promise.all([
+    remoteResult.code !== 0 && inHomeDirectory
+      ? run('yadm', ['remote', '-v'], execOptions)
+      : Promise.resolve(undefined),
+    branchResult.code !== 0 && inHomeDirectory && options?.needBranch !== false
+      ? run('yadm', ['rev-parse', '--abbrev-ref', 'HEAD'], execOptions)
+      : Promise.resolve(undefined),
+  ]);
+  const remoteSource =
+    yadmRemoteResult && yadmRemoteResult.code === 0 ? yadmRemoteResult : remoteResult;
+  const branchSource =
+    yadmBranchResult && yadmBranchResult.code === 0 ? yadmBranchResult : branchResult;
+
   const fetchEntries =
-    remoteResult.code === 0
+    remoteSource.code === 0
       ? [
-          ...remoteResult.stdout
+          ...remoteSource.stdout
             .replace(/\r\n?/g, '\n')
             .matchAll(/^(\S+)\s+(.+?) \(fetch\)(?:\s+\[.*\])?$/gm),
         ]
       : [];
   const rawRemote = fetchEntries.find((entry) => entry[1] === 'origin')?.[2];
   const remote = rawRemote ? sanitizeRemote(rawRemote) : undefined;
-  const rawBranch = branchResult.code === 0 ? optionalString(branchResult.stdout) : undefined;
+  const rawBranch = branchSource.code === 0 ? optionalString(branchSource.stdout) : undefined;
   const branch = rawBranch && rawBranch !== 'HEAD' ? rawBranch : undefined;
+  // Detect "not a git repository" from the git result itself, so a missing
+  // yadm does not turn a plain non-repository directory into a lookup failure.
   const notGitRepo = /not a git repository/i.test(`${remoteResult.stderr}\n${remoteResult.stdout}`);
-  const remoteLookupFailed = remoteResult.code !== 0 && !notGitRepo;
+  const remoteLookupFailed = remoteSource.code !== 0 && !notGitRepo;
   const remoteLookupError = remoteLookupFailed
     ? (remoteResult.stderr || remoteResult.stdout).trim() || `exit code ${remoteResult.code}`
     : undefined;

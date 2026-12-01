@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { readFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { Plugin, Skill } from '@opencode/plugin';
 import { ventToGitHub } from './destinations/github.ts';
@@ -116,6 +117,69 @@ describe('executeVent and input parsing', () => {
     expect(saved).toContain('- **Repository**: `gitlab.com/example/repo`');
     expect(saved).not.toContain('glpat-dummy-token-xyz');
     expect(saved).not.toContain('oauth2');
+  });
+
+  test('falls back to yadm for repository and branch in the home directory', async () => {
+    const dir = await makeTempDir();
+    const targetPath = join(dir, 'vents.md');
+    const options = resolveOptions({
+      defaultDestination: 'local',
+      destinations: { local: { type: 'file', path: targetPath } },
+    });
+
+    const mockExec: Exec = async (file, args): Promise<ExecResult> => {
+      if (file === 'yadm') {
+        return {
+          code: 0,
+          stderr: '',
+          stdout: args.includes('remote')
+            ? 'origin\tgit@github.com:owner/dotfiles.git (fetch)\n'
+            : 'master\n',
+        };
+      }
+      return {
+        code: 128,
+        stdout: '',
+        stderr: 'fatal: not a git repository (or any of the parent directories): .git',
+      };
+    };
+
+    await executeVent(sampleInput, options, {
+      sessionID: 'ses_yadm',
+      directory: homedir(),
+      exec: mockExec,
+    });
+
+    const saved = await readFile(targetPath, 'utf8');
+    expect(saved).toContain(
+      '- **Repository**: `github.com/owner/dotfiles` (<https://github.com/owner/dotfiles>)',
+    );
+    expect(saved).toContain('- **Branch**: `master`');
+  });
+
+  test('does not fall back to yadm outside the home directory', async () => {
+    const dir = await makeTempDir();
+    const targetPath = join(dir, 'vents.md');
+    const options = resolveOptions({
+      defaultDestination: 'local',
+      destinations: { local: { type: 'file', path: targetPath } },
+    });
+
+    const invokedFiles: string[] = [];
+    const mockExec: Exec = async (file): Promise<ExecResult> => {
+      invokedFiles.push(file);
+      return { code: 128, stdout: '', stderr: 'fatal: not a git repository' };
+    };
+
+    await executeVent(sampleInput, options, {
+      sessionID: 'ses_nongit',
+      directory: dir,
+      exec: mockExec,
+    });
+
+    const saved = await readFile(targetPath, 'utf8');
+    expect(saved).not.toContain('**Repository**');
+    expect(invokedFiles).not.toContain('yadm');
   });
 
   test('matches enforced remoteContains route against SSH SCP-style fetch remote while sanitizing metadata', async () => {

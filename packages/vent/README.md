@@ -114,7 +114,10 @@ Then configure at least one destination in `~/.config/opencode/opencode.json`:
 Routes match by `directoryPrefix`, `remoteContains`, or `remoteRepository`. If you specify more
 than one condition on a route, all must match. Remote rules check fetch URLs, including remotes
 other than `origin`. `remoteRepository` matches a full `host/namespace/project` identity across
-HTTPS and SSH URLs. An issue destination failure never falls back to another destination.
+HTTPS and SSH URLs. An issue destination failure never falls back to another destination. When a
+git lookup fails in the home directory (as in yadm-managed setups, where the repository is a bare
+repo elsewhere), the plugin falls back to `yadm remote -v` and `yadm rev-parse` so the recorded
+metadata and remote-based routing still work; other non-git directories get no remote.
 
 Any destination can set `acceptsUnrelated: true`. It then accepts vents that an enforced route
 would otherwise send elsewhere, as long as the call names it in `destination` and gives an
