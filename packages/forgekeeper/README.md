@@ -119,9 +119,9 @@ To enable monitoring and summarize lifecycle updates automatically:
 Each delivery option accepts:
 
 - `inbox` (default): retain the update without posting to the session.
-- `passive`: queue a notice without starting a turn.
+- `passive`: give the assistant a digest of unread updates when you send a prompt. Ask which tracked requests have feedback, or keep working without an interruption.
 - `summary`: start a restricted summary turn after active work finishes. Review updates without
-  comments use a passive notice instead.
+  comments use the passive digest instead.
 
 Human and GitLab Duo feedback wait for a four-minute quiet period, with status polling every
 30 seconds meanwhile, so an update arrives within about 5 minutes of the last comment. That's

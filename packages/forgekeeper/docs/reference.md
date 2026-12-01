@@ -55,8 +55,8 @@ Forgekeeper 3 changes where review notifications go, and renames its options:
 
 - **Notifications:** review feedback goes to the `/forge-feedback` inbox and starts a
   restricted summary turn when configured, without asking the agent to address it. Set
-  `delivery.reviews` to `"inbox"` to stop automatic session delivery, or `"passive"` to queue
-  a notice without starting a turn. See
+  `delivery.reviews` to `"inbox"` to stop automatic session delivery, or `"passive"` to include
+  unread feedback in your next prompt's context. See
   [Review notifications](#review-notifications).
 - **Options:** Forgekeeper no longer reads the former option names. It shows an error toast
   that names each one, and uses that option's default instead. For example, a former
@@ -69,12 +69,12 @@ Forgekeeper 3 changes where review notifications go, and renames its options:
 
 Rename the former options as follows:
 
-| Former option                               | Now                                                                                     |
-| ------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `reviewStatus`                              | `status`                                                                                |
-| `notifyHumanReviews`                        | `watch.humanReviews`                                                                    |
-| `notifyAutomatedReviews`, `notifyDuoReview` | `watch.automatedReviews`, and `watch.reviewBots` for review bots                        |
-| `resumeSession`                             | `delivery.reviews`: `"summary"` starts a turn, and `"passive"` queues for the next turn |
+| Former option                               | Now                                                                                         |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `reviewStatus`                              | `status`                                                                                    |
+| `notifyHumanReviews`                        | `watch.humanReviews`                                                                        |
+| `notifyAutomatedReviews`, `notifyDuoReview` | `watch.automatedReviews`, and `watch.reviewBots` for review bots                            |
+| `resumeSession`                             | `delivery.reviews`: `"summary"` starts a turn, and `"passive"` adds context to your prompts |
 
 ## Session targets
 
@@ -246,8 +246,8 @@ The OpenCode web app runs no terminal or desktop plugin parts, so it has no foot
 toasts, or `/forge-status`, `/forge-open`, `/forge-feedback`, and `/forge-cleanup`. Monitoring doesn't depend
 on them: the server watches [discovered sessions](#which-sessions-the-server-watches)
 without a client. To see updates in the web app, set `delivery.reviews` and
-`delivery.lifecycle` to `summary`. A `passive` notice is queued until the session's next
-turn, and the web app shows only its title.
+`delivery.lifecycle` to `summary`. With `passive`, ask the assistant which tracked requests
+have unread feedback. The web app doesn't show an unsolicited notice.
 
 The server caches each session's status and polls every 2 minutes while a CLI shows an open
 PR/MR, or every 30 seconds while an automated review runs or new review feedback waits for
@@ -326,13 +326,17 @@ Feedback goes to a persistent inbox. The `delivery.reviews` option sets what els
 an update does:
 
 - `inbox`, the default, posts nothing to the session.
-- `passive` queues a session message with `resume: false`, which starts no turn. It
-  doesn't mark the session unread, because the TUI marks sessions unread only when a
-  turn ends. When something else wakes the session, the message can run as its own
-  step; Forgekeeper then sends only the notice, without tools or the session's history.
+- `passive` gives the assistant a snapshot of unread updates when you send a prompt.
+  It queues no message or model step. The assistant uses the digest only when relevant to
+  your request. Updates arriving during a turn wait for your next prompt. The digest lists
+  up to five targets with the most recent updates and two detail links per target, within
+  4 KiB, and counts what it leaves out. It contains no comment text. Reading the digest
+  doesn't mark an item read. Pausing monitoring or switching a source to `inbox` hides its
+  updates from future digests. Notices already queued before upgrading can still produce
+  one tool-free reply each when the session wakes.
 - `summary` queues a message that starts a summary turn, described below.
   A turn that ends marks the session unread. Updates without comments, such as Copilot reviews,
-  get a passive message instead.
+  appear in the passive digest instead.
 
 Session messages contain the notification title, when the newest comment was written, and
 links, not review bodies or instructions to act. Updates without comments, such as Copilot
@@ -946,6 +950,9 @@ batches. A skipped batch, such as one without findings from authorized reviewers
 normal delivery. So does an automatic attempt that ends before its coding turn starts, such as
 when a check fails after queuing. Once a turn starts, its update gets no summary. Enabling a rule does not start old inbox updates recorded without automation
 enabled. In `/forge-feedback`, each selected update shows its automation state and reason.
+If a reviewer has a rule on the host but none of their rules covered the project when the
+feedback arrived, the inbox item names the reviewer and project. Editing the rules later
+doesn't change that explanation.
 Press Ctrl+A to **Act on feedback** manually without an automatic rule, including on a skipped
 batch, or Ctrl+T to explicitly retry after inspecting the session. Manual action retains
 ownership and checkout checks. A skipped batch never ran, so once another session is the only
@@ -1272,9 +1279,8 @@ and environment are those of the OpenCode service; monitoring does not provide O
 isolation or reduce those credentials' scopes.
 
 The `inbox` mode invokes a model only when you ask for a summary with Ctrl+R in
-`/forge-feedback`. The `passive` mode starts no turn, but when
-something else wakes the session, its message can run as one step that sends the model
-only the notice's title, time, and links, without tools. The `summary` mode sends review
+`/forge-feedback`. The `passive` mode adds unread counts, target URLs, and detail links
+to ordinary user prompts without starting a turn. The `summary` mode sends review
 text to the session's model in a request whose only possible tool reads GitLab notes that
 the comments link to, as described in [Linked notes](#linked-notes). It reads with your
 `glab` credentials, so it can read private notes in other projects on the same host that

@@ -45,7 +45,7 @@ import {
   type Counts,
   type FeedbackRecord,
 } from './human-review-watch';
-import { matchesReviewBot, type StatusOptions } from './options';
+import { coversProject, matchesReviewBot, type StatusOptions } from './options';
 import type { Notice } from './rpc';
 import { includesRequest, type Target } from './target';
 
@@ -111,12 +111,23 @@ export function createReviewMonitoring(
       ids?: string[];
       postedAt?: number;
       humanApprovalOnly?: boolean;
+      reviewers?: string[];
     } = {},
   ): Promise<ReviewRequest[]> {
     const current = await host.current(sessionID, requests);
     if (current.length === 0) return [];
     const description = title(current);
     for (const request of current) {
+      const ref = parseUrl(request.url);
+      const outside = (comments.reviewers ?? []).filter((name) => {
+        const rules = settings.automation.rules.filter(
+          (rule) =>
+            rule.on === 'review' &&
+            rule.host === ref?.host &&
+            rule.reviewers.includes(name.toLowerCase()),
+        );
+        return ref && rules.length > 0 && !rules.some((rule) => coversProject(rule, ref.project));
+      });
       await host.record({
         id: JSON.stringify([
           sessionID,
@@ -128,6 +139,13 @@ export function createReviewMonitoring(
         sessionID,
         url: request.url,
         title: description,
+        ...(outside.length
+          ? {
+              details: [
+                `No review rule for ${outside.map((name) => `@${name}`).join(', ')} covered ${ref!.project} when this feedback arrived.`,
+              ],
+            }
+          : {}),
         links: links.length ? links : [request.url],
         ...(comments.ids?.length ? { commentIDs: comments.ids } : {}),
         ...(comments.postedAt === undefined ? {} : { postedAt: comments.postedAt }),
@@ -247,6 +265,7 @@ export function createReviewMonitoring(
                   ])
                 : JSON.stringify(['human', group.map((comment) => comment.id).sort()]),
               ids: group.map((comment) => comment.id),
+              reviewers: [...new Set(group.map((comment) => comment.username))],
               postedAt: Math.max(...group.map((comment) => comment.editedAt)),
               ...(group.length > 0 &&
               group.every((comment) => !comment.bot && comment.reviewState === 'APPROVED')

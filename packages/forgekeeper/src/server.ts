@@ -5,6 +5,7 @@ import { CONCURRENCY, mapLimit } from './limit';
 import type { TitleLookups } from './lookups';
 import { createKeyedQueue } from './keyed-queue';
 import { statusOptions } from './options';
+import { passiveDigest } from './passive-digest';
 import {
   LINKED_NOTE_TOOL,
   restrictRequest,
@@ -47,6 +48,7 @@ type StoredState = { targets?: Target[]; prefix?: string };
 type SessionState = { targets: Target[]; prefix?: string | null };
 
 const TARGET_KEY = 'forgekeeper-session-target';
+const DIGEST_KEY = 'forgekeeperPassiveDigest';
 // How many forks back a session without targets looks for inherited ones.
 const MAX_FORK_DEPTH = 5;
 
@@ -612,6 +614,13 @@ export async function setupServer(
       return;
     }
     try {
+      // The prompt hook snapshots once, including for prompts queued behind
+      // another turn. Only annotate the current prompt in the outgoing request.
+      const current = event.messages?.findLast((message) => message.role === 'user');
+      const digest = current?.metadata?.[DIGEST_KEY];
+      if (typeof digest === 'string' && current && Array.isArray(current.content)) {
+        current.content.push({ type: 'text', text: digest });
+      }
       event.system.push({ type: 'text', text: GUIDANCE.join('\n') });
       await instruct(event.sessionID);
     } catch {
@@ -633,7 +642,18 @@ export async function setupServer(
   // such as those that started with a synthetic message.
   await ctx.session.hook('prompt', async (event) => {
     try {
-      if (await ownsSession(event.sessionID)) await instruct(event.sessionID);
+      if (event.metadata) delete event.metadata[DIGEST_KEY];
+      if (await ownsSession(event.sessionID)) {
+        await instruct(event.sessionID);
+        if (watcher && !event.messageID?.startsWith(PREPARE_PREFIX)) {
+          const digest = passiveDigest(
+            await watcher.inbox.list(),
+            event.sessionID,
+            settings.delivery,
+          );
+          if (digest) event.metadata = { ...event.metadata, [DIGEST_KEY]: digest };
+        }
+      }
     } catch {
       // The prompt is admitted anyway, and the context hook writes the entry.
     }

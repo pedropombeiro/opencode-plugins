@@ -679,7 +679,8 @@ describe('PR/MR status', () => {
       pluginOptions: { delivery: { reviews: 'passive' } },
     });
     await settle();
-    expect(reloaded.passive).toHaveLength(1);
+    expect(reloaded.passive).toEqual([]);
+    expect((await reloaded.feedback()).items[0].passiveContext).toBe(true);
     expect((await reloaded.feedback()).items[0].notifiedAt).toBeDefined();
     await reloaded.cleanup();
   });

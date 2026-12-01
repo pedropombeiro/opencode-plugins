@@ -35,8 +35,7 @@ export interface Watch {
   issues: boolean;
 }
 
-// What an update does besides entering the inbox. `passive` queues a session
-// message that starts no turn. `summary` starts a turn that summarizes it.
+// Passive feedback adds context to user prompts; summaries start their own turn.
 export type FeedbackDelivery = 'inbox' | 'passive' | 'summary';
 
 export interface Delivery {
