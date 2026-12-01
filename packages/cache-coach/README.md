@@ -34,9 +34,9 @@ This adds the plugin to your `opencode.json`:
 }
 ```
 
-The CLI part shows the indicator, tips, and expiry messages. The Desktop part shows the same
+The CLI part shows the indicator, tips, and expiry banners. The Desktop part shows the same
 indicator, details, and tips in OpenCode Desktop; see [OpenCode Desktop](#opencode-desktop). The
-server part only keeps the expiry messages out of model requests.
+server part keeps legacy expiry notices from older sessions out of model requests.
 
 ## Cache indicator
 
@@ -127,8 +127,8 @@ change `warming`.
 
 ## Expiry messages
 
-Shortly before the cache of a large context expires, the plugin adds a message to the session, so
-it's the last thing you see when you come back:
+Shortly before the cache of a large context expires, the plugin shows a banner above the composer
+and a toast, so the warning is still waiting for you when you come back:
 
 ```text
 ◈ Estimated prompt cache expiry: 14:32. If the cache expires, the next message writes ~225K tokens to the cache
@@ -145,10 +145,11 @@ starts compaction. The plugin suggests the change; it doesn't switch models or c
 
 ![Animated expiry notice and footer during a user-initiated model switch and compaction.](https://raw.githubusercontent.com/pedropombeiro/opencode-plugins/main/packages/cache-coach/images/compaction.gif)
 
-The message appears once each time the session goes idle, in top-level sessions whose last request
+The banner appears once each time the session goes idle, in top-level sessions whose last request
 the TUI saw finish, and only when the next message writes at least `minTokens` and costs at least
-`minCost`. The server part removes these messages from every model request, so the model never
-sees them and the cache isn't affected.
+`minCost`. It stays in the TUI without entering the session history, so it never reaches the model
+or changes the prompt cache. Click it to open `/cache`, click `×` to dismiss it, or send your next
+message or run `/compact` to clear it automatically.
 
 ## Tips
 
@@ -253,7 +254,7 @@ panel. The panel shows the same details as the CLI, a cheaper compaction model w
 and the pending expiry advice.
 
 Tips appear as toasts. Shortly before the cache of a large context expires, a toast and a system
-notification show the expiry advice, instead of a message in the session. Desktop sends
+notification show the expiry advice, instead of a banner above the composer. Desktop sends
 notifications only when they're turned on in **Settings > Notifications**.
 
 Desktop coaches sessions open in its tabs, on every server it connects to. The plugin never

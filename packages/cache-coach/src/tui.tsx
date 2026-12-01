@@ -3,8 +3,13 @@ import type { Plugin } from '@opencode/plugin/tui';
 import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from 'solid-js';
 import { createViewFilter, isSessionVisible } from '../../_shared/src/index.ts';
 import type { Indicator as CacheIndicator, ModelRef, Tone } from './cache';
-import { createCoach, createNotices, createSwitchWatcher, createTipGate } from './coach';
-import { NOTICE_TEXT } from './notice';
+import {
+  createCoach,
+  createNotices,
+  createSwitchWatcher,
+  createTipGate,
+  type Notice,
+} from './coach';
 import { parseOptions } from './options';
 import type { Tip } from './tips';
 
@@ -20,6 +25,16 @@ export default {
       'tips-shown',
       { initial: {} },
     );
+    const [banners, setBanners] = context.storage.memory<Record<string, Notice | undefined>>(
+      'expiry-notices',
+      { initial: {} },
+    );
+    const clearBanner = (sessionID: string) => {
+      if (!banners[sessionID]) return;
+      setBanners((draft) => {
+        delete draft[sessionID];
+      });
+    };
 
     const coach = createCoach({
       data: context.data,
@@ -47,16 +62,16 @@ export default {
       running: (sessionID) => context.data.session.status(sessionID) === 'running',
       deliver: (notice) => {
         if (!isSessionVisible(context, notice.sessionID)) return;
-        void context.client.session
-          .synthetic({
-            sessionID: notice.sessionID,
-            id: `${notice.stepID}-cache-coach`,
-            text: NOTICE_TEXT,
-            description: notice.description,
-            metadata: { cacheCoach: 'expiry' },
-            resume: false,
-          })
-          .catch(() => {});
+        setBanners((draft) => {
+          draft[notice.sessionID] = notice;
+        });
+        context.ui.toast.show({
+          title: 'Prompt cache may expire soon',
+          message: notice.description,
+          variant: 'warning',
+          duration: 12_000,
+          sessionID: notice.sessionID,
+        });
       },
     });
 
@@ -182,6 +197,45 @@ export default {
       );
     }
 
+    function ExpiryBanner(props: { sessionID: string }) {
+      const banner = () => banners[props.sessionID];
+      return (
+        <Show when={banner()}>
+          {(value: () => Notice) => (
+            <box
+              flexDirection="row"
+              justifyContent="space-between"
+              gap={1}
+              paddingLeft={1}
+              paddingRight={1}
+              flexShrink={0}
+            >
+              <text
+                fg={color('warning')}
+                wrapMode="word"
+                onMouseUp={() => showDetails(props.sessionID)}
+              >
+                ◈ {value().description}
+              </text>
+              <text
+                fg={context.theme.text.muted}
+                wrapMode="none"
+                flexShrink={0}
+                onMouseUp={() => clearBanner(props.sessionID)}
+              >
+                ×
+              </text>
+            </box>
+          )}
+        </Show>
+      );
+    }
+
+    context.ui.slot({
+      append: 'session.composer.top',
+      render: (input) => <ExpiryBanner sessionID={input.sessionID} />,
+    });
+
     context.ui.slot({
       append: 'prompt.footer.status',
       render: (input) => <Indicator sessionID={input.sessionID} />,
@@ -223,6 +277,7 @@ export default {
         const { sessionID, assistantMessageID, model } = event.data;
         coach.prepare(sessionID);
         notices.set(sessionID, undefined);
+        clearBanner(sessionID);
         setStarts((draft) => {
           draft[sessionID] = { id: assistantMessageID, at: Date.now(), model };
         });
@@ -238,6 +293,8 @@ export default {
       }),
       context.data.on('session.step.failed', (event) => coach.stepFailed(event.data)),
       context.data.on('session.compaction.ended', (event) => {
+        notices.set(event.data.sessionID, undefined);
+        clearBanner(event.data.sessionID);
         gate.compacted(event.data.sessionID);
         coach.compacted(event.data.sessionID);
       }),

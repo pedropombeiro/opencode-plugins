@@ -11,5 +11,13 @@ const isNotice = (message: MessageLike) => {
   return part?.type === 'text' && part.text === NOTICE_TEXT;
 };
 
-export const withoutNotices = <T extends MessageLike>(messages: readonly T[]): T[] =>
-  messages.filter((message) => !isNotice(message));
+export const withoutNotices = <T extends MessageLike>(messages: readonly T[]): T[] => {
+  const filtered = messages.filter((message) => !isNotice(message));
+  const last = messages.at(-1);
+  // Keep a trailing legacy notice if stripping it would leave the request empty or ending with
+  // an assistant turn, which providers such as Vertex AI reject.
+  if (last && isNotice(last) && filtered.at(-1)?.role !== 'user') {
+    filtered.push(last);
+  }
+  return filtered;
+};
