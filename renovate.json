@@ -47,6 +47,13 @@
       "description": "Hold Vite below 8 until @opencode/plugin's gui() stops setting the deprecated inlineDynamicImports option",
       "matchPackageNames": ["vite"],
       "allowedVersions": "<8"
+    },
+    {
+      "description": "Review all GitHub Actions updates manually; never automerge them",
+      "matchManagers": ["github-actions"],
+      "automerge": false,
+      "groupName": "github-actions",
+      "commitMessageSuffix": ""
     }
   ]
 }
