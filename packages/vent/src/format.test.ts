@@ -12,10 +12,21 @@ describe('formatting', () => {
     expect(issueBody).toContain('<details>');
     expect(issueBody).toContain('- **Branch**: `feature/test`');
     expect(issueBody).toContain('- **Session**: `ses_12345`');
+    expect(issueBody).toContain(
+      '- **Repository**: `gitlab.com/example/project` (<https://gitlab.com/example/project>)',
+    );
 
     const commentBody = formatCommentBody(sampleInput, sampleMetadata);
     expect(commentBody).toContain('Additional occurrence reported on 2026-11-20.');
     expect(commentBody).toContain('### Context');
+  });
+
+  test('omits the forge project URL when the remote has no dot-separated host or path', () => {
+    for (const remote of ['local-path', 'noslash', 'not-a-forge/repo']) {
+      const body = formatIssueBody(sampleInput, { ...sampleMetadata, remote });
+      expect(body).toContain(`- **Repository**: \`${remote}\``);
+      expect(body).not.toMatch(/https?:\/\//);
+    }
   });
 
   test('escapes standalone GitLab quick-action lines and closes unclosed fences in user text', () => {

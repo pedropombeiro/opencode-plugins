@@ -48,13 +48,28 @@ function formatCodeSpan(value: string): string {
   return needsPadding ? `${fence} ${singleLine} ${fence}` : `${fence}${singleLine}${fence}`;
 }
 
+function forgeProjectUrl(remote: string): string | undefined {
+  const slashIndex = remote.indexOf('/');
+  if (slashIndex <= 0) return undefined;
+  const host = remote.slice(0, slashIndex);
+  if (!host.includes('.') || remote.length === slashIndex + 1) return undefined;
+  return `https://${remote}`;
+}
+
 function formatMetadataBlock(metadata: VentMetadata): string {
   const remote = metadata.remote ? sanitizeRemote(metadata.remote) : undefined;
+  const projectUrl = remote ? forgeProjectUrl(remote) : undefined;
   const rows: string[] = [
     `- **Recorded**: ${metadata.timestamp}`,
     ...(metadata.category ? [`- **Category**: ${formatCodeSpan(metadata.category)}`] : []),
     ...(metadata.directory ? [`- **Directory**: ${formatCodeSpan(metadata.directory)}`] : []),
-    ...(remote ? [`- **Repository**: ${formatCodeSpan(remote)}`] : []),
+    ...(remote
+      ? [
+          projectUrl
+            ? `- **Repository**: ${formatCodeSpan(remote)} (<${projectUrl}>)`
+            : `- **Repository**: ${formatCodeSpan(remote)}`,
+        ]
+      : []),
     ...(metadata.branch ? [`- **Branch**: ${formatCodeSpan(metadata.branch)}`] : []),
     ...(metadata.sessionID ? [`- **Session**: ${formatCodeSpan(metadata.sessionID)}`] : []),
   ];
