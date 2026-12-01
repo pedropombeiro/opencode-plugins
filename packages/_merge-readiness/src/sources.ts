@@ -7,6 +7,7 @@ import {
   ForgeError,
   parseGitHubUrl,
   parseGitLabUrl,
+  type ChangeRequester,
   type CopilotReview,
   type DiscussionNoteItem,
   type FailedJob,
@@ -414,6 +415,10 @@ function gitlabFailedJobs(host: string, pipeline: NonNullable<MergeRequestNode['
   };
 }
 
+const isGitLabDuo = (reviewer?: GitLabReviewerNode, username?: string, bot?: boolean) =>
+  reviewer?.type === 'DUO_CODE_REVIEW_BOT' ||
+  (bot === true && username?.toLowerCase() === 'gitlabduo');
+
 function normalizeGitLabApprovers(
   reviewers: readonly GitLabReviewerNode[],
   approvedBy: readonly ApprovedByNode[],
@@ -424,9 +429,6 @@ function normalizeGitLabApprovers(
     if (reviewer.id) byId.set(reviewer.id, reviewer);
     if (reviewer.username) byUsername.set(reviewer.username.toLowerCase(), reviewer);
   }
-  const isDuo = (reviewer?: GitLabReviewerNode, username?: string, bot?: boolean) =>
-    reviewer?.type === 'DUO_CODE_REVIEW_BOT' ||
-    (bot === true && username?.toLowerCase() === 'gitlabduo');
   const inactiveReview = (reviewer?: GitLabReviewerNode) => {
     const state = reviewer?.mergeRequestInteraction?.reviewState;
     return !!state && state !== 'APPROVED';
@@ -462,7 +464,7 @@ function normalizeGitLabApprovers(
       interaction?.reviewState === 'APPROVED' ||
       (!interaction?.reviewState && interaction?.approved === true);
     if (!approving) continue;
-    const duo = isDuo(reviewer, reviewer.username, reviewer.bot);
+    const duo = isGitLabDuo(reviewer, reviewer.username, reviewer.bot);
     const username = reviewer.username ?? (duo ? 'GitLabDuo' : undefined);
     if (!username) continue;
     const bot = reviewer.bot === true || duo;
@@ -480,7 +482,7 @@ function normalizeGitLabApprovers(
       (approver.id ? byId.get(approver.id) : undefined) ??
       (approver.username ? byUsername.get(approver.username.toLowerCase()) : undefined);
     if (inactiveReview(matched)) continue;
-    const duo = isDuo(
+    const duo = isGitLabDuo(
       matched,
       approver.username ?? matched?.username,
       approver.bot ?? matched?.bot,
@@ -497,6 +499,70 @@ function normalizeGitLabApprovers(
   }
 
   return found;
+}
+
+function normalizeGitLabChangeRequesters(
+  reviewers: readonly GitLabReviewerNode[],
+  complete: boolean,
+): Pick<GitLabMergeRequest, 'changesRequested' | 'changeRequesters' | 'changeRequestersComplete'> {
+  let anyRequested = false;
+  let allStatesKnown = true;
+  let allRequestersIdentified = true;
+  const found: ChangeRequester[] = [];
+  const add = (entry: ChangeRequester) => {
+    const lower = entry.username.toLowerCase();
+    const index = found.findIndex((existing) =>
+      entry.id && existing.id
+        ? existing.id === entry.id
+        : existing.username.toLowerCase() === lower && (!entry.id || !existing.id),
+    );
+    if (index < 0) {
+      found.push(entry);
+      return;
+    }
+    const existing = found[index];
+    found[index] = {
+      ...existing,
+      ...entry,
+      ...(existing.id || entry.id ? { id: entry.id ?? existing.id } : {}),
+      ...(existing.bot || entry.bot ? { bot: true } : {}),
+      ...(existing.automated || entry.automated ? { automated: true } : {}),
+    };
+  };
+
+  for (const reviewer of reviewers) {
+    const state = reviewer.mergeRequestInteraction?.reviewState;
+    if (!state) {
+      allStatesKnown = false;
+      continue;
+    }
+    if (state !== 'REQUESTED_CHANGES') continue;
+    anyRequested = true;
+    const duo = isGitLabDuo(reviewer, reviewer.username, reviewer.bot);
+    const username = reviewer.username ?? (duo ? 'GitLabDuo' : undefined);
+    if (!username) {
+      allRequestersIdentified = false;
+      continue;
+    }
+    const bot = reviewer.bot === true || duo;
+    add({
+      ...(reviewer.id ? { id: reviewer.id } : {}),
+      username,
+      ...(bot ? { bot: true } : {}),
+      ...(duo ? { automated: true } : {}),
+    });
+  }
+
+  const allComplete = complete && allStatesKnown && allRequestersIdentified;
+  let changesRequested: boolean | undefined;
+  if (anyRequested) changesRequested = true;
+  else if (complete && allStatesKnown) changesRequested = false;
+
+  return {
+    ...(changesRequested === undefined ? {} : { changesRequested }),
+    ...(found.length > 0 || allComplete ? { changeRequesters: found } : {}),
+    changeRequestersComplete: allComplete,
+  };
 }
 
 export interface GitLabSourceOptions {
@@ -705,22 +771,7 @@ export function createGitLabSource(
       awaitingReviewers,
       pendingHumanReviewers,
       reviewersComplete: reviewersPage.complete,
-      changesRequested: (() => {
-        if (
-          reviewersPage.nodes.some(
-            (reviewer) => reviewer.mergeRequestInteraction?.reviewState === 'REQUESTED_CHANGES',
-          )
-        ) {
-          return true;
-        }
-        if (
-          reviewersPage.complete &&
-          reviewersPage.nodes.every((reviewer) => reviewer.mergeRequestInteraction?.reviewState)
-        ) {
-          return false;
-        }
-        return undefined;
-      })(),
+      ...normalizeGitLabChangeRequesters(reviewersPage.nodes, reviewersPage.complete),
       approvalsComplete: reviewersPage.complete && approvedByPage.complete,
       reviewerIDs: reviewersPage.nodes.flatMap((reviewer) => reviewer.id ?? []),
       approvers,
@@ -1281,10 +1332,16 @@ function normalizeGitHubApprovers(
 function changeRequests(
   reviewers: PullNode['reviewRequests'],
   opinionated: { nodes: (ReviewSummaryNode | null)[]; complete: boolean },
-): Pick<GitHubPullRequest, 'changesRequested' | 'changeReviewIDs'> {
-  if (!reviewers.pageInfo || reviewers.pageInfo.hasNextPage) return {};
+): Pick<
+  GitHubPullRequest,
+  'changesRequested' | 'changeReviewIDs' | 'changeRequesters' | 'changeRequestersComplete'
+> {
+  if (!reviewers.pageInfo || reviewers.pageInfo.hasNextPage) {
+    return { changeRequestersComplete: false };
+  }
   const pending = pendingReviewer(reviewers);
   const ids: string[] = [];
+  const found = new Map<string, ChangeRequester>();
   let complete = opinionated.complete;
   for (const review of opinionated.nodes) {
     if (review?.state !== 'CHANGES_REQUESTED') continue;
@@ -1293,10 +1350,31 @@ function changeRequests(
       complete = false;
       continue;
     }
-    if (!pending(author.id, author.__typename, author.login)) ids.push(review.id);
+    if (pending(author.id, author.__typename, author.login)) continue;
+    ids.push(review.id);
+    const bot = author.__typename === 'Bot';
+    const automated = bot && isCopilotReviewer(author.login);
+    const username = automated ? COPILOT_AUTHOR : botUsername(author.login, author.__typename);
+    const key = author.id ? `id:${author.id}` : `${bot ? 'bot' : 'user'}:${username.toLowerCase()}`;
+    found.set(key, {
+      ...(author.id ? { id: author.id } : {}),
+      username,
+      ...(bot ? { bot: true } : {}),
+      ...(automated ? { automated: true } : {}),
+      reviewID: review.id,
+    });
   }
-  if (ids.length) return { changesRequested: true, changeReviewIDs: ids };
-  return complete ? { changesRequested: false } : {};
+  if (ids.length) {
+    return {
+      changesRequested: true,
+      changeReviewIDs: ids,
+      changeRequesters: [...found.values()],
+      changeRequestersComplete: complete,
+    };
+  }
+  return complete
+    ? { changesRequested: false, changeRequesters: [], changeRequestersComplete: true }
+    : { changeRequestersComplete: false };
 }
 
 export interface GitHubSourceOptions {

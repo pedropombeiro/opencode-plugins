@@ -266,6 +266,8 @@ export async function setupStatus(
       | 'kind'
       | 'pipeline'
       | 'reviewers'
+      | 'requesterID'
+      | 'changeReviewID'
       | 'approverID'
       | 'approvalToken'
       | 'approverKind'
@@ -585,6 +587,7 @@ export async function setupStatus(
     targets: sessionTargets,
     storedTargets: host.storedTargets,
     closing: () => closing,
+    viewerID: viewerIDFor,
     scan: scanStorage,
     record: async (item, supersedes) => {
       await record(item, supersedes);

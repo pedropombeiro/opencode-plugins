@@ -3,8 +3,11 @@ import { isReviewRequest, type FeedbackItem } from './feedback-inbox';
 import {
   approvalsComplete,
   approversOf,
+  changeRequestersComplete,
+  changeRequestersOf,
   changesRequestedState,
   pipelineFails,
+  type ChangeRequester,
   type FeedbackSnapshot,
 } from './forge';
 import { mergeBlockedState, traitsOf } from './forges';
@@ -20,6 +23,19 @@ const SETTLEABLE_KINDS = new Set<FeedbackItem['kind']>([
   'approval',
 ]);
 
+function matchesChangeRequest(
+  item: Pick<FeedbackItem, 'reviewers' | 'requesterID' | 'changeReviewID'>,
+  requester: ChangeRequester,
+): boolean {
+  const accountMatch =
+    item.requesterID && requester.id
+      ? requester.id === item.requesterID
+      : !!item.reviewers?.some((name) => name.toLowerCase() === requester.username.toLowerCase());
+  if (!accountMatch) return false;
+  if (item.changeReviewID && requester.reviewID !== item.changeReviewID) return false;
+  return true;
+}
+
 export function settledFeedback(
   item: Pick<
     FeedbackItem,
@@ -29,6 +45,8 @@ export function settledFeedback(
     | 'readyMode'
     | 'pipeline'
     | 'reviewers'
+    | 'requesterID'
+    | 'changeReviewID'
     | 'approverID'
     | 'approvalToken'
     | 'approverKind'
@@ -46,7 +64,14 @@ export function settledFeedback(
     return traitsOf(request).readyToMerge?.(request) === false;
   }
   if (item.kind === 'conflict') return request.conflictsKnown && !request.conflicts;
-  if (item.kind === 'changes-requested') return changesRequestedState(request) === false;
+  if (item.kind === 'changes-requested') {
+    if (changesRequestedState(request) === false) return true;
+    if (!item.reviewers?.length) return false;
+    if (!changeRequestersComplete(request)) return false;
+    return !(changeRequestersOf(request) ?? []).some((requester) =>
+      matchesChangeRequest(item, requester),
+    );
+  }
   if (item.kind === 'merge-blocked') {
     const state = mergeBlockedState(request);
     return state !== undefined && state !== (item.mergeBlocker ?? 'threads');

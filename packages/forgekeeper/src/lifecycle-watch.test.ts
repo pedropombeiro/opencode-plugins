@@ -158,6 +158,157 @@ describe('observe', () => {
       expect(settledFeedback(item, found(quiet))).toBe(true);
       expect(settledFeedback(item, found({ ...requested, state: 'closed' }))).toBe(true);
     });
+
+    test('tracks change requesters independently per reviewer and clears each reviewer individually', () => {
+      const alice = { id: 'u:alice', username: 'alice' };
+      const bob = { id: 'u:bob', username: 'bob' };
+      const withRequesters = (
+        changeRequesters: Array<{ id?: string; username: string; reviewID?: string }>,
+        complete = true,
+      ) => ({
+        changesRequested: changeRequesters.length > 0,
+        changeRequesters,
+        changeRequestersComplete: complete,
+      });
+      const eventID = (key: string, cycle: number) =>
+        JSON.stringify(['one', mr('1').url, 'changes-requested', key, cycle]);
+
+      const records = run(
+        [mr('1', withRequesters([]))],
+        [mr('1', withRequesters([alice]))],
+        // Bob requests changes while Alice's request is still active.
+        [mr('1', withRequesters([alice, bob]))],
+        // Incomplete page preserves state without emitting or clearing.
+        [mr('1', withRequesters([bob], false))],
+        // Alice clears while Bob remains active.
+        [mr('1', withRequesters([bob]))],
+        // Alice requests changes a second time -> new cycle.
+        [mr('1', withRequesters([alice, bob]))],
+      );
+      expect(events(records)).toEqual([
+        eventID('id:u:alice', 1),
+        eventID('id:u:bob', 1),
+        eventID('id:u:alice', 2),
+      ]);
+      expect(records.get(mr('1').url)?.pending.map((event) => event.requester)).toEqual([
+        alice,
+        bob,
+        alice,
+      ]);
+
+      const aliceItem = {
+        url: mr('1').url,
+        kind: 'changes-requested' as const,
+        reviewers: ['alice'],
+        requesterID: 'u:alice',
+      };
+      const found = (overrides: Partial<GitLabMergeRequest>): Lookup => ({
+        kind: 'found',
+        requests: [mr('1', overrides)],
+      });
+      expect(settledFeedback(aliceItem, found(withRequesters([alice, bob])))).toBe(false);
+      expect(settledFeedback(aliceItem, found(withRequesters([bob], false)))).toBe(false);
+      expect(settledFeedback(aliceItem, found(withRequesters([bob])))).toBe(true);
+      expect(settledFeedback(aliceItem, found({ ...withRequesters([alice]), draft: true }))).toBe(
+        true,
+      );
+    });
+
+    test('seeds upgraded records that already had changesRequested: true without re-notifying', () => {
+      const alice = { id: 'u:alice', username: 'alice' };
+      const bob = { id: 'u:bob', username: 'bob' };
+      const legacyActive = new Map<string, LifecycleRecord>([
+        [
+          mr('1').url,
+          {
+            sessionID: 'one',
+            url: mr('1').url,
+            reference: '!1',
+            state: 'opened',
+            conflicts: false,
+            cycles: 0,
+            changesRequested: true,
+            requestCycles: 1,
+            targetProject: 'g/p',
+            targetBranch: 'main',
+            pending: [],
+            at: 1000,
+          },
+        ],
+      ]);
+      const seeded = observe(
+        'one',
+        [
+          mr('1', {
+            changesRequested: true,
+            changeRequesters: [alice],
+            changeRequestersComplete: true,
+          }),
+        ],
+        legacyActive,
+        (request) => `!${request.iid}`,
+        2000,
+      );
+      expect(seeded[0].pending).toEqual([]);
+      expect(seeded[0].changeRequesters).toEqual(['id:u:alice']);
+
+      // Once seeded, a second reviewer is detected.
+      const next = observe(
+        'one',
+        [
+          mr('1', {
+            changesRequested: true,
+            changeRequesters: [alice, bob],
+            changeRequestersComplete: true,
+          }),
+        ],
+        new Map([[seeded[0].url, seeded[0]]]),
+        (request) => `!${request.iid}`,
+        3000,
+      );
+      expect(next[0].pending.map((event) => event.requester)).toEqual([bob]);
+
+      // An upgraded record that had changesRequested: false still emits for a new requester.
+      const legacyQuiet = new Map<string, LifecycleRecord>([
+        [mr('1').url, { ...legacyActive.get(mr('1').url)!, changesRequested: false }],
+      ]);
+      const fresh = observe(
+        'one',
+        [
+          mr('1', {
+            changesRequested: true,
+            changeRequesters: [alice],
+            changeRequestersComplete: true,
+          }),
+        ],
+        legacyQuiet,
+        (request) => `!${request.iid}`,
+        2000,
+      );
+      expect(fresh[0].pending.map((event) => event.requester)).toEqual([alice]);
+    });
+
+    test('settles a GitHub change-request item when its review ID is replaced', () => {
+      const item = {
+        url: mr('1').url,
+        kind: 'changes-requested' as const,
+        reviewers: ['alice'],
+        requesterID: 'u:alice',
+        changeReviewID: 'r1',
+      };
+      const found = (reviewID: string): Lookup => ({
+        kind: 'found',
+        requests: [
+          mr('1', {
+            changesRequested: true,
+            changeRequesters: [{ id: 'u:alice', username: 'alice', reviewID }],
+            changeRequestersComplete: true,
+          }),
+        ],
+      });
+      expect(settledFeedback(item, found('r1'))).toBe(false);
+      expect(settledFeedback(item, found('r2'))).toBe(true);
+    });
   });
 
   // A pipeline with these failed jobs, each `name` or `name#attempt`, still

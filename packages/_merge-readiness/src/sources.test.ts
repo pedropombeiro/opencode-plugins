@@ -526,6 +526,94 @@ describe('createGitLabSource', () => {
     );
     expect(results.map((item) => item.iid)).toEqual(['2']);
   });
+
+  test('normalizes GitLab changeRequesters and changeRequestersComplete across human, Duo, and incomplete pages', async () => {
+    const queryFor = (reviewers: unknown) =>
+      createGitLabSource(async (_host, queryText) => {
+        if (queryText.includes('onlyAllowMergeIfAllDiscussionsAreResolved')) {
+          return { project: { onlyAllowMergeIfAllDiscussionsAreResolved: false } };
+        }
+        return {
+          p0: {
+            mergeRequest: gitlabMrNode({
+              approved: false,
+              approvedBy: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
+              reviewers,
+            }),
+          },
+        };
+      });
+
+    const full = await queryFor({
+      pageInfo: { hasNextPage: false, endCursor: null },
+      nodes: [
+        {
+          id: 'gid://gitlab/User/10',
+          username: 'alice',
+          type: 'HUMAN',
+          bot: false,
+          mergeRequestInteraction: { approved: false, reviewState: 'REQUESTED_CHANGES' },
+        },
+        {
+          id: 'gid://gitlab/User/99',
+          username: 'GitLabDuo',
+          type: 'DUO_CODE_REVIEW_BOT',
+          bot: true,
+          mergeRequestInteraction: { approved: false, reviewState: 'REQUESTED_CHANGES' },
+        },
+        {
+          id: 'gid://gitlab/User/20',
+          username: 'bob',
+          type: 'HUMAN',
+          bot: false,
+          mergeRequestInteraction: { approved: false, reviewState: 'UNREVIEWED' },
+        },
+      ],
+    }).fetchByProjects([{ host: 'gitlab.example.com', path: 'team/app' }], '12');
+
+    expect(full?.changesRequested).toBe(true);
+    expect(full?.changeRequestersComplete).toBe(true);
+    expect(full?.changeRequesters).toEqual([
+      { id: 'gid://gitlab/User/10', username: 'alice' },
+      { id: 'gid://gitlab/User/99', username: 'GitLabDuo', bot: true, automated: true },
+    ]);
+
+    const truncated = await queryFor({
+      pageInfo: { hasNextPage: true, endCursor: null },
+      nodes: [
+        {
+          id: 'gid://gitlab/User/10',
+          username: 'alice',
+          type: 'HUMAN',
+          bot: false,
+          mergeRequestInteraction: { approved: false, reviewState: 'REQUESTED_CHANGES' },
+        },
+      ],
+    }).fetchByProjects([{ host: 'gitlab.example.com', path: 'team/app' }], '12');
+
+    expect(truncated?.changesRequested).toBe(true);
+    expect(truncated?.changeRequestersComplete).toBe(false);
+    expect(truncated?.changeRequesters).toEqual([
+      { id: 'gid://gitlab/User/10', username: 'alice' },
+    ]);
+
+    const missingState = await queryFor({
+      pageInfo: { hasNextPage: false, endCursor: null },
+      nodes: [
+        {
+          id: 'gid://gitlab/User/10',
+          username: 'alice',
+          type: 'HUMAN',
+          bot: false,
+          mergeRequestInteraction: { approved: false, reviewState: null },
+        },
+      ],
+    }).fetchByProjects([{ host: 'gitlab.example.com', path: 'team/app' }], '12');
+
+    expect(missingState?.changesRequested).toBeUndefined();
+    expect(missingState?.changeRequestersComplete).toBe(false);
+    expect(missingState?.changeRequesters).toBeUndefined();
+  });
 });
 
 describe('createGitHubSource', () => {
@@ -635,5 +723,96 @@ describe('createGitHubSource', () => {
       'feat/readiness',
     );
     expect(results.map((item) => item.iid)).toEqual(['2']);
+  });
+
+  test('normalizes GitHub changeRequesters, excludes pending re-reviews, and tracks completeness', async () => {
+    const queryFor = (overrides: Record<string, unknown>) =>
+      createGitHubSource(async () => ({
+        repository: {
+          pullRequest: githubPrNode(overrides),
+        },
+      }));
+
+    const active = await queryFor({
+      reviewDecision: 'CHANGES_REQUESTED',
+      reviewRequests: {
+        nodes: [{ requestedReviewer: { __typename: 'User', id: 'U_BOB', login: 'bob' } }],
+        pageInfo: { hasNextPage: false, endCursor: null },
+      },
+      latestOpinionatedReviews: {
+        nodes: [
+          {
+            id: 'PRR_1',
+            state: 'CHANGES_REQUESTED',
+            author: { __typename: 'User', id: 'U_ALICE', login: 'alice' },
+          },
+          {
+            id: 'PRR_2',
+            state: 'CHANGES_REQUESTED',
+            author: { __typename: 'User', id: 'U_BOB', login: 'bob' },
+          },
+          {
+            id: 'PRR_3',
+            state: 'CHANGES_REQUESTED',
+            author: { __typename: 'Bot', id: 'B_COPILOT', login: 'copilot-pull-request-reviewer' },
+          },
+        ],
+        pageInfo: { hasNextPage: false, endCursor: null },
+      },
+    }).fetchByProjects([{ host: 'github.com', path: 'owner/repo' }], '42');
+
+    expect(active?.changesRequested).toBe(true);
+    expect(active?.changeReviewIDs).toEqual(['PRR_1', 'PRR_3']);
+    expect(active?.changeRequestersComplete).toBe(true);
+    expect(active?.changeRequesters).toEqual([
+      { id: 'U_ALICE', username: 'alice', reviewID: 'PRR_1' },
+      {
+        id: 'B_COPILOT',
+        username: 'copilot-pull-request-reviewer[bot]',
+        bot: true,
+        automated: true,
+        reviewID: 'PRR_3',
+      },
+    ]);
+
+    const incompleteReviews = await queryFor({
+      reviewDecision: 'CHANGES_REQUESTED',
+      reviewRequests: {
+        nodes: [],
+        pageInfo: { hasNextPage: false, endCursor: null },
+      },
+      latestOpinionatedReviews: {
+        nodes: [
+          {
+            id: 'PRR_1',
+            state: 'CHANGES_REQUESTED',
+            author: { __typename: 'User', id: 'U_ALICE', login: 'alice' },
+          },
+        ],
+        pageInfo: { hasNextPage: true },
+      },
+    }).fetchByProjects([{ host: 'github.com', path: 'owner/repo' }], '42');
+
+    expect(incompleteReviews?.changesRequested).toBe(true);
+    expect(incompleteReviews?.changeRequestersComplete).toBe(false);
+    expect(incompleteReviews?.changeRequesters).toEqual([
+      { id: 'U_ALICE', username: 'alice', reviewID: 'PRR_1' },
+    ]);
+
+    const incompleteReviewers = await queryFor({
+      reviewDecision: 'CHANGES_REQUESTED',
+      reviewRequests: {
+        nodes: [],
+        pageInfo: { hasNextPage: true },
+      },
+      latestOpinionatedReviews: {
+        nodes: [],
+        pageInfo: { hasNextPage: false, endCursor: null },
+      },
+    }).fetchByProjects([{ host: 'github.com', path: 'owner/repo' }], '42');
+
+    expect(incompleteReviewers?.changesRequested).toBeUndefined();
+    expect(incompleteReviewers?.changeRequestersComplete).toBe(false);
+    expect(incompleteReviewers?.changeRequesters).toBeUndefined();
   });
 });

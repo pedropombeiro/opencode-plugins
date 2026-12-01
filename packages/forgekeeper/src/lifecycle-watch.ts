@@ -10,11 +10,14 @@
 // event nor repeats it, and a merged PR/MR that nothing polls anymore still
 // gets its event delivered.
 import {
+  changeRequestersComplete,
+  changeRequestersOf,
   changesRequestedState,
   jobKey,
   pipelineFails,
   pipelineRunning,
   unlistedFailure,
+  type ChangeRequester,
   type FailedJob,
   type MergeBlockerReason,
   type ReadyToMergeMode,
@@ -58,6 +61,13 @@ export const failureKeys = (ci: PipelineState) => [
   ...(ci.unlisted ? [UNLISTED_FAILURE] : []),
 ];
 
+export const changeRequesterKey = (
+  requester: Pick<ChangeRequester, 'id' | 'username' | 'bot' | 'automated'>,
+): string =>
+  requester.id
+    ? `id:${requester.id}`
+    : `${requester.bot || requester.automated ? 'bot' : 'user'}:${requester.username.toLowerCase()}`;
+
 export interface LifecycleEvent {
   kind: LifecycleKind;
   // Stable across retries, so the inbox records each event once.
@@ -71,6 +81,8 @@ export interface LifecycleEvent {
   // failed in it, by `jobKey`.
   pipeline?: string;
   jobs?: string[];
+  // For `changes-requested` events when the forge identifies who requested changes.
+  requester?: ChangeRequester;
   blocker?: MergeBlockerReason;
   readyMode?: ReadyToMergeMode;
   unresolvedThreads?: number;
@@ -93,6 +105,10 @@ export interface LifecycleRecord {
   changesRequested?: boolean;
   // How many times a reviewer requested changes, for distinct event IDs.
   requestCycles?: number;
+  // Active change requesters by `changeRequesterKey` at the last complete lookup.
+  changeRequesters?: string[];
+  // Per-requester cycle counters, for distinct event IDs.
+  changeRequesterCycles?: Record<string, number>;
   seenChangeReviewIDs?: string[];
   // The last known merge-blocked reason for an approved PR/MR, or 'none'.
   mergeBlocked?: MergeBlockerReason | 'none';
@@ -241,15 +257,60 @@ export function observe(
     let cycles = previous?.cycles ?? 0;
     let requestCycles = previous?.requestCycles ?? 0;
     let mergeBlockedCycles = previous?.mergeBlockedCycles ?? 0;
-    const observedRequest = changesRequestedState(request);
-    const reviewIDs =
-      request.forge === 'github' && observedRequest ? request.changeReviewIDs : undefined;
     const seen = new Set(previous?.seenChangeReviewIDs);
-    const requested =
-      observedRequest === true && previous?.changesRequested === false && reviewIDs?.length
-        ? reviewIDs.some((id) => !seen.has(id))
-        : (observedRequest ?? previous?.changesRequested);
-    for (const id of reviewIDs ?? []) seen.add(id);
+    const hasStructuredRequesters =
+      request.changeRequesters !== undefined || request.changeRequestersComplete !== undefined;
+    let requested: boolean | undefined;
+    let changeRequesters = previous?.changeRequesters;
+    let nextRequesterCycles = previous?.changeRequesterCycles
+      ? { ...previous.changeRequesterCycles }
+      : undefined;
+    const newChangeEvents: Array<{ id: string; requester: ChangeRequester }> = [];
+    if (hasStructuredRequesters) {
+      const currentRequesters = changeRequestersOf(request) ?? [];
+      if (changeRequestersComplete(request)) {
+        const currentKeys = [...new Set(currentRequesters.map(changeRequesterKey))].sort();
+        const seeded =
+          previous &&
+          (previous.changeRequesters !== undefined || previous.changesRequested === false);
+        if (seeded && request.state === 'opened' && !request.draft) {
+          const previousSet = new Set(previous.changeRequesters ?? []);
+          const processed = new Set<string>();
+          for (const requester of currentRequesters) {
+            const key = changeRequesterKey(requester);
+            if (processed.has(key)) continue;
+            processed.add(key);
+            const isNew = requester.reviewID
+              ? !seen.has(requester.reviewID)
+              : !previousSet.has(key);
+            if (!isNew) continue;
+            nextRequesterCycles ??= {};
+            const cycle = (nextRequesterCycles[key] ?? 0) + 1;
+            nextRequesterCycles[key] = cycle;
+            newChangeEvents.push({
+              id: JSON.stringify([sessionID, request.url, 'changes-requested', key, cycle]),
+              requester,
+            });
+          }
+        }
+        for (const requester of currentRequesters) {
+          if (requester.reviewID) seen.add(requester.reviewID);
+        }
+        changeRequesters = currentKeys;
+        requested = currentKeys.length > 0;
+      } else {
+        requested = previous?.changesRequested;
+      }
+    } else {
+      const observedRequest = changesRequestedState(request);
+      const reviewIDs =
+        request.forge === 'github' && observedRequest ? request.changeReviewIDs : undefined;
+      requested =
+        observedRequest === true && previous?.changesRequested === false && reviewIDs?.length
+          ? reviewIDs.some((id) => !seen.has(id))
+          : (observedRequest ?? previous?.changesRequested);
+      for (const id of reviewIDs ?? []) seen.add(id);
+    }
     const observedBlocker = mergeBlockedState(request);
     const mergeBlocked = observedBlocker ?? previous?.mergeBlocked;
     const observedReadyState = traitsOf(request).readyToMergeState?.(request);
@@ -303,7 +364,11 @@ export function observe(
         cycles++;
         add('conflict', JSON.stringify([sessionID, request.url, 'conflict', cycles]));
       }
-      if (requested && previous.changesRequested === false) {
+      if (hasStructuredRequesters) {
+        for (const event of newChangeEvents) {
+          add('changes-requested', event.id, { requester: event.requester });
+        }
+      } else if (requested && previous.changesRequested === false) {
         requestCycles++;
         add(
           'changes-requested',
@@ -347,6 +412,8 @@ export function observe(
       cycles,
       ...(requested === undefined ? {} : { changesRequested: requested }),
       requestCycles,
+      ...(changeRequesters === undefined ? {} : { changeRequesters }),
+      ...(nextRequesterCycles ? { changeRequesterCycles: nextRequesterCycles } : {}),
       ...(seen.size ? { seenChangeReviewIDs: [...seen] } : {}),
       ...(mergeBlocked === undefined ? {} : { mergeBlocked }),
       ...(mergeBlockedCycles ? { mergeBlockedCycles } : {}),

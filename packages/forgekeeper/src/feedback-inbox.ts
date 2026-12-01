@@ -30,6 +30,8 @@ export interface FeedbackItem {
   mergeBlocker?: MergeBlockerReason;
   readyMode?: ReadyToMergeMode;
   reviewers?: string[];
+  requesterID?: string;
+  changeReviewID?: string;
   approverKind?: 'automated' | 'bot' | 'human';
   approverID?: string;
   approvalToken?: string;
