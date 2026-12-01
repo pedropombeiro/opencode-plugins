@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { DEFAULT_REVIEW_BOTS, matchesReviewBot, statusOptions } from './options';
+import { DEFAULT_REVIEW_BOTS, coversProject, matchesReviewBot, statusOptions } from './options';
 
 const notify = { mode: 'notify' as const, actions: [] };
 const prepare = { mode: 'prepare' as const, actions: ['retarget' as const] };
@@ -18,7 +18,10 @@ describe('statusOptions', () => {
     ]);
     for (const invalid of [
       { ...rule, host: '*.gitlab.com' },
-      { ...rule, projects: ['team/*'] },
+      { ...rule, projects: ['te*m/project'] },
+      { ...rule, projects: ['**'] },
+      { ...rule, excludeProjects: ['team/*'] },
+      { ...rule, excludeProjects: [] },
       { ...rule, reviewers: ['duo*'] },
       { ...rule, reviewers: [] },
       { ...rule, action: 'push' },
@@ -31,6 +34,27 @@ describe('statusOptions', () => {
     expect(statusOptions({ reviewBots: { 'gitlab.com': ['GitLabDuo'] } }).automation.rules).toEqual(
       [],
     );
+  });
+
+  test('automation rules cover wildcard projects minus the excluded ones', () => {
+    const rule = {
+      on: 'review' as const,
+      host: 'gitlab.com',
+      projects: ['*'],
+      excludeProjects: ['team/secret'],
+      reviewers: ['gitlabduo'],
+      action: 'prepare' as const,
+    };
+    const [read] = statusOptions({ automation: { rules: [rule] } }).automation.rules;
+    expect(read).toEqual(rule);
+    expect(coversProject(read, 'team/project')).toBe(true);
+    expect(coversProject(read, 'team/secret')).toBe(false);
+    expect(coversProject(read, 'Team/Secret')).toBe(false);
+    const group = { ...rule, projects: ['team/*', 'solo/repo'], excludeProjects: undefined };
+    expect(coversProject(group, 'team/sub/project')).toBe(true);
+    expect(coversProject(group, 'teammate/project')).toBe(false);
+    expect(coversProject(group, 'solo/repo')).toBe(true);
+    expect(coversProject(group, 'solo/other')).toBe(false);
   });
 
   test('automation rules restrict models inline or through a named group', () => {
@@ -184,7 +208,7 @@ describe('statusOptions', () => {
     for (const invalid of [
       { ...job, action: 'prepare' },
       { ...job, reviewers: ['GitLabDuo'] },
-      { ...job, projects: ['gitlab-org/*'] },
+      { ...job, projects: ['gitlab-org/*x'] },
     ]) {
       const ignored = statusOptions({ automation: { rules: [invalid] } });
       expect(ignored.automation.rules).toEqual([]);

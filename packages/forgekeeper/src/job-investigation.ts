@@ -5,7 +5,7 @@
 import { createHash } from 'node:crypto';
 import type { FeedbackItem } from './feedback-inbox';
 import { jobKey, type FailedJob, type ReviewRef } from './forge';
-import type { AutomationRule, JobAutomationRule } from './options';
+import { coversProject, type AutomationRule, type JobAutomationRule } from './options';
 import { MAX_PREPARATION_PROMPT } from './review-preparation';
 
 // A batch waits until no job of its pipeline has newly failed for this long,
@@ -19,7 +19,7 @@ export const isJobFailure = (item: Pick<FeedbackItem, 'kind'>) => item.kind === 
 const jobRules = (rules: readonly AutomationRule[], ref: ReviewRef) =>
   rules.filter(
     (rule): rule is JobAutomationRule =>
-      rule.on === 'job-failed' && rule.host === ref.host && rule.projects.includes(ref.project),
+      rule.on === 'job-failed' && rule.host === ref.host && coversProject(rule, ref.project),
   );
 
 export const investigatesJobs = (rules: readonly AutomationRule[], ref: ReviewRef) =>

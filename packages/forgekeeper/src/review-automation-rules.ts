@@ -11,7 +11,7 @@ import type {
 } from './forge';
 import { parseReference, requestNoun } from './forges';
 import { isJobFailure, pipelineBatch } from './job-investigation';
-import type { AutomationRule, ReviewAutomationRule } from './options';
+import { coversProject, type AutomationRule, type ReviewAutomationRule } from './options';
 import type { ExecutionClaim } from './review-claim';
 
 export type AutomationState = 'queued' | 'running' | 'completed' | 'failed' | 'skipped';
@@ -168,7 +168,7 @@ export const automationBatch = (item: FeedbackItem) => {
 const reviewRules = (rules: readonly AutomationRule[], ref: ReviewRef) =>
   rules.filter(
     (rule): rule is ReviewAutomationRule =>
-      rule.on === 'review' && rule.host === ref.host && rule.projects.includes(ref.project),
+      rule.on === 'review' && rule.host === ref.host && coversProject(rule, ref.project),
   );
 
 export function environmentExecution(
@@ -178,7 +178,7 @@ export function environmentExecution(
 ): boolean {
   const on = isJobFailure(item) ? 'job-failed' : 'review';
   const covering = rules.filter(
-    (rule) => rule.on === on && rule.host === ref.host && rule.projects.includes(ref.project),
+    (rule) => rule.on === on && rule.host === ref.host && coversProject(rule, ref.project),
   );
   return covering.length > 0 && covering.every((rule) => rule.execution === 'environment');
 }

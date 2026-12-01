@@ -832,7 +832,11 @@ Each rule names its trigger in `on`: `"review"` for review feedback, or `"job-fa
 [investigate failed jobs](#investigate-failed-jobs). Forgekeeper ignores a rule without one,
 with an error toast.
 
-Hosts, projects, and reviewer usernames must be exact, without wildcards. Forgekeeper resolves
+Hosts and reviewer usernames must be exact, without wildcards. In `projects`, an entry is an exact
+project, `group/*` for everything under a group, or `*` for every project on the host. To leave
+some out, list exact projects in `excludeProjects` (no wildcards), which always wins. Matching
+ignores case. A wildcard widens where the rule applies, so the reviewer, author, and checkout
+checks below are what still limit it. Forgekeeper resolves
 usernames through the authenticated forge API and checks account IDs on the findings it reads.
 Adding an account to `reviewBots` enables monitoring only; it does not authorize code changes.
 The corresponding review source must still be enabled under `watch`.
