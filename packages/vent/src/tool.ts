@@ -393,8 +393,11 @@ export async function executeVent(
           directory: runtime.directory,
           ...(remote ? { remote } : {}),
           ...(branch ? { branch } : {}),
-          sessionID: runtime.sessionID,
         }),
+    // Keep the session ID even on unrelated overrides: the resolve-vent flow
+    // needs it to find the original session, and it does not identify the
+    // checkout itself.
+    sessionID: runtime.sessionID,
     ...(input.category ? { category: input.category } : {}),
   };
 

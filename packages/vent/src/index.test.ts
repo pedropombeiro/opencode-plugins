@@ -362,7 +362,7 @@ describe('executeVent and input parsing', () => {
     expect(body).not.toContain('/secret/work');
     expect(body).not.toContain('confidential-repo');
     expect(body).not.toContain('secret-feature');
-    expect(body).not.toContain('ses_secret_123');
+    expect(body).toContain('- **Session**: `ses_secret_123`');
   });
 
   test('routes a fork with a matching fetch remote and leaves the log untouched on GitLab failure', async () => {

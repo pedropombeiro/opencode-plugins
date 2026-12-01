@@ -122,8 +122,8 @@ metadata and remote-based routing still work; other non-git directories get no r
 Any destination can set `acceptsUnrelated: true`. It then accepts vents that an enforced route
 would otherwise send elsewhere, as long as the call names it in `destination` and gives an
 `unrelatedReason`. Unrelated overrides omit checkout-identifying metadata (`Directory`,
-`Repository`, `Branch`, and `Session`) unless the destination sets
-`includeCheckoutMetadataOnUnrelated: true`.
+`Repository`, and `Branch`) but keep the `Session` row so the original session stays findable;
+the destination sets `includeCheckoutMetadataOnUnrelated: true` to restore the checkout rows.
 
 ## Destination types
 
