@@ -1,13 +1,14 @@
 #!/usr/bin/env bun
 // Standalone JSON CLI for inspecting GitLab MR / GitHub PR merge readiness:
 //   bun packages/_merge-readiness/src/cli.ts <mr-or-pr-url> [--deep] [--role author|reviewer|observer]
-import { exec } from '../../_shared/src/index.ts';
+import { exec, type ExecOptions, type ExecResult } from '../../_shared/src/exec.ts';
 import { inspectMergeReadiness } from './inspect.ts';
 import {
   classifyGitHubError,
   classifyGitLabError,
   createGitHubSource,
   createGitLabSource,
+  type MergeReadinessSource,
 } from './sources.ts';
 import {
   createGitHubHttpTransport,
@@ -20,6 +21,7 @@ import {
   ForgeError,
   parseReviewUrl,
   type ReadinessTier,
+  type ReviewRef,
   type ViewerIdentity,
   type ViewerPerspective,
 } from './types.ts';
@@ -31,6 +33,15 @@ export interface CliArgs {
   localHeadSha?: string;
   viewer?: ViewerIdentity;
   help: boolean;
+}
+
+export interface CliRuntime {
+  cwd?: string;
+  env?: NodeJS.ProcessEnv;
+  exec?: (file: string, args: string[], options?: ExecOptions) => Promise<ExecResult>;
+  fetch?: typeof fetch;
+  stdout?: (chunk: string) => void;
+  stderr?: (chunk: string) => void;
 }
 
 const VALID_ROLES = new Set<ViewerPerspective>(['author', 'reviewer', 'observer']);
@@ -45,6 +56,14 @@ Options:
   --viewer-id <id>             Evaluate for a specific forge account ID
   -h, --help                   Show this help message
 `;
+
+function requireOptionValue(argv: readonly string[], index: number, flag: string): string {
+  const value = argv[index];
+  if (!value || value.startsWith('-')) {
+    throw new Error(`Missing value for ${flag}`);
+  }
+  return value;
+}
 
 export function parseCliArgs(argv: readonly string[]): CliArgs {
   let url = '';
@@ -66,31 +85,22 @@ export function parseCliArgs(argv: readonly string[]): CliArgs {
         tier = 'deep';
         break;
       case '--role': {
-        const value = argv[++index] as ViewerPerspective | undefined;
-        if (!value || !VALID_ROLES.has(value)) {
+        const value = requireOptionValue(argv, ++index, '--role') as ViewerPerspective;
+        if (!VALID_ROLES.has(value)) {
           throw new Error('Invalid --role value (expected author, reviewer, or observer)');
         }
         role = value;
         break;
       }
-      case '--local-head': {
-        const value = argv[++index];
-        if (!value) throw new Error('Missing value for --local-head');
-        localHeadSha = value;
+      case '--local-head':
+        localHeadSha = requireOptionValue(argv, ++index, '--local-head');
         break;
-      }
-      case '--viewer': {
-        const value = argv[++index];
-        if (!value) throw new Error('Missing value for --viewer');
-        viewerUsername = value;
+      case '--viewer':
+        viewerUsername = requireOptionValue(argv, ++index, '--viewer');
         break;
-      }
-      case '--viewer-id': {
-        const value = argv[++index];
-        if (!value) throw new Error('Missing value for --viewer-id');
-        viewerId = value;
+      case '--viewer-id':
+        viewerId = requireOptionValue(argv, ++index, '--viewer-id');
         break;
-      }
       default:
         if (arg.startsWith('-')) throw new Error(`Unknown option: ${arg}`);
         if (url) throw new Error(`Unexpected extra argument: ${arg}`);
@@ -110,11 +120,45 @@ export function parseCliArgs(argv: readonly string[]): CliArgs {
   return { url, tier, role, localHeadSha, viewer, help };
 }
 
-function createGlabCliTransport(cwd: string): GraphQLTransport<GitLabVariables> {
+export function normalizeEnvHost(value: string | undefined, fallback: string): string {
+  const trimmed = value?.trim();
+  if (!trimmed) return fallback.toLowerCase();
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      return new URL(trimmed).host.toLowerCase();
+    } catch {
+      return trimmed.toLowerCase();
+    }
+  }
+  return trimmed.replace(/\/+$/, '').toLowerCase();
+}
+
+const STRIPPED_GITLAB_ENV: Record<string, string | undefined> = {
+  GITLAB_TOKEN: undefined,
+  GL_TOKEN: undefined,
+  GITLAB_ACCESS_TOKEN: undefined,
+  OAUTH_TOKEN: undefined,
+};
+
+const STRIPPED_GITHUB_ENV: Record<string, string | undefined> = {
+  GITHUB_TOKEN: undefined,
+  GH_TOKEN: undefined,
+  GH_ENTERPRISE_TOKEN: undefined,
+  GITHUB_ENTERPRISE_TOKEN: undefined,
+};
+
+function createGlabCliTransport(
+  cwd: string,
+  execFn: (file: string, args: string[], options?: ExecOptions) => Promise<ExecResult>,
+  stripTokens: boolean,
+): GraphQLTransport<GitLabVariables> {
   return async (host, queryText, variables) => {
     const args = ['api', 'graphql', '--hostname', host, '-f', `query=${queryText}`];
     for (const [name, value] of Object.entries(variables)) args.push('-f', `${name}=${value}`);
-    const result = await exec('glab', args, { cwd });
+    const result = await execFn('glab', args, {
+      cwd,
+      ...(stripTokens ? { env: STRIPPED_GITLAB_ENV } : {}),
+    });
     let body: { data?: object | null; errors?: Array<{ message?: unknown }> };
     try {
       body = JSON.parse(result.stdout);
@@ -130,13 +174,20 @@ function createGlabCliTransport(cwd: string): GraphQLTransport<GitLabVariables> 
   };
 }
 
-function createGhCliTransport(cwd: string): GraphQLTransport<GitHubVariables> {
+function createGhCliTransport(
+  cwd: string,
+  execFn: (file: string, args: string[], options?: ExecOptions) => Promise<ExecResult>,
+  stripTokens: boolean,
+): GraphQLTransport<GitHubVariables> {
   return async (host, queryText, variables) => {
     const args = ['api', 'graphql', '--hostname', host, '-f', `query=${queryText}`];
     for (const [name, value] of Object.entries(variables)) {
       args.push(typeof value === 'number' ? '-F' : '-f', `${name}=${value}`);
     }
-    const result = await exec('gh', args, { cwd });
+    const result = await execFn('gh', args, {
+      cwd,
+      ...(stripTokens ? { env: STRIPPED_GITHUB_ENV } : {}),
+    });
     let body: { data?: object | null; errors?: Array<{ type?: string; message?: unknown }> };
     try {
       body = JSON.parse(result.stdout);
@@ -151,49 +202,70 @@ function createGhCliTransport(cwd: string): GraphQLTransport<GitHubVariables> {
   };
 }
 
-async function main(argv: readonly string[]): Promise<number> {
+export function createCliSource(ref: ReviewRef, runtime: CliRuntime = {}): MergeReadinessSource {
+  const cwd = runtime.cwd ?? process.cwd();
+  const env = runtime.env ?? process.env;
+  const execFn = runtime.exec ?? exec;
+
+  if (ref.forge === 'gitlab') {
+    const token = env.GITLAB_TOKEN || env.GL_TOKEN;
+    const tokenHost = normalizeEnvHost(env.GITLAB_HOST, 'gitlab.com');
+    const hostMatches = tokenHost === ref.host;
+    const transport =
+      token && hostMatches
+        ? createGitLabHttpTransport({
+            origin: `https://${ref.host}`,
+            token,
+            fetch: runtime.fetch,
+          })
+        : createGlabCliTransport(cwd, execFn, !hostMatches);
+    return createGitLabSource(transport);
+  }
+
+  const token = env.GITHUB_TOKEN || env.GH_TOKEN;
+  const tokenHost = normalizeEnvHost(env.GH_HOST, 'github.com');
+  const hostMatches = tokenHost === ref.host;
+  const transport =
+    token && hostMatches
+      ? createGitHubHttpTransport({
+          origin: ref.host === 'github.com' ? 'https://api.github.com' : `https://${ref.host}`,
+          host: ref.host,
+          token,
+          fetch: runtime.fetch,
+        })
+      : createGhCliTransport(cwd, execFn, !hostMatches);
+  return createGitHubSource(transport);
+}
+
+export async function runCli(argv: readonly string[], runtime: CliRuntime = {}): Promise<number> {
+  const stdout = runtime.stdout ?? ((chunk: string) => process.stdout.write(chunk));
+  const stderr = runtime.stderr ?? ((chunk: string) => process.stderr.write(chunk));
+
   let parsed: CliArgs;
   try {
     parsed = parseCliArgs(argv);
   } catch (error) {
-    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n\n${USAGE}`);
+    stderr(`${error instanceof Error ? error.message : String(error)}\n\n${USAGE}`);
     return 2;
   }
 
-  if (parsed.help || !parsed.url) {
-    process.stdout.write(USAGE);
-    return parsed.help ? 0 : 2;
+  if (parsed.help) {
+    stdout(USAGE);
+    return 0;
+  }
+
+  if (!parsed.url) {
+    stderr(USAGE);
+    return 2;
   }
 
   const ref = parseReviewUrl(parsed.url);
   if (!ref) {
-    process.stderr.write(`Unsupported MR/PR URL: ${parsed.url}\n`);
+    stderr(`Unsupported MR/PR URL: ${parsed.url}\n`);
     return 2;
   }
 
-  const cwd = process.cwd();
-  const source = (() => {
-    if (ref.forge === 'gitlab') {
-      const token = process.env.GITLAB_TOKEN ?? process.env.GL_TOKEN;
-      const tokenHost = (process.env.GITLAB_HOST ?? 'gitlab.com').toLowerCase();
-      const transport =
-        token && tokenHost === ref.host
-          ? createGitLabHttpTransport({ origin: `https://${ref.host}`, token })
-          : createGlabCliTransport(cwd);
-      return createGitLabSource(transport);
-    }
-    const token = process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN;
-    const tokenHost = (process.env.GH_HOST ?? 'github.com').toLowerCase();
-    const transport =
-      token && tokenHost === ref.host
-        ? createGitHubHttpTransport({
-            origin: ref.host === 'github.com' ? 'https://api.github.com' : `https://${ref.host}`,
-            host: ref.host,
-            token,
-          })
-        : createGhCliTransport(cwd);
-    return createGitHubSource(transport);
-  })();
+  const source = createCliSource(ref, runtime);
 
   try {
     const readiness = await inspectMergeReadiness(source, ref, {
@@ -203,19 +275,19 @@ async function main(argv: readonly string[]): Promise<number> {
       viewer: parsed.viewer,
     });
     if (!readiness) {
-      process.stderr.write(`Not found: ${parsed.url}\n`);
+      stderr(`Not found: ${parsed.url}\n`);
       return 1;
     }
-    process.stdout.write(`${JSON.stringify(readiness, null, 2)}\n`);
+    stdout(`${JSON.stringify(readiness, null, 2)}\n`);
     return 0;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     const kind = error instanceof ForgeError ? error.kind : 'error';
-    process.stderr.write(`[${kind}] ${message}\n`);
+    stderr(`[${kind}] ${message}\n`);
     return 1;
   }
 }
 
 if (import.meta.main) {
-  process.exit(await main(Bun.argv.slice(2)));
+  process.exitCode = await runCli(Bun.argv.slice(2));
 }

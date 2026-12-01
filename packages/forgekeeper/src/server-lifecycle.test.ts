@@ -137,6 +137,45 @@ describe('PR/MR status lifecycle', () => {
     }
   });
 
+  test('surfaces auto-merge state in merge-blocked notifications for GitHub PRs', async () => {
+    const forge = new StatusForge('github');
+    const prUrl = 'https://github.com/owner/repo/pull/42';
+    forge.setPR('owner/repo', '42', {
+      draft: false,
+      approved: true,
+      reviewDecision: 'APPROVED',
+      reviewersComplete: true,
+      approvalsComplete: true,
+      autoMergeEnabled: true,
+      unresolvedThreads: 1,
+      threadsComplete: true,
+      discussionResolutionRequired: true,
+      pipeline: { status: 'SUCCESS', label: '1 check passed' },
+    });
+    const { app } = await watchedTargets([prUrl], { status: forge });
+    try {
+      const inbox = await app.feedback();
+      expect(inbox.items).toMatchObject([
+        {
+          kind: 'merge-blocked',
+          mergeBlocker: 'threads',
+          url: prUrl,
+          title: '#42 has auto-merge set but is blocked by unresolved threads',
+          details: [
+            'Auto-merge is enabled.',
+            '1 unresolved thread prevents merging.',
+            expect.stringContaining(
+              'select this merge-blocked item and choose Review blocking threads',
+            ),
+          ],
+          canAct: true,
+        },
+      ]);
+    } finally {
+      await app.cleanup();
+    }
+  });
+
   test.each([
     ['NEED_REBASE', 'rebase', 'needs a rebase', 'The branch must be rebased'],
     ['JIRA_ASSOCIATION_MISSING', 'jira', 'missing a Jira issue', 'A Jira issue association'],

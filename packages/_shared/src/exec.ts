@@ -14,6 +14,15 @@ export interface ExecResult {
   code: number;
 }
 
+function mergeEnv(overrides: Record<string, string | undefined>): NodeJS.ProcessEnv {
+  const merged: NodeJS.ProcessEnv = { ...process.env };
+  for (const [key, value] of Object.entries(overrides)) {
+    if (value === undefined) delete merged[key];
+    else merged[key] = value;
+  }
+  return merged;
+}
+
 export function exec(file: string, args: string[], options: ExecOptions = {}): Promise<ExecResult> {
   return new Promise((resolve) => {
     const child = execFile(
@@ -21,7 +30,7 @@ export function exec(file: string, args: string[], options: ExecOptions = {}): P
       args,
       {
         cwd: options.cwd,
-        env: options.env ? { ...process.env, ...options.env } : process.env,
+        env: options.env ? mergeEnv(options.env) : process.env,
         timeout: options.timeout,
         maxBuffer: 16 * 1024 * 1024,
         encoding: 'utf8',

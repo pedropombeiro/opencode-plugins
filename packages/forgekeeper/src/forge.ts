@@ -3,7 +3,6 @@ import type { RemoteProject, Repository } from './git';
 import type {
   ForgeKind,
   Indicator,
-  MergeBlockerReason,
   ReviewRef,
   ReviewRequest,
   UnresolvedDiscussion,
@@ -23,7 +22,6 @@ export {
   unlistedFailure,
   yesNo,
   type CopilotReview,
-  type DiscussionNoteItem,
   type ErrorKind,
   type FailedJob,
   type ForgeKind,
@@ -31,7 +29,6 @@ export {
   type GitLabMergeRequest,
   type Indicator,
   type MergeBlockerReason,
-  type MissingRule,
   type Pipeline,
   type ReviewerApproval,
   type ReviewRef,
@@ -95,15 +92,9 @@ export interface ForgeTraits<
   // Footer segments for forge-specific status, such as a requested change.
   indicators(request: Request): Indicator[];
   reviewIndicators?(request: Request): Indicator[];
-  // Whether required approvals are satisfied for merging. Defaults to `request.approved`.
-  approvalsSatisfied?(request: Request): boolean;
-  // Forge-specific reason an otherwise ready PR/MR is blocked from merging.
-  mergeBlocker?(request: Request): MergeBlockerReason | undefined;
   readyToMerge?(request: Request): boolean | undefined;
   // Whether a reviewer has requested changes on this request.
   hasRequestedChanges(request: Request): boolean | undefined;
-  // Forge-specific fields for the approval status tool payload.
-  approvalStatus(request: Request): Record<string, unknown>;
   // Status dialog lines for forge-specific fields, such as approval rules.
   details(request: Request): string[];
   // Optional capabilities. Shared code checks for these, never for a forge.

@@ -34,6 +34,11 @@ export interface HttpTransportOptions {
   fetch?: typeof fetch;
   /** Optional request timeout in milliseconds. */
   timeoutMs?: number;
+  /**
+   * Allow plain `http:` origins on non-loopback hosts. Defaults to `false` so
+   * credentials are not sent unencrypted outside localhost/127.0.0.1/::1.
+   */
+  allowInsecureHttp?: boolean;
 }
 
 interface GraphQLPayload {
@@ -47,12 +52,19 @@ const isGraphQLPayload = (body: unknown): body is GraphQLPayload =>
   (!('errors' in body) || Array.isArray((body as GraphQLPayload).errors)) &&
   (!('data' in body) || typeof (body as GraphQLPayload).data === 'object');
 
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+
+function isLoopbackHost(hostname: string): boolean {
+  return LOOPBACK_HOSTS.has(hostname.toLowerCase());
+}
+
 function resolveEndpoint(
   originInput: string,
   defaultPath: string,
   endpointPath?: string,
   hostOverride?: string,
   defaultHostForOrigin?: (originHost: string) => string,
+  allowInsecureHttp = false,
 ): { endpoint: string; allowedHost: string } {
   let originUrl: URL;
   try {
@@ -62,6 +74,12 @@ function resolveEndpoint(
   }
   if (!['https:', 'http:'].includes(originUrl.protocol)) {
     throw new ForgeError('request', `Unsupported transport origin protocol: ${originUrl.protocol}`);
+  }
+  if (originUrl.protocol === 'http:' && !allowInsecureHttp && !isLoopbackHost(originUrl.hostname)) {
+    throw new ForgeError(
+      'auth',
+      `Refused insecure http: transport origin "${originUrl.origin}" (use https: or set allowInsecureHttp: true)`,
+    );
   }
   if (originUrl.username || originUrl.password) {
     throw new ForgeError('request', 'Transport origin must not contain embedded credentials');
@@ -79,7 +97,7 @@ function resolveEndpoint(
       `GraphQL endpoint "${path}" escapes bound origin "${originUrl.origin}"`,
     );
   }
-  const originHost = originUrl.hostname.toLowerCase();
+  const originHost = originUrl.host.toLowerCase();
   const allowedHost = (hostOverride ?? defaultHostForOrigin?.(originHost) ?? originHost)
     .trim()
     .toLowerCase();
@@ -126,6 +144,43 @@ async function readJsonSafely(response: Response): Promise<{ parsed?: unknown; t
   }
 }
 
+function extractMessage(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  return '';
+}
+
+const CANONICAL_HEADERS: Record<string, string> = {
+  accept: 'Accept',
+  'content-type': 'Content-Type',
+  'user-agent': 'User-Agent',
+  authorization: 'Authorization',
+};
+
+function buildHeaders(
+  customHeaders: Record<string, string> | undefined,
+  token: string | undefined,
+): Record<string, string> {
+  const entries = new Map<string, [string, string]>();
+  for (const [key, value] of Object.entries(customHeaders ?? {})) {
+    const lower = key.toLowerCase();
+    entries.set(lower, [CANONICAL_HEADERS[lower] ?? key, value]);
+  }
+  entries.set('accept', ['Accept', 'application/json']);
+  entries.set('content-type', ['Content-Type', 'application/json']);
+  if (!entries.has('user-agent')) {
+    entries.set('user-agent', ['User-Agent', 'opencode-merge-readiness']);
+  }
+  if (token) {
+    entries.set('authorization', ['Authorization', `Bearer ${token}`]);
+  }
+  const headers: Record<string, string> = {};
+  for (const [key, value] of entries.values()) {
+    headers[key] = value;
+  }
+  return headers;
+}
+
 function createHttpTransport<Variables extends Record<string, string | number>>(
   forge: 'GitLab' | 'GitHub',
   options: HttpTransportOptions,
@@ -144,26 +199,28 @@ function createHttpTransport<Variables extends Record<string, string | number>>(
       );
     }
 
-    const headers: Record<string, string> = {
-      ...options.headers,
-      Accept: 'application/json',
-      'Content-Type': 'application/json',
-      'User-Agent': options.headers?.['User-Agent'] ?? 'opencode-merge-readiness',
-      ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
-    };
+    const headers = buildHeaders(options.headers, options.token);
 
-    const response = await fetchImpl(endpoint, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ query, variables }),
-      redirect: 'manual',
-      ...(options.timeoutMs ? { signal: AbortSignal.timeout(options.timeoutMs) } : {}),
-    });
+    let response: Response;
+    try {
+      response = await fetchImpl(endpoint, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ query, variables }),
+        redirect: 'manual',
+        ...(options.timeoutMs ? { signal: AbortSignal.timeout(options.timeoutMs) } : {}),
+      });
+    } catch (error) {
+      if (error instanceof ForgeError) throw error;
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new ForgeError('request', `${forge} GraphQL network request failed: ${detail}`);
+    }
 
-    if (response.status >= 300 && response.status < 400) {
+    if (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400)) {
+      const statusLabel = response.type === 'opaqueredirect' ? 'opaque' : String(response.status);
       throw new ForgeError(
         'request',
-        `Refused HTTP ${response.status} redirect from ${forge} GraphQL endpoint`,
+        `Refused HTTP ${statusLabel} redirect from ${forge} GraphQL endpoint`,
       );
     }
 
@@ -171,14 +228,12 @@ function createHttpTransport<Variables extends Record<string, string | number>>(
     const payload = isGraphQLPayload(parsed) ? parsed : undefined;
 
     if (!response.ok) {
-      const errorMessage =
-        String(
-          payload?.errors?.[0]?.message ??
-            (typeof parsed === 'object' && parsed !== null && 'message' in parsed
-              ? (parsed as { message?: unknown }).message
-              : '') ??
-            '',
-        ) || text;
+      const payloadError = extractMessage(payload?.errors?.[0]?.message);
+      const parsedMessage =
+        typeof parsed === 'object' && parsed !== null && 'message' in parsed
+          ? extractMessage((parsed as { message?: unknown }).message)
+          : '';
+      const errorMessage = payloadError || parsedMessage || text;
       throw classifyHttpError(forge, response.status, errorMessage, response.headers);
     }
 
@@ -190,7 +245,7 @@ function createHttpTransport<Variables extends Record<string, string | number>>(
       ignoreNotFound ? error.type !== 'NOT_FOUND' : true,
     );
     if (errors.length > 0) {
-      const message = String(errors[0]?.message ?? `Unknown ${forge} GraphQL error`);
+      const message = extractMessage(errors[0]?.message) || `Unknown ${forge} GraphQL error`;
       throw classifyHttpError(forge, response.status, message, response.headers);
     }
 
@@ -210,6 +265,8 @@ export function createGitLabHttpTransport(
     '/api/graphql',
     options.endpointPath,
     options.host,
+    undefined,
+    options.allowInsecureHttp,
   );
   return createHttpTransport<GitLabVariables>('GitLab', options, endpoint, allowedHost, false);
 }
@@ -232,6 +289,7 @@ export function createGitHubHttpTransport(
     options.endpointPath,
     options.host,
     (originHost) => (originHost === 'api.github.com' ? 'github.com' : originHost),
+    options.allowInsecureHttp,
   );
   return createHttpTransport<GitHubVariables>('GitHub', options, endpoint, allowedHost, true);
 }

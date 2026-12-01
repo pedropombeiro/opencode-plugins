@@ -1,8 +1,4 @@
 import { describe, expect, test } from 'bun:test';
-import {
-  classifyGitLabError as classifyError,
-  DISCUSSIONS_QUERY,
-} from '../../../../_merge-readiness/src/index.ts';
 import type { Exec } from '../../exec';
 import { ForgeError } from '../../forge';
 import {
@@ -19,7 +15,7 @@ describe('GitLabForge.findByBranch', () => {
     const calls: Array<Record<string, string>> = [];
     const graphql: GraphQL = async (_host, query, variables) => {
       calls.push(variables);
-      if (query === DISCUSSIONS_QUERY) {
+      if (query.includes('discussions(') && query.includes('$after')) {
         if (variables.after === 'c1')
           return { project: { mergeRequest: { discussions: discussions([[true, false]], 'c2') } } };
         return {
@@ -316,13 +312,6 @@ describe('glabGraphQL', () => {
     // A project or MR that doesn't exist is `null` without an error.
     expect(await glabGraphQL(run('{"data":{"p0":null}}'), '/repo')('gitlab.com', 'q', {})).toEqual({
       p0: null,
-    });
-  });
-
-  test('classifyError keeps the first line of unknown errors', () => {
-    expect(classifyError('glab: dial tcp: timeout\nmore', 1)).toMatchObject({
-      kind: 'request',
-      message: 'dial tcp: timeout',
     });
   });
 

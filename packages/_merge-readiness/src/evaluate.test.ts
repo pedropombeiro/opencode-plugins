@@ -359,7 +359,7 @@ describe('deep inspection thread completeness and navigation hints', () => {
     expect(result.completeness.threadsComplete).toBe(true);
     expect(result.completeness.discussionsComplete).toBe(true);
     expect(result.completeness.incompleteThreadCount).toBe(1);
-    expect(result.completeness.complete).toBe(false);
+    expect(result.completeness.complete).toBe(true);
 
     expect(result.threads).toHaveLength(3);
     expect(result.threads?.[0]).toMatchObject({
@@ -575,5 +575,89 @@ describe('evaluator edge cases', () => {
       blocking: true,
       summary: 'Request a reviewer to approve this PR',
     });
+  });
+
+  test('keeps deep-mode thread completeness hint-only without downgrading mergeable requests', () => {
+    const result = evaluateMergeReadiness(
+      gitlabMr({
+        discussionResolutionRequired: false,
+        unresolvedThreads: 35,
+        threadsComplete: true,
+        mergeStatus: 'MERGEABLE',
+        canMerge: true,
+        autoMergeAvailable: true,
+      }),
+      {
+        tier: 'deep',
+        viewer: { id: 'gid://gitlab/User/1', username: 'pedro' },
+        discussions: {
+          complete: false,
+          items: [
+            {
+              id: 'thread-1',
+              incomplete: true,
+              notes: [{ id: 'n1', username: 'alice', bot: false, body: 'Nit' }],
+            },
+          ],
+        },
+      },
+    );
+    expect(result.completeness.complete).toBe(true);
+    expect(result.completeness.discussionsComplete).toBe(false);
+    expect(result.completeness.incompleteThreadCount).toBe(1);
+    expect(result.stage).toBe('ready');
+    expect(result.canMergeNow).toBe(true);
+    expect(
+      result.todos.find((todo) => todo.code === 'unresolved-threads-incomplete'),
+    ).toMatchObject({ blocking: false });
+    expect(result.todos.find((todo) => todo.code === 'thread-incomplete')).toMatchObject({
+      blocking: false,
+    });
+  });
+
+  test('matches author by username when viewer ID is omitted', () => {
+    const result = evaluateMergeReadiness(
+      gitlabMr({
+        authorID: 'gid://gitlab/User/1',
+        authorUsername: 'pedro',
+        draft: true,
+      }),
+      { viewer: { username: 'Pedro' } },
+    );
+    expect(result.viewer.isAuthor).toBe(true);
+    expect(result.perspective).toBe('author');
+    expect(result.summary).toBe('MR is a draft; mark it ready for review when done.');
+  });
+
+  test('explains missing GitLab merge permission when canMerge is false for the authenticated viewer', () => {
+    const result = evaluateMergeReadiness(
+      gitlabMr({
+        mergeStatus: 'MERGEABLE',
+        canMerge: false,
+        autoMergeAvailable: false,
+      }),
+      {
+        viewer: { id: 'gid://gitlab/User/1', username: 'pedro' },
+        viewerMatchesAuthenticated: true,
+      },
+    );
+    expect(result.stage).toBe('ready');
+    expect(result.canMergeNow).toBe(false);
+    expect(result.canEnableAutoMerge).toBe(false);
+    expect(result.summary).toBe(
+      'MR meets merge requirements, but the current account does not have permission to merge.',
+    );
+  });
+
+  test('surfaces unmapped GitLab mergeStatus explicitly instead of claiming incomplete forge data', () => {
+    const result = evaluateMergeReadiness(
+      gitlabMr({
+        mergeStatus: 'LOCKED_PATHS',
+        canMerge: false,
+      }),
+      { viewer: { id: 'gid://gitlab/User/1', username: 'pedro' } },
+    );
+    expect(result.stage).toBe('indeterminate');
+    expect(result.summary).toBe('MR merge status is locked paths.');
   });
 });

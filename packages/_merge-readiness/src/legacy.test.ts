@@ -495,17 +495,152 @@ describe('legacy approvalDetails and approvalStatusData serialization', () => {
       },
     ]);
 
-    // Adding optional readiness-only fields (like `canMerge` or `pendingHumanReviewers`)
+    // Adding optional readiness-only fields (like `canMerge`, `authorUsername`, or `pendingHumanReviewers`)
     // must keep the serialized digest byte-identical.
     const baselineDigest = digestOf(request, approvers);
     const enrichedDigest = digestOf(
       {
         ...request,
         canMerge: true,
+        authorUsername: 'pedro',
         pendingHumanReviewers: [{ id: 'gid://gitlab/User/3', username: 'carol' }],
       },
       approvers,
     );
     expect(enrichedDigest).toBe(baselineDigest);
+  });
+});
+
+describe('approvalCount', () => {
+  const approver = (username: string) => ({ username });
+  const baseMr = (overrides: Partial<GitLabMergeRequest> = {}) =>
+    gitlabMr({
+      approved: false,
+      hasApprovals: false,
+      approvalRequirementsSatisfied: false,
+      unresolvedThreads: 2,
+      approvers: [],
+      ...overrides,
+    });
+
+  test('counts what is missing', () => {
+    expect(approvalCount(baseMr({ approvalsLeft: 2 }))?.text).toBe('2 approvals needed');
+    expect(approvalCount(baseMr({ approvalsLeft: 1, approvers: [approver('a')] }))?.text).toBe(
+      '1 approval · 1 more needed',
+    );
+    expect(
+      approvalCount(baseMr({ approvalsLeft: 1, approvers: [approver('a'), approver('b')] }))?.text,
+    ).toBe('2 approvals · 1 more needed');
+  });
+
+  test('ignores bot approvals and says nothing when nothing is missing', () => {
+    const bot = { username: 'GitLabDuo', bot: true };
+    expect(approvalCount(baseMr({ approvalsLeft: 1, approvers: [bot] }))?.text).toBe(
+      '1 approval needed',
+    );
+    expect(approvalCount(baseMr({ approvalsLeft: 0, approvers: [approver('a')] }))).toBeUndefined();
+    expect(approvalCount(baseMr())).toBeUndefined();
+  });
+});
+
+describe('waitingOn', () => {
+  const baseMr = (overrides: Partial<GitLabMergeRequest> = {}) =>
+    gitlabMr({
+      approved: false,
+      hasApprovals: false,
+      approvalRequirementsSatisfied: false,
+      autoMergeEnabled: undefined,
+      autoMergeAvailable: undefined,
+      mergeStatus: undefined,
+      unresolvedThreads: 2,
+      approvers: [],
+      ...overrides,
+    });
+  const rule = (type: string) => ({
+    name: 'Maintainers',
+    type,
+    required: 1,
+    eligibleReviewers: [],
+    eligible: ['owner'],
+  });
+  const ready = {
+    approved: true,
+    approvalRequirementsSatisfied: true,
+    unresolvedThreads: 0,
+    pipeline: { status: 'SUCCESS', label: 'passed' },
+  };
+  const noRequiredApprovals = { ...ready, approved: false, approvalsRequired: 0, approvalsLeft: 0 };
+
+  test.each([
+    ['needs a reviewer', { approvalsLeft: 1 }],
+    ['needs a reviewer', { mergeStatus: 'NOT_APPROVED' }],
+    ['awaiting @alice', { awaitingReviewers: ['alice'] }],
+    ['needs a code owner', { missingRules: [rule('CODE_OWNER')] }],
+    ['needs an approver', { missingRules: [rule('REGULAR')] }],
+    ['needs a reviewer', { missingRules: [rule('ANY_APPROVER')] }],
+    ['awaiting @alice', { awaitingReviewers: ['alice'], missingRules: [rule('CODE_OWNER')] }],
+    ['merge train #1', { ...noRequiredApprovals, mergeTrainIndex: 0 }],
+    ['auto-merge set', { ...noRequiredApprovals, autoMergeEnabled: true }],
+    [
+      'auto-merge set',
+      { ...ready, autoMergeEnabled: true, pipeline: { status: 'RUNNING', label: 'running' } },
+    ],
+    [
+      'auto-merge set',
+      {
+        ...ready,
+        autoMergeEnabled: true,
+        pipeline: { status: 'SUCCESS', label: 'passed with warnings' },
+      },
+    ],
+    [
+      'auto-merge blocked',
+      {
+        ...ready,
+        autoMergeEnabled: true,
+        unresolvedThreads: 1,
+        discussionResolutionRequired: true,
+        awaitingReviewers: ['optional'],
+      },
+    ],
+    ['auto-merge set', { ...ready, autoMergeEnabled: true, unresolvedThreads: 1 }],
+    [
+      'auto-merge blocked',
+      { ...ready, autoMergeEnabled: true, mergeStatus: 'DISCUSSIONS_NOT_RESOLVED' },
+    ],
+    ['auto-merge blocked', { ...ready, autoMergeEnabled: true, mergeStatus: 'NEED_REBASE' }],
+    ['needs rebase', { ...ready, mergeStatus: 'NEED_REBASE' }],
+    ['missing Jira issue', { ...ready, mergeStatus: 'JIRA_ASSOCIATION_MISSING' }],
+    ['status checks pending', { ...ready, mergeStatus: 'EXTERNAL_STATUS_CHECKS' }],
+    ['merge blocked', { ...ready, mergeStatus: 'BLOCKED_STATUS' }],
+  ] as Array<[string, Partial<GitLabMergeRequest>]>)('says %s', (expected, overrides) => {
+    const indicator = waitingOn(baseMr(overrides));
+    expect(indicator?.text).toBe(expected);
+    if (expected === 'auto-merge blocked') {
+      expect(indicator?.compact).toBe('auto-merge ⛔');
+    }
+  });
+
+  test.each([
+    ['approved with nothing pending', ready],
+    ['approval requirements already met', noRequiredApprovals],
+    ['approval requirements unknown', { approvalRequirementsSatisfied: null }],
+    ['no evidence of a required approval', { approvalRequirementsSatisfied: false }],
+    ['a partial reviewer list', { reviewersComplete: false, approvalsLeft: 1 }],
+    ['approved with CI running', { ...ready, pipeline: { status: 'RUNNING', label: 'running' } }],
+    ['a draft nobody is awaited on', { draft: true }],
+    [
+      'changes requested even when approval rules and auto-merge are set',
+      {
+        ...noRequiredApprovals,
+        autoMergeEnabled: true,
+        changesRequested: true,
+        approvalsLeft: 1,
+      },
+    ],
+    ['approved but failing', { ...ready, pipeline: { status: 'FAILED', label: 'failed' } }],
+    ['approved but conflicting', { ...ready, conflicts: true }],
+  ] as Array<[string, Partial<GitLabMergeRequest>]>)('says nothing for %s', (_name, overrides) => {
+    expect(waitingOn(baseMr(overrides))).toBeUndefined();
   });
 });

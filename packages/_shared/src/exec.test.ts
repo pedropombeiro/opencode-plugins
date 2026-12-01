@@ -36,6 +36,18 @@ describe('exec', () => {
     expect(result.code).toBe(-1);
   });
 
+  test('unsets inherited environment variables when overridden with undefined', async () => {
+    process.env.OPENCODE_EXEC_TEST_VAR = 'present';
+    try {
+      const result = await exec('sh', ['-c', 'printf "${OPENCODE_EXEC_TEST_VAR-unset}"'], {
+        env: { OPENCODE_EXEC_TEST_VAR: undefined },
+      });
+      expect(result).toEqual({ stdout: 'unset', stderr: '', code: 0 });
+    } finally {
+      delete process.env.OPENCODE_EXEC_TEST_VAR;
+    }
+  });
+
   test('does not emit an unhandled EPIPE when child exits before consuming large stdin', async () => {
     const largeStdin = 'x'.repeat(2 * 1024 * 1024);
     const result = await exec('sh', ['-c', 'exit 2'], { stdin: largeStdin });

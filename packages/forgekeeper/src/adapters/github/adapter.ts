@@ -1,7 +1,7 @@
 import {
   classifyGitHubError,
   createGitHubSource,
-  parseGitHubUrl as parseGitHubPullUrl,
+  parseGitHubUrl,
   query,
   typed,
   type GraphQLTransport,
@@ -67,10 +67,12 @@ export function ghGraphQL(run: Exec, cwd: string): GraphQL {
   };
 }
 
+const unsupportedAutoMergeHosts = new Set<string>();
+
 // GitHub URLs are accepted on any host, for GitHub Enterprise, except GitLab
 // hosts, which also answer legacy paths such as `/group/project/issues/1`.
-function parseGitHubUrl(url: string, pattern: RegExp) {
-  const ref = parseWebUrl('github', url, pattern);
+function parseGitHubIssueUrl(url: string) {
+  const ref = parseWebUrl('github', url, /^\/([^/]+\/[^/]+)\/issues\/([1-9]\d*)\/?$/);
   return ref && !gitlabTraits.recognizes(ref.host) ? ref : undefined;
 }
 
@@ -81,10 +83,10 @@ export const githubTraits: ForgeTraits<GitHubPullRequest, GitHubForge> = {
   ci: 'checks',
   // GitHub hosts come only from the `githubHosts` option.
   recognizes: () => false,
-  open: (run, directory) => new GitHubForge(ghGraphQL(run, directory)),
+  open: (run, directory) => new GitHubForge(ghGraphQL(run, directory), unsupportedAutoMergeHosts),
   owns: ownedBy('github'),
-  parseUrl: parseGitHubPullUrl,
-  parseIssueUrl: (url) => parseGitHubUrl(url, /^\/([^/]+\/[^/]+)\/issues\/([1-9]\d*)\/?$/),
+  parseUrl: parseGitHubUrl,
+  parseIssueUrl: parseGitHubIssueUrl,
   reference: (iid) => `#${iid}`,
   issueReference: (iid) => `#${iid}`,
   // `#N` also names issues, such as in `[#42, #108]`.
@@ -93,9 +95,6 @@ export const githubTraits: ForgeTraits<GitHubPullRequest, GitHubForge> = {
     request.changesRequested === true || request.reviewDecision === 'CHANGES_REQUESTED'
       ? true
       : request.changesRequested,
-  approvalStatus: (request) => ({
-    reviewDecision: request.reviewDecision ?? 'unknown',
-  }),
   indicators: (request) =>
     githubTraits.hasRequestedChanges(request) === true
       ? [{ text: 'changes requested', tone: 'warning', essential: true }]
@@ -162,9 +161,9 @@ export class GitHubForge implements Forge {
   private readonly graphql: TypedTransport<Variables>;
   private readonly source: MergeReadinessSource<GitHubPullRequest>;
 
-  constructor(graphql: GraphQL) {
+  constructor(graphql: GraphQL, unsupportedAutoMerge: Set<string> = new Set()) {
     this.graphql = typed(graphql);
-    this.source = createGitHubSource(graphql);
+    this.source = createGitHubSource(graphql, { unsupportedAutoMerge });
   }
 
   findByNumber(

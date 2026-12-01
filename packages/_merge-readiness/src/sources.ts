@@ -47,6 +47,7 @@ export interface ProjectRef {
   path: string;
 }
 
+// Bound pagination and deep thread reads to avoid runaway API loops on huge MRs/PRs.
 export const MAX_DISCUSSION_PAGES = 50;
 export const MAX_REVIEW_THREADS = 30;
 
@@ -158,7 +159,7 @@ interface MergeRequestNode {
   sourceBranch: string;
   sourceProject: { fullPath: string } | null;
   targetProject: { fullPath: string };
-  author?: { id: string } | null;
+  author?: { id: string; username?: string | null } | null;
   headPipeline: {
     id?: string | null;
     status: string;
@@ -207,13 +208,19 @@ interface GitLabUnresolvedDiscussionNode {
 
 const GITLAB_DISCUSSIONS = 'pageInfo { hasNextPage endCursor } nodes { resolvable resolved }';
 const GITLAB_PAGE_SIZE = 100;
+// Read enough failed jobs to catch a required failure alongside allowed-to-fail jobs
+// without blowing through GitLab's GraphQL complexity budget.
 const FIRST_FAILED_JOBS = 10;
 const FAILED_JOBS =
   'pageInfo { hasNextPage } nodes { id name allowFailure webPath stage { name } }';
 
 type FailedJobPage = NonNullable<NonNullable<MergeRequestNode['headPipeline']>['jobs']>;
 
+// GitLab's `detailedMergeStatus` values that mean mergeability is still being
+// recomputed and `conflicts` cannot be trusted yet.
 const RECHECKING = new Set(['CHECKING', 'UNCHECKED', 'PREPARING']);
+// `mergeStatusEnum` reports `CANNOT_BE_MERGED_RECHECK` while GitLab rechecks a
+// previously conflicting MR; treat it as conflicting with unknown finality.
 const CONFLICT_RECHECK = 'CANNOT_BE_MERGED_RECHECK';
 
 const REVIEWER_FIELDS = (includeApprovedAt: boolean) =>
@@ -234,7 +241,7 @@ const mergeRequestFields = (includeApprovedAt: boolean, includeExtendedStatus: b
   approvedBy(first: ${GITLAB_PAGE_SIZE}) { ${APPROVED_BY_FIELDS} }
   sourceProject { fullPath }
   targetProject { fullPath }
-  author { id }
+  author { id username }
   headPipeline {
     id status path detailedStatus { label }
     jobs(statuses: [FAILED], retried: false, first: ${FIRST_FAILED_JOBS}) { ${FAILED_JOBS} }
@@ -625,6 +632,7 @@ export function createGitLabSource(
     const pipeline = node.headPipeline;
     const discussionResolutionRequired =
       threads.count > 0 ? await discussionRequirement(host, node) : undefined;
+    // Only approvals from people count as human approvals; bot approvals (e.g. Duo) don't.
     const hasApprovals = approvedByPage.nodes.some((approver) => approver.bot !== true);
     const unapproved = reviewersPage.nodes.filter(
       (reviewer) =>
@@ -723,6 +731,7 @@ export function createGitLabSource(
       sourceBranch: node.sourceBranch,
       headSha: node.diffHeadSha ?? undefined,
       ...(node.author?.id ? { authorID: node.author.id } : {}),
+      ...(node.author?.username ? { authorUsername: node.author.username } : {}),
       updatedAt: node.updatedAt ?? undefined,
       pipeline: pipeline
         ? {
@@ -886,6 +895,7 @@ export function createGitLabSource(
     targets: readonly ProjectRef[],
     sourceBranch: string,
   ): Promise<GitLabMergeRequest[]> {
+    if (targets.length === 0) return [];
     const variables: GitLabVariables = { branch: sourceBranch };
     targets.forEach((target, index) => (variables[`p${index}`] = target.path));
     const data = await queryStatus(
@@ -899,6 +909,7 @@ export function createGitLabSource(
     const nodes: MergeRequestNode[] = [];
     targets.forEach((_, index) => {
       for (const node of data[`p${index}`]?.mergeRequests?.nodes ?? []) {
+        // Another project's branch with the same name must not match this repo's MR.
         if (node.sourceProject?.fullPath.toLowerCase() !== sourcePath) continue;
         const key = `${node.targetProject.fullPath}!${node.iid}`;
         if (seen.has(key)) continue;
@@ -980,7 +991,7 @@ interface PullNode {
   baseRepository: { nameWithOwner: string };
   baseRefName: string;
   updatedAt: string;
-  author?: { id?: string } | null;
+  author?: { id?: string; login?: string | null } | null;
   reviewThreads: GitHubConnection<{ isResolved: boolean }>;
   reviewRequests: GitHubConnection<{
     requestedReviewer?: { __typename?: string; login?: string; name?: string; id?: string } | null;
@@ -1007,12 +1018,15 @@ interface PullNode {
 type RepositoryData<T> = { repository?: T | null };
 
 const COPILOT_AUTHOR = 'copilot-pull-request-reviewer[bot]';
+// Bound per-connection pagination to prevent runaway GraphQL loops on large PRs.
 const GITHUB_MAX_PAGES = 50;
 
-const GITHUB_PULL_FIELDS = `number title url state isDraft mergeable reviewDecision headRefOid headRefName
-  autoMergeRequest { enabledAt }
+const githubPullFields = (
+  includeAutoMerge: boolean,
+) => `number title url state isDraft mergeable reviewDecision headRefOid headRefName
+  ${includeAutoMerge ? 'autoMergeRequest { enabledAt }' : ''}
   headRepository { nameWithOwner } baseRepository { nameWithOwner } baseRefName updatedAt
-  author { ... on User { id } ... on Bot { id } }
+  author { login ... on User { id } ... on Bot { id } }
   reviewThreads(first:100) { nodes { isResolved } pageInfo { hasNextPage endCursor } }
   reviewRequests(first:100) { nodes { requestedReviewer { __typename ... on User { id login } ... on Bot { id login } ... on Team { name } } } pageInfo { hasNextPage endCursor } }
   latestReviews(first:100) { nodes { id state author { __typename login ... on User { id } ... on Bot { id } ... on Mannequin { id } } } }
@@ -1022,6 +1036,11 @@ const GITHUB_PULL_FIELDS = `number title url state isDraft mergeable reviewDecis
     nodes { __typename ... on CheckRun { id name status conclusion detailsUrl startedAt checkSuite { createdAt app { id } workflowRun { workflow { id } } } } ... on StatusContext { id context state targetUrl } }
     pageInfo { hasNextPage endCursor }
   } } } } }`;
+
+const isMissingAutoMerge = (error: unknown) =>
+  /autoMergeRequest.*(?:doesn't exist|not defined|unknown)|(?:undefinedField|unknown field).*autoMergeRequest/i.test(
+    error instanceof Error ? error.message : String(error),
+  );
 
 const GITHUB_VIEWER_QUERY = query<{
   viewer?: { id?: string | null; login?: string | null } | null;
@@ -1062,6 +1081,9 @@ const checkTime = (node: GitHubCheck) => Date.parse(node.checkSuite?.createdAt ?
 const newerCheck = (node: GitHubCheck, previous: GitHubCheck) =>
   checkTime(node) > checkTime(previous);
 
+// Summarizes GitHub CheckRuns and StatusContexts into a single Pipeline status.
+// Deduplicates rerun check suites by (app, workflow, name) keeping the newest suite,
+// then prioritizes: FAILED > PENDING (or incomplete/unknown) > CANCELLED/STALE > SUCCESS.
 export function checks(
   nodes: GitHubCheck[],
   complete: boolean,
@@ -1277,10 +1299,33 @@ function changeRequests(
   return complete ? { changesRequested: false } : {};
 }
 
+export interface GitHubSourceOptions {
+  unsupportedAutoMerge?: Set<string>;
+}
+
 export function createGitHubSource(
   transport: GraphQLTransport<GitHubVariables>,
+  options: GitHubSourceOptions = {},
 ): MergeReadinessSource<GitHubPullRequest> {
   const graphql = typed(transport);
+  const unsupportedAutoMerge = options.unsupportedAutoMerge ?? new Set<string>();
+
+  async function queryPull<T>(
+    host: string,
+    build: (includeAutoMerge: boolean) => Query<T>,
+    variables: GitHubVariables,
+  ): Promise<T> {
+    if (unsupportedAutoMerge.has(host)) {
+      return graphql(host, build(false), variables);
+    }
+    try {
+      return await graphql(host, build(true), variables);
+    } catch (error) {
+      if (!isMissingAutoMerge(error)) throw error;
+      unsupportedAutoMerge.add(host);
+      return graphql(host, build(false), variables);
+    }
+  }
 
   async function discussionRequirement(host: string, node: PullNode) {
     const [owner, repo] = node.baseRepository.nameWithOwner.split('/');
@@ -1399,8 +1444,9 @@ export function createGitHubSource(
     const nodes = [...node.reviewRequests.nodes];
     let reviewerPage = node.reviewRequests.pageInfo;
     for (let count = 1; reviewerPage?.hasNextPage && count < GITHUB_MAX_PAGES; count++) {
-      if (!reviewerPage.endCursor)
-        throw new ForgeError('request', 'GitHub reviewer pagination cursor missing');
+      if (!reviewerPage.endCursor) {
+        return { nodes, pageInfo: { hasNextPage: true } };
+      }
       const [owner, repo] = node.baseRepository.nameWithOwner.split('/');
       const data = await graphql(
         host,
@@ -1419,12 +1465,10 @@ export function createGitHubSource(
         { owner, repo, number: node.number, after: reviewerPage.endCursor },
       );
       const next = data.repository?.pullRequest?.reviewRequests;
-      if (!next) throw new ForgeError('request', 'GitHub reviewers unavailable');
+      if (!next) return { nodes, pageInfo: { hasNextPage: true } };
       nodes.push(...next.nodes);
       reviewerPage = next.pageInfo;
     }
-    if (reviewerPage?.hasNextPage)
-      throw new ForgeError('request', 'GitHub reviewers exceeded the pagination limit');
     return { nodes, pageInfo: reviewerPage };
   }
 
@@ -1527,6 +1571,7 @@ export function createGitHubSource(
       sourceBranch: node.headRefName,
       headSha: node.headRefOid,
       ...(node.author?.id ? { authorID: node.author.id } : {}),
+      ...(node.author?.login ? { authorUsername: node.author.login } : {}),
       updatedAt: node.updatedAt,
       pipeline:
         contextData.nodes.length || !contextData.complete
@@ -1672,13 +1717,14 @@ export function createGitHubSource(
   ): Promise<GitHubPullRequest | undefined> {
     for (const project of projects) {
       const [owner, repo] = project.path.split('/');
-      const data = await graphql(
+      const data = await queryPull(
         project.host,
-        query<RepositoryData<{ pullRequest?: PullNode | null }>>(
-          `query($owner:String!,$repo:String!,$number:Int!) {
-        repository(owner:$owner,name:$repo) { pullRequest(number:$number) { ${GITHUB_PULL_FIELDS} } }
+        (includeAutoMerge) =>
+          query<RepositoryData<{ pullRequest?: PullNode | null }>>(
+            `query($owner:String!,$repo:String!,$number:Int!) {
+        repository(owner:$owner,name:$repo) { pullRequest(number:$number) { ${githubPullFields(includeAutoMerge)} } }
       }`,
-        ),
+          ),
         { owner, repo, number: Number(number) },
       );
       const node = data.repository?.pullRequest;
@@ -1698,19 +1744,21 @@ export function createGitHubSource(
       let after: string | undefined;
       let complete = false;
       for (let page = 0; page < GITHUB_MAX_PAGES; page++) {
-        const data = await graphql(
+        const data = await queryPull(
           target.host,
-          query<RepositoryData<{ pullRequests?: GitHubConnection<PullNode> | null }>>(
-            `query($owner:String!,$repo:String!,$branch:String!${after ? ',$after:String!' : ''}) {
+          (includeAutoMerge) =>
+            query<RepositoryData<{ pullRequests?: GitHubConnection<PullNode> | null }>>(
+              `query($owner:String!,$repo:String!,$branch:String!${after ? ',$after:String!' : ''}) {
           repository(owner:$owner,name:$repo) { pullRequests(first:100,states:OPEN,headRefName:$branch${after ? ',after:$after' : ''}) {
-            nodes { ${GITHUB_PULL_FIELDS} } pageInfo { hasNextPage endCursor }
+            nodes { ${githubPullFields(includeAutoMerge)} } pageInfo { hasNextPage endCursor }
           } } }`,
-          ),
+            ),
           { owner, repo, branch: sourceBranch, ...(after ? { after } : {}) },
         );
         const pulls = data.repository?.pullRequests;
         if (!pulls) throw new ForgeError('request', 'GitHub repository unavailable');
         for (const node of pulls.nodes) {
+          // A fork's branch with the same name must not match this repo's PR.
           if (node.headRepository?.nameWithOwner.toLowerCase() !== source.path.toLowerCase())
             continue;
           if (!found.has(node.url)) found.set(node.url, await normalize(target.host, node));
