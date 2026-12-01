@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.2](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-cache-coach-0.8.1...opencode-cache-coach-0.8.2) (2026-12-01)
+
+
+### Bug Fixes
+
+* **cache-coach:** render expiry notices in composer banner instead of synthetic messages ([c8e97fe](https://github.com/pedropombeiro/opencode-plugins/commit/c8e97fe480f559749d72a4c66c45976088826d20))
+
 ## [0.8.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-cache-coach-0.8.0...opencode-cache-coach-0.8.1) (2026-12-01)
 
 
