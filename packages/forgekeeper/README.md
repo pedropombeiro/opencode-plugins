@@ -136,7 +136,8 @@ request is informational and never starts review automation.
 Forgekeeper reports failed jobs but never retries or fixes them. For tracked stacks, it can
 also propose retargeting dependents after a parent merges, but never retargets or rebases itself.
 
-Optionally, `automation.rules` lets exact reviewers on exact projects, such as GitLab Duo, start
+Optionally, `automation.rules` lets exact reviewers on matching projects (exact paths,
+`group/*`, or `*`, with optional exact `excludeProjects`), such as GitLab Duo, start
 a coding turn that prepares fixes for their feedback, or a restricted owning-session follow-up turn
 when a watched non-human reviewer explicitly approves (providing only target-bound status reads and
 marking that verified draft PR/MR ready, with all general tools disabled). Human reviewer approvals
@@ -147,7 +148,7 @@ turn uses the session's instructions and permissions, and leaves changes uncommi
 `/forge-feedback`, **Act on feedback** (Ctrl+A) starts the same turn on request, and **Retry
 feedback work** (Ctrl+T) retries one after you inspect it.
 
-A `job-failed` rule investigates failed jobs on exact projects instead. Once a pipeline's
+A `job-failed` rule investigates failed jobs on matching projects instead. Once a pipeline's
 failures go quiet for four minutes, or the pipeline finishes, one turn reads the failed jobs'
 logs and reports each failure's cause and a recommended fix, without changing anything. It runs
 on PRs/MRs you wrote or review, or that an account in the rule's `authors` wrote, with the

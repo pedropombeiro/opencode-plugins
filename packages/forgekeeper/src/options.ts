@@ -70,6 +70,7 @@ export interface ReviewAutomationRule {
   on: 'review';
   host: string;
   projects: string[];
+  excludeProjects?: string[];
   reviewers: string[];
   authors?: string[];
   action: 'prepare';
@@ -84,6 +85,7 @@ export interface JobAutomationRule {
   on: 'job-failed';
   host: string;
   projects: string[];
+  excludeProjects?: string[];
   authors?: string[];
   action: 'investigate';
   allowedModels?: string[];
@@ -121,6 +123,7 @@ const RULE_KEYS = [
   'on',
   'host',
   'projects',
+  'excludeProjects',
   'authors',
   'action',
   'allowedModels',
@@ -129,6 +132,8 @@ const RULE_KEYS = [
 ];
 const EXECUTIONS: readonly AutomationExecutionMode[] = ['session', 'environment'];
 const PROJECT = /^[a-zA-Z0-9_.-]+(?:\/[a-zA-Z0-9_.-]+)+$/;
+// A rule's `projects` may also hold `*` (every project) or `group/*` (everything under a group).
+const PROJECT_PATTERN = /^(?:\*|(?:[a-zA-Z0-9_.-]+\/)+\*|[a-zA-Z0-9_.-]+(?:\/[a-zA-Z0-9_.-]+)+)$/;
 const DELIVERIES: readonly FeedbackDelivery[] = ['inbox', 'passive', 'summary'];
 const MODES: readonly ExecutionMode[] = ['notify', 'prepare'];
 const ACTIONS: Record<keyof LifecycleExecution, readonly ExecutionAction[]> = {
@@ -273,7 +278,7 @@ class Reader {
       const exact =
         typeof rule.host === 'string' &&
         HOST.test(rule.host.toLowerCase()) &&
-        exactList(rule.projects, PROJECT);
+        exactList(rule.projects, PROJECT_PATTERN);
       if (rule.on === 'job-failed') {
         if (
           Object.keys(rule).some((key) => !RULE_KEYS.includes(key)) ||
@@ -282,20 +287,24 @@ class Reader {
         ) {
           this.ignore(
             path,
-            'needs an exact host and project list, and action "investigate"',
+            'needs an exact host, valid projects, and action "investigate"',
             'no rule',
           );
           return;
         }
         const allowedModels = this.allowedModels(path, rule, groups);
         const authors = this.authors(path, rule);
-        if (allowedModels === null || authors === null) return;
+        const excluded = this.excludeProjects(path, rule);
+        if (allowedModels === null || authors === null || excluded === null) return;
         const execution = this.execution(path, rule.execution);
         if (execution === null) return;
         rules.push({
           on: 'job-failed',
           host: (rule.host as string).toLowerCase(),
-          projects: [...new Set(rule.projects as string[])],
+          projects: [
+            ...new Set((rule.projects as string[]).map((project) => project.toLowerCase())),
+          ],
+          ...(excluded ? { excludeProjects: excluded } : {}),
           ...(authors ? { authors } : {}),
           action: 'investigate',
           ...(allowedModels ? { allowedModels } : {}),
@@ -311,20 +320,22 @@ class Reader {
       ) {
         this.ignore(
           path,
-          'needs an exact host, project and reviewer lists, and action "prepare"',
+          'needs an exact host, valid projects, exact reviewers, and action "prepare"',
           'no rule',
         );
         return;
       }
       const allowedModels = this.allowedModels(path, rule, groups);
       const authors = this.authors(path, rule);
-      if (allowedModels === null || authors === null) return;
+      const excluded = this.excludeProjects(path, rule);
+      if (allowedModels === null || authors === null || excluded === null) return;
       const execution = this.execution(path, rule.execution);
       if (execution === null) return;
       rules.push({
         on: 'review',
         host: (rule.host as string).toLowerCase(),
-        projects: [...new Set(rule.projects as string[])],
+        projects: [...new Set((rule.projects as string[]).map((project) => project.toLowerCase()))],
+        ...(excluded ? { excludeProjects: excluded } : {}),
         reviewers: [...new Set(rule.reviewers.map((name) => name.toLowerCase()))],
         ...(authors ? { authors } : {}),
         action: 'prepare',
@@ -333,6 +344,15 @@ class Reader {
       });
     });
     return { rules };
+  }
+
+  // The rule's exact `excludeProjects`, lowercase, undefined when unset, null when invalid.
+  excludeProjects(path: string, rule: Source): string[] | undefined | null {
+    if (rule.excludeProjects === undefined) return undefined;
+    if (exactList(rule.excludeProjects, PROJECT))
+      return [...new Set(rule.excludeProjects.map((project) => project.toLowerCase()))];
+    this.ignore(path, 'excludeProjects must be a nonempty list of exact projects', 'no rule');
+    return null;
   }
 
   ignore(path: string, reason: string, fallback: string) {
@@ -485,4 +505,19 @@ export function statusOptions(options: unknown): StatusOptions {
 // forges do.
 export function matchesReviewBot(bots: ReviewBots, host: string, username: string): boolean {
   return bots[host.toLowerCase()]?.includes(username.toLowerCase()) ?? false;
+}
+
+// Whether the rule covers the project: a listed project, `*`, or `group/*`, minus `excludeProjects`.
+export function coversProject(
+  rule: Pick<AutomationRule, 'projects' | 'excludeProjects'>,
+  project: string,
+): boolean {
+  const path = project.toLowerCase();
+  if (rule.excludeProjects?.some((entry) => entry.toLowerCase() === path)) return false;
+  return rule.projects.some((raw) => {
+    const entry = raw.toLowerCase();
+    if (entry === '*') return true;
+    if (entry.endsWith('/*')) return path.startsWith(entry.slice(0, -1));
+    return entry === path;
+  });
 }

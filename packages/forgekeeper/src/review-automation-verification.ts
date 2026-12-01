@@ -20,7 +20,7 @@ import {
   type ForgeCatalog,
 } from './forges';
 import { isJobFailure } from './job-investigation';
-import type { AutomationRule } from './options';
+import { coversProject, type AutomationRule } from './options';
 import {
   Ineligible,
   type ApprovalContext,
@@ -332,7 +332,7 @@ async function authorRules(
   if (request.authorID === viewer || (jobs && request.reviewerIDs?.includes(viewer))) return rules;
   const on = jobs ? 'job-failed' : 'review';
   const matching = (rule: AutomationRule) =>
-    rule.on === on && rule.host === ref.host && rule.projects.includes(ref.project);
+    rule.on === on && rule.host === ref.host && coversProject(rule, ref.project);
   const listed = [...new Set(rules.filter(matching).flatMap((rule) => rule.authors ?? []))];
   const authorID = request.authorID;
   const matched = new Set(

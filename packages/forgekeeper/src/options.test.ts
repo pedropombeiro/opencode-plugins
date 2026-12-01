@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { DEFAULT_REVIEW_BOTS, matchesReviewBot, statusOptions } from './options';
+import { DEFAULT_REVIEW_BOTS, coversProject, matchesReviewBot, statusOptions } from './options';
 
 const notify = { mode: 'notify' as const, actions: [] };
 const prepare = { mode: 'prepare' as const, actions: ['retarget' as const] };
@@ -18,7 +18,10 @@ describe('statusOptions', () => {
     ]);
     for (const invalid of [
       { ...rule, host: '*.gitlab.com' },
-      { ...rule, projects: ['team/*'] },
+      { ...rule, projects: ['te*m/project'] },
+      { ...rule, projects: ['**'] },
+      { ...rule, excludeProjects: ['team/*'] },
+      { ...rule, excludeProjects: [] },
       { ...rule, reviewers: ['duo*'] },
       { ...rule, reviewers: [] },
       { ...rule, action: 'push' },
@@ -31,6 +34,56 @@ describe('statusOptions', () => {
     expect(statusOptions({ reviewBots: { 'gitlab.com': ['GitLabDuo'] } }).automation.rules).toEqual(
       [],
     );
+  });
+
+  test('automation rules cover wildcard projects minus the excluded ones', () => {
+    const rule = {
+      on: 'review' as const,
+      host: 'gitlab.com',
+      projects: ['*'],
+      excludeProjects: ['Team/Secret', 'team/secret'],
+      reviewers: ['gitlabduo'],
+      action: 'prepare' as const,
+    };
+    const groupInput = {
+      ...rule,
+      projects: ['Team/*', 'team/*', 'team/sub/*', 'Solo/Repo'],
+      excludeProjects: undefined,
+    };
+    const jobInput = {
+      on: 'job-failed' as const,
+      host: 'gitlab.com',
+      projects: ['team/sub/*'],
+      excludeProjects: ['team/sub/noisy'],
+    };
+    const parsed = statusOptions({ automation: { rules: [rule, groupInput, jobInput] } });
+    expect(parsed.problems).toEqual([]);
+    const [read, group, job] = parsed.automation.rules;
+    expect(read).toEqual({ ...rule, excludeProjects: ['team/secret'] });
+    expect(coversProject(read, 'team/project')).toBe(true);
+    expect(coversProject(read, 'team/secret')).toBe(false);
+    expect(coversProject(read, 'Team/Secret')).toBe(false);
+    expect(group).toEqual({
+      on: 'review',
+      host: 'gitlab.com',
+      projects: ['team/*', 'team/sub/*', 'solo/repo'],
+      reviewers: ['gitlabduo'],
+      action: 'prepare',
+    });
+    expect(coversProject(group, 'team/sub/project')).toBe(true);
+    expect(coversProject(group, 'teammate/project')).toBe(false);
+    expect(coversProject(group, 'solo/repo')).toBe(true);
+    expect(coversProject(group, 'solo/other')).toBe(false);
+    expect(job).toEqual({
+      on: 'job-failed',
+      host: 'gitlab.com',
+      projects: ['team/sub/*'],
+      excludeProjects: ['team/sub/noisy'],
+      action: 'investigate',
+    });
+    expect(coversProject(job, 'team/sub/project')).toBe(true);
+    expect(coversProject(job, 'team/sub/noisy')).toBe(false);
+    expect(coversProject(job, 'team/other')).toBe(false);
   });
 
   test('automation rules restrict models inline or through a named group', () => {
@@ -157,7 +210,7 @@ describe('statusOptions', () => {
     }
   });
 
-  test('job-failed rules investigate exact projects, with an optional model list', () => {
+  test('job-failed rules investigate matching projects, with an optional model list', () => {
     const job = { on: 'job-failed', host: 'GitLab.com', projects: ['gitlab-org/gitlab'] };
     const options = statusOptions({
       automation: {
@@ -184,12 +237,12 @@ describe('statusOptions', () => {
     for (const invalid of [
       { ...job, action: 'prepare' },
       { ...job, reviewers: ['GitLabDuo'] },
-      { ...job, projects: ['gitlab-org/*'] },
+      { ...job, projects: ['gitlab-org/*x'] },
     ]) {
       const ignored = statusOptions({ automation: { rules: [invalid] } });
       expect(ignored.automation.rules).toEqual([]);
       expect(ignored.problems).toEqual([
-        'automation.rules[0] needs an exact host and project list, and action "investigate"; using no rule',
+        'automation.rules[0] needs an exact host, valid projects, and action "investigate"; using no rule',
       ]);
     }
     expect(statusOptions({ reviewAutomation: { rules: [] } }).problems).toEqual([

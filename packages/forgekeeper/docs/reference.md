@@ -832,7 +832,13 @@ Each rule names its trigger in `on`: `"review"` for review feedback, or `"job-fa
 [investigate failed jobs](#investigate-failed-jobs). Forgekeeper ignores a rule without one,
 with an error toast.
 
-Hosts, projects, and reviewer usernames must be exact, without wildcards. Forgekeeper resolves
+Hosts and reviewer usernames must be exact, without wildcards. In `projects`, an entry is an exact
+project, `group/*` for everything under a group, or `*` for every project on the host. To leave
+projects out of a rule, list exact projects in `excludeProjects` (no wildcards). Exclusions
+override `projects` within the same rule only; other matching rules still apply, so every rule
+covering a project must exclude it to disable automatic action there. Matching ignores case. A
+wildcard widens where the rule applies, so the reviewer, author, and checkout checks below are
+what still limit it. Forgekeeper resolves
 usernames through the authenticated forge API and checks account IDs on the findings it reads.
 Adding an account to `reviewBots` enables monitoring only; it does not authorize code changes.
 The corresponding review source must still be enabled under `watch`.
@@ -1041,10 +1047,12 @@ logs, classifies each failure, and recommends fixes. It changes nothing:
 }
 ```
 
-`action` defaults to `"investigate"`, the only action so far. Hosts and projects must be
-exact. On busy projects such as `gitlab-org/gitlab`, many failures are flaky or already
-broken on the target branch, so each turn has a model cost. Add only the projects you want
-investigated. `allowedModels` and `allowedModelGroup` work as for
+`action` defaults to `"investigate"`, the only action so far. `host` must be exact; `projects`
+and `excludeProjects` accept the same patterns and exact exclusions as
+[review rules](#prepare-fixes-from-review-feedback). On busy projects such as
+`gitlab-org/gitlab`, many failures are flaky or already broken on the target branch, so each turn
+has a model cost. Add only the projects you want investigated, or exclude busy ones with
+`excludeProjects`. `allowedModels` and `allowedModelGroup` work as for
 [review rules](#allowed-models), and a project with several `job-failed` rules allows the
 models of any of them.
 
