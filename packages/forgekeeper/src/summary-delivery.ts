@@ -26,10 +26,7 @@ import {
   MAX_LINKED_CALLS,
   MAX_LINKED_NOTES,
   MAX_TOTAL,
-  MESSAGE_PREFIX,
   messageTag,
-  NOTICE_KIND,
-  noticeText,
   RELAY_SYSTEM,
   relayText,
   relayMaxTokens,
@@ -51,30 +48,20 @@ import {
 const SUMMARY_STORE = 'status/summaries/';
 
 function deliveryFooter(options: {
-  summary: boolean;
   event: boolean;
   approved: boolean;
   asked: boolean;
   hasAllowedLinks: boolean;
   fullNoun: string;
 }): string {
-  const { summary, event, approved, asked, hasAllowedLinks, fullNoun } = options;
-  if (summary) {
-    if (event) return `Forgekeeper summarizes this ${fullNoun} change without tools.`;
-    if (approved) return 'Forgekeeper summarizes this review approval without tools.';
-    if (asked) return 'Forgekeeper summarizes this review request without tools.';
-    if (hasAllowedLinks) {
-      return 'Forgekeeper summarizes this review feedback. It can read only the notes these comments link to.';
-    }
-    return 'Forgekeeper summarizes this review feedback without tools.';
+  const { event, approved, asked, hasAllowedLinks, fullNoun } = options;
+  if (event) return `Forgekeeper summarizes this ${fullNoun} change without tools.`;
+  if (approved) return 'Forgekeeper summarizes this review approval without tools.';
+  if (asked) return 'Forgekeeper summarizes this review request without tools.';
+  if (hasAllowedLinks) {
+    return 'Forgekeeper summarizes this review feedback. It can read only the notes these comments link to.';
   }
-  if (event) {
-    const capitalized = fullNoun.charAt(0).toUpperCase() + fullNoun.slice(1);
-    return `${capitalized} update only. No action requested.`;
-  }
-  if (approved) return 'Review approval only. No action requested.';
-  if (asked) return 'Review request only. No action requested.';
-  return 'Review update only. No action requested.';
+  return 'Forgekeeper summarizes this review feedback without tools.';
 }
 const SUMMARY_RETENTION = 7 * 24 * 60 * 60_000;
 export const summaryPrefix = (sessionID: string) =>
@@ -195,7 +182,7 @@ export function createSummaryDelivery(
     }
   }
 
-  async function deliver(item: FeedbackItem, requested = false): Promise<boolean> {
+  async function deliver(item: FeedbackItem, requested = false): Promise<boolean | 'passive'> {
     const mode = requested ? 'summary' : item.delivery;
     if (!mode) return false;
     if (!(await host.deliverable(item))) return false;
@@ -224,7 +211,8 @@ export function createSummaryDelivery(
     const summary = (mode === 'summary' && (!!event || asked || approved)) || !!review;
     if (requested && !summary)
       throw new Error('This update has no comments that can be summarized');
-    const messageID = `${summary ? SUMMARY_PREFIX : MESSAGE_PREFIX}${hash}`;
+    if (!summary) return 'passive';
+    const messageID = `${SUMMARY_PREFIX}${hash}`;
     const described = `${item.title} (${feedbackTime(item)})`;
     // A review request's replies are context, so it's summarized without
     // them when they can't be read.
@@ -246,10 +234,8 @@ export function createSummaryDelivery(
         replies.length,
         !!item.details?.includes(REPLIES_UNAVAILABLE),
       );
-    } else if (review) {
-      findings = findingsText(described, item.url, read);
     } else {
-      findings = noticeText(described, links);
+      findings = findingsText(described, item.url, read);
     }
     const allowed = review
       ? (
@@ -289,7 +275,6 @@ export function createSummaryDelivery(
         ...links,
         ...((event || asked || approved) && item.details?.length ? [item.details.join('\n')] : []),
         deliveryFooter({
-          summary,
           event: !!event,
           approved,
           asked,
@@ -299,9 +284,9 @@ export function createSummaryDelivery(
         messageTag(messageID),
       ].join('\n\n'),
       description: item.title,
-      metadata: { forgekeeper: summary ? SUMMARY_KIND : NOTICE_KIND },
+      metadata: { forgekeeper: SUMMARY_KIND },
       delivery: 'queue',
-      resume: !!summary,
+      resume: true,
     });
     return true;
   }

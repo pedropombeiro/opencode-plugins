@@ -365,7 +365,11 @@ export async function harness(options: Options = {}) {
   };
   const entryWrites: string[] = [];
   let hook!: Hook;
-  let promptHook: (event: { sessionID: string }) => Promise<void> = async () => {};
+  let promptHook: (event: {
+    sessionID: string;
+    messageID: string;
+    metadata?: Record<string, unknown>;
+  }) => Promise<void> = async () => {};
   let compactionHook: Hook | undefined;
   let renames = 0;
   let handlers: Record<string, (input: unknown) => Promise<unknown>> = {};
@@ -731,7 +735,11 @@ export async function harness(options: Options = {}) {
     entries: (sessionID = 'one') => Object.fromEntries(entriesOf(sessionID)),
     entryWrites,
     // A user prompt's admission, before any step of its turn.
-    admit: (sessionID = 'one') => promptHook({ sessionID }),
+    admit: async (sessionID = 'one', messageID = 'msg_user') => {
+      const event: Parameters<typeof promptHook>[0] = { sessionID, messageID };
+      await promptHook(event);
+      return event.metadata;
+    },
     context: async (sessionID = 'one') => {
       const event = { sessionID, system: [] as { type: string; text: string }[] };
       await hook(event);

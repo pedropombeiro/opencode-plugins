@@ -1176,7 +1176,8 @@ describe('PR/MR status lifecycle', () => {
     passiveForge.set('group/a', '1', { conflicts: true });
     await passiveApp.refresh();
     await settle();
-    expect(passiveApp.passive[0].text).toContain('Merge request update only. No action requested.');
+    expect(passiveApp.passive).toEqual([]);
+    expect((await passiveApp.feedback()).items[0].passiveContext).toBe(true);
     await passiveApp.cleanup();
   });
 
@@ -1552,13 +1553,13 @@ describe('PR/MR status lifecycle', () => {
     await reloaded.cleanup();
   });
 
-  test('queues a passive session message that starts no turn in passive mode', async () => {
+  test('records passive review feedback without admitting a session message', async () => {
     const { app } = await watchedFeedback({ pluginOptions: { delivery: { reviews: 'passive' } } });
     await app.refresh();
     await settle();
     expect(app.syntheticStarted()).toBe(0);
-    expect(app.passive).toMatchObject([{ sessionID: 'one', resume: false, delivery: 'queue' }]);
-    expect(app.passive[0].text).toContain(`${projectA}#note_7`);
+    expect(app.passive).toEqual([]);
+    expect((await app.feedback()).items[0].links).toContain(`${projectA}#note_7`);
     await app.cleanup();
   });
 });

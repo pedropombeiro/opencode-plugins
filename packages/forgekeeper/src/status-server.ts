@@ -228,10 +228,14 @@ export async function setupStatus(
               if (checked.state === 'stale' || checked.state === 'unwatched') return;
               if (checked.state === 'defer')
                 throw new Error('Approval status is incomplete; will retry');
-              if (checked.state === 'valid') await summaries.deliver(checked.item);
+              if (
+                checked.state === 'valid' &&
+                (await summaries.deliver(checked.item)) === 'passive'
+              )
+                return 'passive';
               return;
             }
-            await summaries.deliver(item);
+            if ((await summaries.deliver(item)) === 'passive') return 'passive';
           },
           enabled: (item) =>
             (isLifecycle(item) ? settings.delivery.lifecycle : settings.delivery.reviews) !==

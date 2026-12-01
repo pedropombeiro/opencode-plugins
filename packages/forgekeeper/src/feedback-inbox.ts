@@ -45,6 +45,8 @@ export interface FeedbackItem {
   // When Forgekeeper recorded the update.
   at: number;
   notifiedAt?: number;
+  // Selected for passive context after delivery and automation checks completed.
+  passiveContext?: true;
   read?: true;
   automation?: AutomationStatus;
   automationAllowed?: boolean;
@@ -204,7 +206,7 @@ export function createFeedbackInbox(options: {
   initiallyPaused?: boolean;
   write: (state: InboxState) => Promise<void>;
   changed: () => void;
-  notify?: (item: FeedbackItem) => Promise<void>;
+  notify?: (item: FeedbackItem) => Promise<void | 'passive'>;
   // Whether automatic delivery is on for the item's kind of update now. One
   // that isn't waits, undelivered, until it's on again.
   enabled?: (item: FeedbackItem) => boolean;
@@ -248,11 +250,17 @@ export function createFeedbackInbox(options: {
       if (!options.notify) return;
       if (item.notifiedAt !== undefined || !item.delivery) return;
       if (options.enabled && !options.enabled(item)) return;
-      await options.notify(item);
+      const outcome = await options.notify(item);
       await change((current) => ({
         ...current,
         items: current.items.map((entry) =>
-          entry.id === id ? { ...entry, notifiedAt: (options.now ?? Date.now)() } : entry,
+          entry.id === id
+            ? {
+                ...entry,
+                notifiedAt: (options.now ?? Date.now)(),
+                ...(outcome === 'passive' ? { passiveContext: true as const } : {}),
+              }
+            : entry,
         ),
       }));
     })().finally(() => delivering.delete(id));

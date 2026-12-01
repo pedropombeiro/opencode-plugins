@@ -10,7 +10,6 @@ import type { CommentDetail } from './forge';
 // turn, and passive notices, which can still run as their own step when
 // something else wakes the session.
 export const SUMMARY_KIND = 'review-summary';
-export const NOTICE_KIND = 'review-notice';
 export const MESSAGE_PREFIX = 'msg_forgekeeper_';
 export const SUMMARY_PREFIX = `${MESSAGE_PREFIX}summary_`;
 
@@ -471,9 +470,3 @@ export function restrictRequest(
   event.options.maxTokens = SUMMARY_MAX_TOKENS;
   event.messages.splice(0, event.messages.length, message);
 }
-
-// What a notice step sends, so a woken notice costs one short reply.
-export const noticeText = (title: string, links: string[]) =>
-  [`Acknowledge this review notice in one sentence and list its links: ${title}`, ...links].join(
-    '\n\n',
-  );

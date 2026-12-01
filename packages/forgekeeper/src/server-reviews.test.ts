@@ -147,6 +147,29 @@ describe('PR/MR status lifecycle', () => {
     }
   });
 
+  test('records project coverage only for reviewers configured on this host', async () => {
+    const rule = {
+      on: 'review',
+      action: 'prepare',
+      host: 'gitlab.com',
+      projects: ['group/other'],
+      reviewers: ['gitlabduo'],
+    };
+    const { app, reader } = await watchedFeedback({
+      pluginOptions: { automation: { rules: [rule] } },
+    });
+    reader.set([duoComment(projectA, '8'), reader.comment('9')]);
+    await app.refresh();
+    await settle();
+    const items = (await app.feedback()).items;
+    expect(items.find((item) => item.commentIDs?.includes('8'))?.details).toEqual([
+      'No review rule for @GitLabDuo covered group/a when this feedback arrived.',
+    ]);
+    expect(items.find((item) => item.commentIDs?.includes('9'))?.details).toBeUndefined();
+    expect(app.prompts).toEqual([]);
+    await app.cleanup();
+  });
+
   test('summarizes settled human feedback by default', async () => {
     const { app } = await watchedFeedback();
     await app.refresh();
@@ -274,7 +297,8 @@ describe('PR/MR status lifecycle', () => {
     });
     try {
       await settle();
-      expect(app.passive.some((message) => message.text.includes('Review update'))).toBe(true);
+      expect(app.passive).toEqual([]);
+      expect((await app.feedback()).items[0].passiveContext).toBe(true);
     } finally {
       await app.cleanup();
     }
@@ -296,23 +320,30 @@ describe('PR/MR status lifecycle', () => {
     await app.cleanup();
   });
 
-  test('runs a woken notice queued ahead of a summary as a short tool-free step', async () => {
+  test('attaches passive feedback to the next prompt and queues only the requested summary', async () => {
     const { app } = await watchedFeedback({
       ...summaryMode,
       pluginOptions: { delivery: { reviews: 'passive' } },
     });
+    const before = await app.admit();
     await app.refresh();
     await settle();
     const [item] = (await app.feedback()).items;
+    expect(app.passive).toEqual([]);
+    app.prompt();
+    const user = (metadata?: Record<string, unknown>) => [
+      { role: 'user', content: [{ type: 'text', text: 'Why is my formatter failing?' }], metadata },
+    ];
+    expect(textOf(await app.request('one', true, user(before)))).toBe(
+      'Why is my formatter failing?',
+    );
+    const normal = await app.request('one', true, user(await app.admit()));
+    expect(Object.keys(normal.tools)).toEqual(['read', 'bash']);
+    expect(textOf(normal)).toBe('Why is my formatter failing?');
+    expect(normal.messages[0].content[1].text).toContain(`${projectA}#note_7`);
+    expect(normal.messages[0].content[1].text).not.toContain(injection);
     await app.summarizeFeedback(item.id);
-    expect(app.passive.map((message) => message.resume)).toEqual([false, true]);
-
-    const notice = await app.request();
-    expect(notice.tools).toEqual({});
-    expect(notice.messages).toHaveLength(1);
-    const noticeText = notice.messages[0].content[0].text;
-    expect(noticeText).toContain('Acknowledge this review notice');
-    expect(noticeText).not.toContain('curl');
+    expect(app.passive.map((message) => message.resume)).toEqual([true]);
 
     const summary = await app.request();
     expect(summary.tools).toEqual({});
@@ -704,8 +735,8 @@ describe('PR/MR status lifecycle', () => {
     });
     await passive.app.refresh();
     await settle();
-    expect((await passive.app.request()).tools).toEqual({});
-    await expect(passive.app.fetchLinked(supporting)).rejects.toThrow('no linked notes');
+    expect(Object.keys((await passive.app.request()).tools)).toEqual(['read', 'bash']);
+    await expect(passive.app.fetchLinked(supporting)).rejects.toThrow('only while');
     await passive.app.cleanup();
   });
 
@@ -1114,11 +1145,11 @@ describe('review requests', () => {
 
     const passive = await requested({ pluginOptions: { delivery: { reviews: 'passive' } } });
     await passive.request(event('30'));
-    const [message] = passive.app.passive;
-    expect(message).toMatchObject({ sessionID: 'one', resume: false });
-    expect(message.text).toContain('@alice requested your review again on !1');
-    expect(message.text).toContain(`Requested: ${formatTime(30_000)}`);
-    expect(message.text).toContain('Review request only. No action requested.');
+    expect(passive.app.passive).toEqual([]);
+    expect((await passive.app.feedback()).items[0]).toMatchObject({
+      passiveContext: true,
+      kind: 'review-request',
+    });
     await passive.app.cleanup();
   });
 
