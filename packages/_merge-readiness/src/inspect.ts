@@ -85,7 +85,8 @@ export async function inspectMergeReadiness(
   let discussions: { complete: boolean; items: readonly UnresolvedDiscussion[] } | undefined;
   if (tier === 'deep') {
     if (request.unresolvedThreads > 0 || request.threadsComplete === false) {
-      const loaded = await source.unresolvedDiscussions(ref);
+      // Deep thread details are advisory; fall back to incomplete discussions if hydration fails.
+      const loaded = await source.unresolvedDiscussions(ref).catch(() => undefined);
       discussions = loaded
         ? { complete: loaded.complete, items: loaded.discussions }
         : { complete: false, items: [] };
