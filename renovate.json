@@ -49,11 +49,12 @@
       "allowedVersions": "<8"
     },
     {
-      "description": "Review all GitHub Actions updates manually; never automerge them",
+      "description": "Automerge GitHub Actions updates once the release is at least 7 days old",
       "matchManagers": ["github-actions"],
-      "automerge": false,
+      "automerge": true,
+      "minimumReleaseAge": "7 days",
       "groupName": "github-actions",
-      "commitMessageSuffix": ""
+      "commitMessageSuffix": "- `AUTOMERGE`"
     }
   ]
 }
