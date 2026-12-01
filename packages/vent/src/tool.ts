@@ -27,6 +27,10 @@ export const VENT_DESCRIPTION = [
   'ask the user whether to call `vent` again with `onClosedMatch` to reopen it or to file a new item',
   'that links it.',
   '',
+  'Friction also includes a surprising, unexpected fact that showed an assumption was very wrong,',
+  'such as a tool, flag, or documented workflow behaving materially differently from what the docs',
+  'or prior experience suggested. Record it so future sessions do not repeat the wrong assumption.',
+  '',
   'Include concrete details: what failed or slowed you down, what you were doing, evidence (commands,',
   'paths, error text), and a suggested improvement when clear. Never include secret values, tokens,',
   'or sensitive production data.',
@@ -35,9 +39,13 @@ export const VENT_DESCRIPTION = [
 export const VENT_GUIDANCE = [
   'When you encounter genuine, actionable friction in tools, skills, documentation, permissions, or',
   'repository workflows (such as misleading docs, broken helper scripts, missing read-only permission',
-  'rules, or repeated workarounds), call the `vent` tool to record it.',
+  'rules, or repeated workarounds), call the `vent` tool to record it. Also record a surprising,',
+  'unexpected fact that showed an assumption was very wrong, such as a tool, flag, or documented',
+  'workflow behaving materially differently from what the docs or prior experience suggested; that',
+  'wrong assumption would mislead future sessions until it is recorded.',
   'Do not call `vent` for normal bugs in the feature or fix you are actively implementing, or for',
-  'transient user typos. Never include secrets, credentials, or sensitive production data in vents.',
+  'transient user typos, or for mere surprises that cost no effort and would not mislead anyone.',
+  'Never include secrets, credentials, or sensitive production data in vents.',
   'Omit destination for project friction. For friction unrelated to the project, set destination',
   'and explain why in unrelatedReason. Never use another destination when issue filing fails.',
 ].join(' ');
@@ -88,7 +96,7 @@ export function buildVentInputSchema(options?: ResolvedVentOptions) {
         type: 'string',
         minLength: 10,
         description:
-          'Clear description of what failed, was slow, was undocumented, or caused wasted effort.',
+          'Clear description of what failed, was slow, was undocumented, contradicted an assumption, or caused wasted effort.',
       },
       context: {
         type: 'string',

@@ -17,6 +17,22 @@ import plugin, {
   selectDestination,
 } from './index.ts';
 import { makeTempDir, sampleInput, sampleMetadata } from './testing.ts';
+import { VENT_DESCRIPTION, VENT_GUIDANCE } from './tool.ts';
+
+describe('vent tool trigger text', () => {
+  test('treats very wrong assumptions as friction', () => {
+    expect(VENT_DESCRIPTION).toContain(
+      'surprising, unexpected fact that showed an assumption was very wrong',
+    );
+    expect(VENT_GUIDANCE).toContain(
+      'surprising, unexpected fact that showed an assumption was very wrong',
+    );
+    expect(VENT_GUIDANCE).toContain('mere surprises that cost no effort');
+    expect(buildVentInputSchema().properties.friction.description).toContain(
+      'contradicted an assumption',
+    );
+  });
+});
 
 describe('executeVent and input parsing', () => {
   test('validates input and executes through selected destination', async () => {
