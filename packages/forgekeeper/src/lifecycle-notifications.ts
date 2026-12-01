@@ -125,6 +125,30 @@ function mergeBlockedDetails(event: LifecycleEvent): string[] {
   return details;
 }
 
+function readyToMergeTitle(reference: string, event: LifecycleEvent): string {
+  switch (event.readyMode ?? 'auto-merge') {
+    case 'merge':
+      return `${reference} is ready to merge`;
+    case 'maintainer-merge':
+      return `${reference} is ready to merge (maintainer required)`;
+    case 'auto-merge':
+      return `${reference} is ready to set to auto-merge`;
+  }
+}
+
+function readyToMergeDetails(event: LifecycleEvent): string[] {
+  switch (event.readyMode ?? 'auto-merge') {
+    case 'merge':
+      return ['Open the merge request and select Merge.'];
+    case 'maintainer-merge':
+      return [
+        'All merge requirements are met, but your account does not have permission to merge. Ask a maintainer to merge it.',
+      ];
+    case 'auto-merge':
+      return ['Open the merge request and select Set to auto-merge.'];
+  }
+}
+
 function supersedesLifecycleItem(item: FeedbackItem, entry: FeedbackItem): boolean {
   if (entry.sessionID !== item.sessionID || entry.url !== item.url || entry.kind !== item.kind) {
     return false;
@@ -247,7 +271,7 @@ export function createLifecycleNotifications(
     } else if (event.kind === 'merge-blocked') {
       details = mergeBlockedDetails(event);
     } else if (event.kind === 'ready-to-merge') {
-      details = ['Open the merge request and select Set to auto-merge.'];
+      details = readyToMergeDetails(event);
     }
     const forge = feedbackTarget(record.url);
     const resolveTitle = (): string => {
@@ -267,7 +291,7 @@ export function createLifecycleNotifications(
         case 'merge-blocked':
           return mergeBlockedTitle(record.reference, event);
         case 'ready-to-merge':
-          return `${record.reference} is ready to set to auto-merge`;
+          return readyToMergeTitle(record.reference, event);
         default:
           return `${record.reference} merged into ${record.targetBranch}`;
       }

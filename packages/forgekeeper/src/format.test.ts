@@ -285,6 +285,93 @@ describe('footerSegments', () => {
       expect.objectContaining({ text: 'Set to auto-merge', url: ready.url }),
     );
     expect(detailsMessage(available)).not.toContain('Resolve the blocking threads');
+
+    const mergeNow = snapshot([
+      {
+        ...ready,
+        mergeStatus: 'MERGEABLE',
+        pipeline: { status: 'SUCCESS', label: 'passed' },
+        autoMergeAvailable: false,
+        canMerge: true,
+      },
+    ]);
+    expect(footerSegments(mergeNow)).toContainEqual(
+      expect.objectContaining({ text: 'ready to merge', url: ready.url }),
+    );
+    expect(detailsMessage(mergeNow)).toContain(
+      'Open the merge request in GitLab and select Merge.',
+    );
+
+    const maintainerOnly = snapshot([
+      {
+        ...ready,
+        mergeStatus: 'MERGEABLE',
+        pipeline: { status: 'SUCCESS', label: 'passed' },
+        autoMergeAvailable: false,
+        canMerge: false,
+      },
+    ]);
+    expect(footerSegments(maintainerOnly)).toContainEqual(
+      expect.objectContaining({ text: 'ready for maintainer merge', url: ready.url }),
+    );
+    expect(detailsMessage(maintainerOnly)).toContain('Ask a maintainer to merge it.');
+
+    const targets = (requests: GitLabMergeRequest[]): Snapshot => ({
+      lookup: { kind: 'found', explicitTarget: true, requests },
+      loading: false,
+    });
+    expect(
+      text(
+        targets([
+          mr({
+            iid: '10',
+            approvalRequirementsSatisfied: true,
+            autoMergeEnabled: false,
+            autoMergeAvailable: false,
+            canMerge: true,
+            mergeStatus: 'MERGEABLE',
+            pipeline: { status: 'SUCCESS', label: 'passed' },
+            unresolvedThreads: 0,
+          }),
+          mr({
+            iid: '11',
+            approvalRequirementsSatisfied: true,
+            autoMergeEnabled: false,
+            autoMergeAvailable: true,
+            canMerge: true,
+            mergeStatus: 'CI_STILL_RUNNING',
+            pipeline: { status: 'RUNNING', label: 'running' },
+            unresolvedThreads: 0,
+          }),
+        ]),
+      ),
+    ).toContain('2 ready to merge');
+    expect(
+      text(
+        targets([
+          mr({
+            iid: '10',
+            approvalRequirementsSatisfied: true,
+            autoMergeEnabled: false,
+            autoMergeAvailable: true,
+            canMerge: true,
+            mergeStatus: 'CI_STILL_RUNNING',
+            pipeline: { status: 'RUNNING', label: 'running' },
+            unresolvedThreads: 0,
+          }),
+          mr({
+            iid: '11',
+            approvalRequirementsSatisfied: true,
+            autoMergeEnabled: false,
+            autoMergeAvailable: true,
+            canMerge: true,
+            mergeStatus: 'CI_STILL_RUNNING',
+            pipeline: { status: 'RUNNING', label: 'running' },
+            unresolvedThreads: 0,
+          }),
+        ]),
+      ),
+    ).toContain('2 need auto-merge');
   });
 
   test('keeps the auto-merge blocker visible without suggesting it be set again', () => {

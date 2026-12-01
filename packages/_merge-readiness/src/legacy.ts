@@ -14,6 +14,7 @@ import {
   type Indicator,
   type MergeBlockerReason,
   type MergeNextStep,
+  type ReadyToMergeMode,
   type ReviewerApproval,
   type ReviewRequest,
   type UnresolvedDiscussion,
@@ -91,9 +92,31 @@ export function autoMergeCandidate(request: GitLabMergeRequest): boolean | undef
   );
 }
 
-export function readyToMerge(request: GitLabMergeRequest): boolean | undefined {
+export function readyToMergeState(
+  request: GitLabMergeRequest,
+): ReadyToMergeMode | 'none' | undefined {
   const candidate = autoMergeCandidate(request);
-  return candidate === true ? request.autoMergeAvailable : candidate;
+  if (candidate === false) return 'none';
+  if (candidate === undefined) return undefined;
+  if (request.autoMergeAvailable === true) return 'auto-merge';
+  if (request.mergeStatus === 'MERGEABLE') {
+    if (request.canMerge === true) return 'merge';
+    if (request.canMerge === false) return 'maintainer-merge';
+  }
+  if (request.autoMergeAvailable === false) return 'none';
+  return undefined;
+}
+
+export function readyToMerge(request: GitLabMergeRequest): boolean | undefined {
+  const state = readyToMergeState(request);
+  if (state === undefined) return undefined;
+  return state !== 'none';
+}
+
+export function requestReadyToMergeState(
+  request: ReviewRequest,
+): ReadyToMergeMode | 'none' | undefined {
+  return request.forge === 'gitlab' ? readyToMergeState(request) : undefined;
 }
 
 export function requestReadyToMerge(request: ReviewRequest): boolean | undefined {
@@ -308,16 +331,36 @@ export function mergeNextStep(
       detail: `${base}${shortcut}`,
     };
   }
-  if (requestReadyToMerge(request) === true) {
-    return {
-      text: 'Set to auto-merge',
-      tone: 'warning',
-      essential: true,
-      url: request.url,
-      detail: 'Open the merge request in GitLab and select Set to auto-merge.',
-    };
+  switch (requestReadyToMergeState(request)) {
+    case 'auto-merge':
+      return {
+        text: 'Set to auto-merge',
+        tone: 'warning',
+        essential: true,
+        url: request.url,
+        detail: 'Open the merge request in GitLab and select Set to auto-merge.',
+      };
+    case 'merge':
+      return {
+        text: 'ready to merge',
+        tone: 'warning',
+        essential: true,
+        url: request.url,
+        detail: 'Open the merge request in GitLab and select Merge.',
+      };
+    case 'maintainer-merge':
+      return {
+        text: 'ready for maintainer merge',
+        compact: 'needs maintainer merge',
+        tone: 'warning',
+        essential: true,
+        url: request.url,
+        detail:
+          'All merge requirements are met, but your account does not have permission to merge. Ask a maintainer to merge it.',
+      };
+    default:
+      return undefined;
   }
-  return undefined;
 }
 
 export function newestRequestsFirst(requests: readonly ReviewRequest[]): ReviewRequest[] {

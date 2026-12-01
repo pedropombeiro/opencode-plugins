@@ -432,6 +432,64 @@ describe('observe', () => {
       ),
     ).toBe(false);
   });
+
+  test('emits ready-to-merge when CHECKING resolves to MERGEABLE without auto-merge strategies', () => {
+    const base = {
+      draft: false,
+      approved: true,
+      hasApprovals: true,
+      approvalRequirementsSatisfied: true,
+      reviewersComplete: true,
+      approvalsComplete: true,
+      autoMergeEnabled: false,
+      unresolvedThreads: 0,
+      threadsComplete: true,
+      pipeline: { status: 'SUCCESS', label: 'passed' },
+    };
+    const checking = mr('1', {
+      ...base,
+      conflictsKnown: false,
+      mergeStatus: 'CHECKING',
+    });
+    const mergeNow = mr('1', {
+      ...base,
+      conflictsKnown: true,
+      mergeStatus: 'MERGEABLE',
+      canMerge: true,
+      autoMergeAvailable: false,
+    });
+    const maintainerOnly = mr('1', {
+      ...base,
+      conflictsKnown: true,
+      mergeStatus: 'MERGEABLE',
+      canMerge: false,
+      autoMergeAvailable: false,
+    });
+
+    const mergeRecord = run([checking], [mergeNow]).get(checking.url)!;
+    expect(mergeRecord.readyToMerge).toBe(true);
+    expect(mergeRecord.pending).toMatchObject([{ kind: 'ready-to-merge', readyMode: 'merge' }]);
+
+    const maintainerRecord = run([checking], [maintainerOnly]).get(checking.url)!;
+    expect(maintainerRecord.readyToMerge).toBe(true);
+    expect(maintainerRecord.pending).toMatchObject([
+      { kind: 'ready-to-merge', readyMode: 'maintainer-merge' },
+    ]);
+
+    // Transitioning from CI_STILL_RUNNING (not auto-mergeable) to MERGEABLE emits once.
+    const ciRunning = mr('1', {
+      ...base,
+      conflictsKnown: true,
+      mergeStatus: 'CI_STILL_RUNNING',
+      pipeline: { status: 'RUNNING', label: 'running' },
+      canMerge: false,
+      autoMergeAvailable: false,
+    });
+    const afterCi = run([ciRunning], [maintainerOnly]).get(checking.url)!;
+    expect(afterCi.pending).toMatchObject([
+      { kind: 'ready-to-merge', readyMode: 'maintainer-merge' },
+    ]);
+  });
 });
 
 describe('createLifecycleWatcher', () => {

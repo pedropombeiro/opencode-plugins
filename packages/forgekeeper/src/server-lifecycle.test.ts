@@ -58,6 +58,109 @@ describe('PR/MR status lifecycle', () => {
     }
   });
 
+  test('notifies when GitLab finishes checking mergeability for immediate merge and maintainer-only MRs', async () => {
+    const base = {
+      draft: false,
+      approved: true,
+      hasApprovals: true,
+      approvalRequirementsSatisfied: true,
+      approvalsLeft: 0,
+      reviewersComplete: true,
+      approvalsComplete: true,
+      threadsComplete: true,
+      unresolvedThreads: 0,
+      autoMergeEnabled: false,
+      pipeline: { status: 'SUCCESS', label: 'passed' },
+    };
+
+    const mergeForge = new StatusForge();
+    mergeForge.set('group/a', '1', {
+      ...base,
+      conflictsKnown: false,
+      mergeStatus: 'CHECKING',
+    });
+    const { app: mergeApp } = await watchedTargets([projectA], {
+      status: mergeForge,
+      pluginOptions: { delivery: { lifecycle: 'summary' } },
+    });
+    try {
+      expect((await mergeApp.feedback()).items).toEqual([]);
+      mergeForge.set('group/a', '1', {
+        ...base,
+        conflictsKnown: true,
+        mergeStatus: 'MERGEABLE',
+        canMerge: true,
+        autoMergeAvailable: false,
+      });
+      await mergeApp.refresh();
+      await settle();
+      expect((await mergeApp.feedback()).items).toMatchObject([
+        {
+          kind: 'ready-to-merge',
+          title: '!1 is ready to merge',
+          details: ['Open the merge request and select Merge.'],
+          url: projectA,
+          canAct: false,
+        },
+      ]);
+      expect(
+        mergeApp.synthetic.some((message) => message.text.includes('!1 is ready to merge')),
+      ).toBe(true);
+
+      // Merging or enabling auto-merge clears the notification.
+      mergeForge.set('group/a', '1', {
+        ...base,
+        state: 'merged',
+        conflictsKnown: true,
+        mergeStatus: 'MERGEABLE',
+        canMerge: true,
+        autoMergeAvailable: false,
+      });
+      await mergeApp.refresh();
+      await settle();
+      expect(
+        (await mergeApp.feedback()).items.filter((item) => item.kind === 'ready-to-merge'),
+      ).toEqual([]);
+    } finally {
+      await mergeApp.cleanup();
+    }
+
+    const maintainerForge = new StatusForge();
+    maintainerForge.set('group/a', '1', {
+      ...base,
+      conflictsKnown: false,
+      mergeStatus: 'CHECKING',
+    });
+    const { app: maintainerApp } = await watchedTargets([projectA], {
+      status: maintainerForge,
+    });
+    try {
+      expect((await maintainerApp.feedback()).items).toEqual([]);
+      maintainerForge.set('group/a', '1', {
+        ...base,
+        conflictsKnown: true,
+        mergeStatus: 'MERGEABLE',
+        canMerge: false,
+        autoMergeAvailable: false,
+      });
+      await maintainerApp.refresh();
+      await settle();
+      expect((await maintainerApp.feedback()).items).toMatchObject([
+        {
+          kind: 'ready-to-merge',
+          title: '!1 is ready to merge (maintainer required)',
+          details: [
+            'All merge requirements are met, but your account does not have permission to merge. Ask a maintainer to merge it.',
+          ],
+          url: projectA,
+          canAct: false,
+        },
+      ]);
+    } finally {
+      await maintainerApp.cleanup();
+    }
+  });
+
   test('announces a target that starts to conflict, once, and clears it once the conflict ends', async () => {
     const forge = new StatusForge();
     forge.set('group/a', '1');

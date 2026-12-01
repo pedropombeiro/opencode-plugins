@@ -157,6 +157,8 @@ export type ReviewRequest = GitLabMergeRequest | GitHubPullRequest;
 
 export type MergeBlockerReason = 'threads' | 'rebase' | 'jira' | 'status-checks' | 'blocked';
 
+export type ReadyToMergeMode = 'auto-merge' | 'merge' | 'maintainer-merge';
+
 export interface ReviewRef {
   forge: ForgeKind;
   host: string;

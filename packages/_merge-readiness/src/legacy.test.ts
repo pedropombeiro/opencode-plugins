@@ -14,6 +14,7 @@ import {
   mergeNextStep,
   newestRequestsFirst,
   readyToMerge,
+  readyToMergeState,
   reviewIndicators,
   waitingOn,
 } from './legacy.ts';
@@ -176,6 +177,49 @@ describe('legacy GitLab approval status & readiness projections', () => {
     expect(emissions).toEqual([0]);
   });
 
+  test('readyToMergeState distinguishes auto-merge, immediate merge, and maintainer-merge for MERGEABLE MRs', () => {
+    const base = gitlabMr({
+      mergeStatus: 'MERGEABLE',
+      pipeline: { status: 'SUCCESS', label: 'passed' },
+      autoMergeEnabled: false,
+      autoMergeAvailable: undefined,
+      canMerge: undefined,
+    });
+    expect(readyToMergeState({ ...base, autoMergeAvailable: true, canMerge: true })).toBe(
+      'auto-merge',
+    );
+    expect(readyToMergeState({ ...base, autoMergeAvailable: false, canMerge: true })).toBe('merge');
+    expect(readyToMerge({ ...base, autoMergeAvailable: false, canMerge: true })).toBe(true);
+    expect(readyToMergeState({ ...base, autoMergeAvailable: undefined, canMerge: true })).toBe(
+      'merge',
+    );
+    expect(readyToMergeState({ ...base, autoMergeAvailable: false, canMerge: false })).toBe(
+      'maintainer-merge',
+    );
+    expect(readyToMerge({ ...base, autoMergeAvailable: false, canMerge: false })).toBe(true);
+    expect(readyToMergeState({ ...base, autoMergeAvailable: undefined, canMerge: false })).toBe(
+      'maintainer-merge',
+    );
+    expect(readyToMergeState(base)).toBeUndefined();
+    expect(readyToMergeState({ ...base, conflictsKnown: false, canMerge: true })).toBeUndefined();
+
+    // CI_STILL_RUNNING still requires an auto-merge strategy.
+    const running = gitlabMr({
+      ...base,
+      mergeStatus: 'CI_STILL_RUNNING',
+      pipeline: { status: 'RUNNING', label: 'running' },
+    });
+    expect(readyToMergeState({ ...running, autoMergeAvailable: false, canMerge: true })).toBe(
+      'none',
+    );
+    expect(readyToMergeState({ ...running, autoMergeAvailable: false, canMerge: false })).toBe(
+      'none',
+    );
+    expect(readyToMergeState({ ...running, autoMergeAvailable: true, canMerge: true })).toBe(
+      'auto-merge',
+    );
+  });
+
   test('autoMergeDetail, approvalCount, waitingOn, and reviewIndicators', () => {
     expect(autoMergeDetail(gitlabMr({ autoMergeEnabled: true }))).toBe('Auto-merge: set');
     expect(
@@ -322,6 +366,36 @@ describe('legacy mergeBlockedState, mergeBlockedReason, mergeNextStep, and newes
       essential: true,
       url: readyMr.url,
       detail: 'Open the merge request in GitLab and select Set to auto-merge.',
+    });
+
+    const mergeNowMr = gitlabMr({
+      autoMergeEnabled: false,
+      autoMergeAvailable: false,
+      canMerge: true,
+      mergeStatus: 'MERGEABLE',
+    });
+    expect(mergeNextStep(mergeNowMr)).toEqual({
+      text: 'ready to merge',
+      tone: 'warning',
+      essential: true,
+      url: mergeNowMr.url,
+      detail: 'Open the merge request in GitLab and select Merge.',
+    });
+
+    const maintainerMr = gitlabMr({
+      autoMergeEnabled: false,
+      autoMergeAvailable: false,
+      canMerge: false,
+      mergeStatus: 'MERGEABLE',
+    });
+    expect(mergeNextStep(maintainerMr)).toEqual({
+      text: 'ready for maintainer merge',
+      compact: 'needs maintainer merge',
+      tone: 'warning',
+      essential: true,
+      url: maintainerMr.url,
+      detail:
+        'All merge requirements are met, but your account does not have permission to merge. Ask a maintainer to merge it.',
     });
 
     expect(mergeNextStep(githubPr())).toBeUndefined();

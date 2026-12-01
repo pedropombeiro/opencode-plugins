@@ -6,6 +6,7 @@ import {
   parseGitLabUrl,
   query,
   readyToMerge,
+  readyToMergeState,
   reviewIndicators,
   typed,
   type GraphQLTransport,
@@ -269,6 +270,7 @@ export const gitlabTraits: ForgeTraits<GitLabMergeRequest, GitLabForge> = {
   indicators: () => [],
   reviewIndicators,
   readyToMerge,
+  readyToMergeState,
   hasRequestedChanges: (request) => request.changesRequested,
   details(request) {
     const requirements =

@@ -17,6 +17,7 @@ import {
   unlistedFailure,
   type FailedJob,
   type MergeBlockerReason,
+  type ReadyToMergeMode,
   type ReviewRequest,
 } from './forge';
 import { mergeBlockedState, traitsOf } from './forges';
@@ -71,6 +72,7 @@ export interface LifecycleEvent {
   pipeline?: string;
   jobs?: string[];
   blocker?: MergeBlockerReason;
+  readyMode?: ReadyToMergeMode;
   unresolvedThreads?: number;
   threadsComplete?: boolean;
   autoMergeEnabled?: boolean;
@@ -219,7 +221,11 @@ export function observe(
     for (const id of reviewIDs ?? []) seen.add(id);
     const observedBlocker = mergeBlockedState(request);
     const mergeBlocked = observedBlocker ?? previous?.mergeBlocked;
-    const observedReady = traitsOf(request).readyToMerge?.(request);
+    const observedReadyState = traitsOf(request).readyToMergeState?.(request);
+    const observedReady =
+      observedReadyState === undefined
+        ? traitsOf(request).readyToMerge?.(request)
+        : observedReadyState !== 'none';
     const readyToMerge = observedReady ?? previous?.readyToMerge;
     let readyToMergeCycles = previous?.readyToMergeCycles ?? 0;
     const pending = [...(previous?.pending ?? [])];
@@ -288,9 +294,12 @@ export function observe(
     }
     if (observedReady === true && previous?.readyToMerge !== true) {
       readyToMergeCycles++;
+      const readyMode =
+        observedReadyState && observedReadyState !== 'none' ? observedReadyState : undefined;
       add(
         'ready-to-merge',
         JSON.stringify([sessionID, request.url, 'ready-to-merge', readyToMergeCycles]),
+        readyMode ? { readyMode } : {},
       );
     }
     return {
