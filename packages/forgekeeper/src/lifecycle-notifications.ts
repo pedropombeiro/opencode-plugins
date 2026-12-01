@@ -266,12 +266,19 @@ export function createLifecycleNotifications(
       return;
     if (event.kind === 'changes-requested') {
       if (record.state !== 'opened' || record.changesRequested === false) return;
-      if (
-        event.requester &&
-        record.changeRequesters !== undefined &&
-        !record.changeRequesters.includes(changeRequesterKey(event.requester))
-      ) {
-        return;
+      if (event.requester) {
+        const key = changeRequesterKey(event.requester);
+        if (record.changeRequesters !== undefined && !record.changeRequesters.includes(key)) {
+          return;
+        }
+        const currentCycle = record.changeRequesterCycles?.[key];
+        if (
+          event.cycle !== undefined &&
+          currentCycle !== undefined &&
+          event.cycle !== currentCycle
+        ) {
+          return;
+        }
       }
       if (
         event.requester &&

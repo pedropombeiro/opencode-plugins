@@ -83,6 +83,8 @@ export interface LifecycleEvent {
   jobs?: string[];
   // For `changes-requested` events when the forge identifies who requested changes.
   requester?: ChangeRequester;
+  // Per-requester cycle number when queued, so retries skip superseded events.
+  cycle?: number;
   blocker?: MergeBlockerReason;
   readyMode?: ReadyToMergeMode;
   unresolvedThreads?: number;
@@ -265,41 +267,46 @@ export function observe(
     let nextRequesterCycles = previous?.changeRequesterCycles
       ? { ...previous.changeRequesterCycles }
       : undefined;
-    const newChangeEvents: Array<{ id: string; requester: ChangeRequester }> = [];
+    const newChangeEvents: Array<{ id: string; requester: ChangeRequester; cycle: number }> = [];
     if (hasStructuredRequesters) {
       const currentRequesters = changeRequestersOf(request) ?? [];
-      if (changeRequestersComplete(request)) {
-        const currentKeys = [...new Set(currentRequesters.map(changeRequesterKey))].sort();
-        const seeded =
-          previous &&
-          (previous.changeRequesters !== undefined || previous.changesRequested === false);
-        if (seeded && request.state === 'opened' && !request.draft) {
-          const previousSet = new Set(previous.changeRequesters ?? []);
-          const processed = new Set<string>();
-          for (const requester of currentRequesters) {
-            const key = changeRequesterKey(requester);
-            if (processed.has(key)) continue;
-            processed.add(key);
-            const isNew = requester.reviewID
-              ? !seen.has(requester.reviewID)
-              : !previousSet.has(key);
-            if (!isNew) continue;
-            nextRequesterCycles ??= {};
-            const cycle = (nextRequesterCycles[key] ?? 0) + 1;
-            nextRequesterCycles[key] = cycle;
-            newChangeEvents.push({
-              id: JSON.stringify([sessionID, request.url, 'changes-requested', key, cycle]),
-              requester,
-            });
-          }
-        }
+      const complete = changeRequestersComplete(request);
+      const currentKeys = [...new Set(currentRequesters.map(changeRequesterKey))].sort();
+      const seeded =
+        !!previous &&
+        (previous.changeRequesters !== undefined || previous.changesRequested === false);
+      if (seeded && request.state === 'opened' && !request.draft) {
+        const previousSet = new Set(previous.changeRequesters ?? []);
+        const processed = new Set<string>();
         for (const requester of currentRequesters) {
-          if (requester.reviewID) seen.add(requester.reviewID);
+          const key = changeRequesterKey(requester);
+          if (processed.has(key)) continue;
+          processed.add(key);
+          const isNew = requester.reviewID ? !seen.has(requester.reviewID) : !previousSet.has(key);
+          if (!isNew) continue;
+          nextRequesterCycles ??= {};
+          const cycle = (nextRequesterCycles[key] ?? 0) + 1;
+          nextRequesterCycles[key] = cycle;
+          newChangeEvents.push({
+            id: JSON.stringify([sessionID, request.url, 'changes-requested', key, cycle]),
+            requester,
+            cycle,
+          });
         }
+      }
+      for (const requester of currentRequesters) {
+        if (requester.reviewID) seen.add(requester.reviewID);
+      }
+      if (complete) {
         changeRequesters = currentKeys;
         requested = currentKeys.length > 0;
+      } else if (seeded) {
+        changeRequesters = [
+          ...new Set([...(previous.changeRequesters ?? []), ...currentKeys]),
+        ].sort();
+        requested = changeRequesters.length > 0;
       } else {
-        requested = previous?.changesRequested;
+        requested = currentKeys.length > 0 ? true : previous?.changesRequested;
       }
     } else {
       const observedRequest = changesRequestedState(request);
@@ -366,7 +373,10 @@ export function observe(
       }
       if (hasStructuredRequesters) {
         for (const event of newChangeEvents) {
-          add('changes-requested', event.id, { requester: event.requester });
+          add('changes-requested', event.id, {
+            requester: event.requester,
+            cycle: event.cycle,
+          });
         }
       } else if (requested && previous.changesRequested === false) {
         requestCycles++;

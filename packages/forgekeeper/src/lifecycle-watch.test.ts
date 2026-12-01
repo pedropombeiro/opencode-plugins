@@ -176,11 +176,9 @@ describe('observe', () => {
       const records = run(
         [mr('1', withRequesters([]))],
         [mr('1', withRequesters([alice]))],
-        // Bob requests changes while Alice's request is still active.
-        [mr('1', withRequesters([alice, bob]))],
-        // Incomplete page preserves state without emitting or clearing.
+        // Bob requests changes on a partial lookup -> still emitted while Alice is preserved.
         [mr('1', withRequesters([bob], false))],
-        // Alice clears while Bob remains active.
+        // Alice clears on a complete lookup while Bob remains active.
         [mr('1', withRequesters([bob]))],
         // Alice requests changes a second time -> new cycle.
         [mr('1', withRequesters([alice, bob]))],
@@ -195,6 +193,15 @@ describe('observe', () => {
         bob,
         alice,
       ]);
+      expect(records.get(mr('1').url)?.pending.map((event) => event.cycle)).toEqual([1, 1, 2]);
+
+      // A partial lookup before a baseline exists does not emit, and the first complete lookup seeds cleanly.
+      const unseeded = run(
+        [mr('1', withRequesters([alice], false))],
+        [mr('1', withRequesters([alice], true))],
+      );
+      expect(events(unseeded)).toEqual([]);
+      expect(unseeded.get(mr('1').url)?.changeRequesters).toEqual(['id:u:alice']);
 
       const aliceItem = {
         url: mr('1').url,
