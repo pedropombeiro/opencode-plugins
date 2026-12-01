@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-cache-coach-0.8.0...opencode-cache-coach-0.8.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **cache-coach:** show only Duo credits in the status line ([5a7a93e](https://github.com/pedropombeiro/opencode-plugins/commit/5a7a93e3a8ea1ee6b27cad5a552171b639dfdde8))
+
 ## [0.8.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-cache-coach-0.7.0...opencode-cache-coach-0.8.0) (2026-11-27)
 
 
