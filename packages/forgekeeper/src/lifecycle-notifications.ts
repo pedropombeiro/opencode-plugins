@@ -1,6 +1,12 @@
 import type { Plugin } from '@opencode/plugin';
 import type { FeedbackItem } from './feedback-inbox';
-import { jobKey, type FailedJob, type ReviewRequest } from './forge';
+import {
+  jobKey,
+  type ChangeRequester,
+  type FailedJob,
+  type FeedbackTarget,
+  type ReviewRequest,
+} from './forge';
 import {
   parseReference,
   parseUrl,
@@ -12,6 +18,7 @@ import {
 import { createIssueNotifications } from './issue-notifications';
 import { proposeRetargets, stricter } from './lifecycle-execution';
 import {
+  changeRequesterKey,
   createLifecycleWatcher,
   failureKeys,
   UNLISTED_FAILURE,
@@ -149,6 +156,19 @@ function readyToMergeDetails(event: LifecycleEvent): string[] {
   }
 }
 
+function changeRequestedTitle(
+  reference: string,
+  requester: ChangeRequester | undefined,
+  forge: FeedbackTarget | undefined,
+): string {
+  if (!requester) return `${reference}: a reviewer requested changes`;
+  if (requester.automated) {
+    const label = (forge ? traitsOf(forge).automatedReview?.name : undefined) ?? requester.username;
+    return `${label} requested changes on ${reference}`;
+  }
+  return `@${requester.username} requested changes on ${reference}`;
+}
+
 function supersedesLifecycleItem(item: FeedbackItem, entry: FeedbackItem): boolean {
   if (entry.sessionID !== item.sessionID || entry.url !== item.url || entry.kind !== item.kind) {
     return false;
@@ -156,6 +176,13 @@ function supersedesLifecycleItem(item: FeedbackItem, entry: FeedbackItem): boole
   switch (item.kind) {
     case 'ci-failed':
       return entry.pipeline === item.pipeline;
+    case 'changes-requested':
+      if (item.requesterID && entry.requesterID) return entry.requesterID === item.requesterID;
+      if (item.reviewers?.length && entry.reviewers?.length) {
+        const names = new Set(item.reviewers.map((name) => name.toLowerCase()));
+        return entry.reviewers.some((name) => names.has(name.toLowerCase()));
+      }
+      return false;
     case 'merge-blocked':
     case 'ready-to-merge':
       return true;
@@ -168,6 +195,7 @@ interface LifecycleHost {
   targets: (sessionID: string, url: string) => Promise<Target[] | undefined>;
   storedTargets: (sessionID: string) => Promise<Target[]>;
   closing: () => boolean;
+  viewerID?: (url: string) => Promise<string | undefined>;
   scan: (prefix: string) => Promise<{ key: string; value: unknown }[]>;
   record: (item: FeedbackItem, supersedes?: (entry: FeedbackItem) => boolean) => Promise<void>;
   notice: (notice: Notice) => void;
@@ -236,11 +264,35 @@ export function createLifecycleNotifications(
     if (!targets) return;
     if (event.kind === 'conflict' && (record.state !== 'opened' || record.conflicts === false))
       return;
-    if (
-      event.kind === 'changes-requested' &&
-      (record.state !== 'opened' || record.changesRequested === false)
-    )
-      return;
+    if (event.kind === 'changes-requested') {
+      if (record.state !== 'opened' || record.changesRequested === false) return;
+      if (event.requester) {
+        const key = changeRequesterKey(event.requester);
+        if (record.changeRequesters !== undefined && !record.changeRequesters.includes(key)) {
+          return;
+        }
+        const currentCycle = record.changeRequesterCycles?.[key];
+        if (
+          event.cycle !== undefined &&
+          currentCycle !== undefined &&
+          event.cycle !== currentCycle
+        ) {
+          return;
+        }
+      }
+      if (
+        event.requester &&
+        !event.requester.bot &&
+        !event.requester.automated &&
+        event.requester.id &&
+        host.viewerID
+      ) {
+        const viewer = await host.viewerID(record.url);
+        if (viewer && event.requester.id === viewer) return;
+        const latest = await host.targets(record.sessionID, record.url);
+        if (!latest) return;
+      }
+    }
     if (event.kind === 'merge-blocked' && !isMergeBlockedCurrent(record, event)) return;
     if (event.kind === 'ready-to-merge' && !isReadyToMergeCurrent(record, event)) return;
     const still = new Set(record.ci ? failureKeys(record.ci) : []);
@@ -295,7 +347,7 @@ export function createLifecycleNotifications(
         case 'conflict':
           return `${record.reference} can no longer merge: it conflicts with ${record.targetBranch}`;
         case 'changes-requested':
-          return `${record.reference}: a reviewer requested changes`;
+          return changeRequestedTitle(record.reference, event.requester, forge);
         case 'merge-blocked':
           return mergeBlockedTitle(record.reference, event);
         case 'ready-to-merge':
@@ -310,6 +362,9 @@ export function createLifecycleNotifications(
       kind: event.kind,
       ...(event.blocker ? { mergeBlocker: event.blocker } : {}),
       ...(event.readyMode ? { readyMode: event.readyMode } : {}),
+      ...(event.requester ? { reviewers: [event.requester.username] } : {}),
+      ...(event.requester?.id ? { requesterID: event.requester.id } : {}),
+      ...(event.requester?.reviewID ? { changeReviewID: event.requester.reviewID } : {}),
       sessionID: record.sessionID,
       url: record.url,
       title,

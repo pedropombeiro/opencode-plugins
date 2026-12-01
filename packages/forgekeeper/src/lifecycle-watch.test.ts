@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { settledFeedback } from './feedback-cleanup';
-import type { GitLabMergeRequest, ReviewRequest } from './forge';
+import type { GitHubPullRequest, GitLabMergeRequest, ReviewRequest } from './forge';
 import {
   createLifecycleWatcher,
   observe,
@@ -157,6 +157,249 @@ describe('observe', () => {
       expect(settledFeedback(item, found({}))).toBe(false);
       expect(settledFeedback(item, found(quiet))).toBe(true);
       expect(settledFeedback(item, found({ ...requested, state: 'closed' }))).toBe(true);
+    });
+
+    test('tracks change requesters independently per reviewer and clears each reviewer individually', () => {
+      const alice = { id: 'u:alice', username: 'alice' };
+      const bob = { id: 'u:bob', username: 'bob' };
+      const withRequesters = (
+        changeRequesters: Array<{ id?: string; username: string; reviewID?: string }>,
+        complete = true,
+      ) => ({
+        changesRequested: changeRequesters.length > 0,
+        changeRequesters,
+        changeRequestersComplete: complete,
+      });
+      const eventID = (key: string, cycle: number) =>
+        JSON.stringify(['one', mr('1').url, 'changes-requested', key, cycle]);
+
+      const records = run(
+        [mr('1', withRequesters([]))],
+        [mr('1', withRequesters([alice]))],
+        // Bob requests changes on a partial lookup -> still emitted while Alice is preserved.
+        [mr('1', withRequesters([bob], false))],
+        // Alice clears on a complete lookup while Bob remains active.
+        [mr('1', withRequesters([bob]))],
+        // Alice requests changes a second time -> new cycle.
+        [mr('1', withRequesters([alice, bob]))],
+      );
+      expect(events(records)).toEqual([
+        eventID('id:u:alice', 1),
+        eventID('id:u:bob', 1),
+        eventID('id:u:alice', 2),
+      ]);
+      expect(records.get(mr('1').url)?.pending.map((event) => event.requester)).toEqual([
+        alice,
+        bob,
+        alice,
+      ]);
+      expect(records.get(mr('1').url)?.pending.map((event) => event.cycle)).toEqual([1, 1, 2]);
+
+      // A partial lookup before a baseline exists does not emit, and the first complete lookup seeds cleanly.
+      const unseeded = run(
+        [mr('1', withRequesters([alice], false))],
+        [mr('1', withRequesters([alice], true))],
+      );
+      expect(events(unseeded)).toEqual([]);
+      expect(unseeded.get(mr('1').url)?.changeRequesters).toEqual(['id:u:alice']);
+
+      const aliceItem = {
+        url: mr('1').url,
+        kind: 'changes-requested' as const,
+        reviewers: ['alice'],
+        requesterID: 'u:alice',
+      };
+      const found = (overrides: Partial<GitLabMergeRequest>): Lookup => ({
+        kind: 'found',
+        requests: [mr('1', overrides)],
+      });
+      expect(settledFeedback(aliceItem, found(withRequesters([alice, bob])))).toBe(false);
+      expect(settledFeedback(aliceItem, found(withRequesters([bob], false)))).toBe(false);
+      expect(settledFeedback(aliceItem, found(withRequesters([bob])))).toBe(true);
+      expect(settledFeedback(aliceItem, found({ ...withRequesters([alice]), draft: true }))).toBe(
+        true,
+      );
+    });
+
+    test('seeds upgraded records that already had changesRequested: true without re-notifying', () => {
+      const alice = { id: 'u:alice', username: 'alice' };
+      const bob = { id: 'u:bob', username: 'bob' };
+      const legacyActive = new Map<string, LifecycleRecord>([
+        [
+          mr('1').url,
+          {
+            sessionID: 'one',
+            url: mr('1').url,
+            reference: '!1',
+            state: 'opened',
+            conflicts: false,
+            cycles: 0,
+            changesRequested: true,
+            requestCycles: 1,
+            targetProject: 'g/p',
+            targetBranch: 'main',
+            pending: [],
+            at: 1000,
+          },
+        ],
+      ]);
+      const seeded = observe(
+        'one',
+        [
+          mr('1', {
+            changesRequested: true,
+            changeRequesters: [alice],
+            changeRequestersComplete: true,
+          }),
+        ],
+        legacyActive,
+        (request) => `!${request.iid}`,
+        2000,
+      );
+      expect(seeded[0].pending).toEqual([]);
+      expect(seeded[0].changeRequesters).toEqual(['id:u:alice']);
+
+      // Once seeded, a second reviewer is detected.
+      const next = observe(
+        'one',
+        [
+          mr('1', {
+            changesRequested: true,
+            changeRequesters: [alice, bob],
+            changeRequestersComplete: true,
+          }),
+        ],
+        new Map([[seeded[0].url, seeded[0]]]),
+        (request) => `!${request.iid}`,
+        3000,
+      );
+      expect(next[0].pending.map((event) => event.requester)).toEqual([bob]);
+
+      // An upgraded record that had changesRequested: false still emits for a new requester.
+      const legacyQuiet = new Map<string, LifecycleRecord>([
+        [mr('1').url, { ...legacyActive.get(mr('1').url)!, changesRequested: false }],
+      ]);
+      const fresh = observe(
+        'one',
+        [
+          mr('1', {
+            changesRequested: true,
+            changeRequesters: [alice],
+            changeRequestersComplete: true,
+          }),
+        ],
+        legacyQuiet,
+        (request) => `!${request.iid}`,
+        2000,
+      );
+      expect(fresh[0].pending.map((event) => event.requester)).toEqual([alice]);
+    });
+
+    test('settles a GitHub change-request item when its review ID is replaced', () => {
+      const item = {
+        url: mr('1').url,
+        kind: 'changes-requested' as const,
+        reviewers: ['alice'],
+        requesterID: 'u:alice',
+        changeReviewID: 'r1',
+      };
+      const found = (reviewID: string): Lookup => ({
+        kind: 'found',
+        requests: [
+          mr('1', {
+            changesRequested: true,
+            changeRequesters: [{ id: 'u:alice', username: 'alice', reviewID }],
+            changeRequestersComplete: true,
+          }),
+        ],
+      });
+      expect(settledFeedback(item, found('r1'))).toBe(false);
+      expect(settledFeedback(item, found('r2'))).toBe(true);
+    });
+
+    test('tracks and settles id-less requesters by username and supports legacy GitHub changeReviewIDs', () => {
+      const carol = { username: 'Carol' };
+      const bot = { username: 'lint-bot', bot: true };
+      const records = run(
+        [
+          mr('1', {
+            changesRequested: false,
+            changeRequesters: [],
+            changeRequestersComplete: true,
+          }),
+        ],
+        [
+          mr('1', {
+            changesRequested: true,
+            changeRequesters: [carol, bot],
+            changeRequestersComplete: true,
+          }),
+        ],
+      );
+      expect(events(records)).toEqual([
+        JSON.stringify(['one', mr('1').url, 'changes-requested', 'user:carol', 1]),
+        JSON.stringify(['one', mr('1').url, 'changes-requested', 'bot:lint-bot', 1]),
+      ]);
+
+      const carolItem = {
+        url: mr('1').url,
+        kind: 'changes-requested' as const,
+        reviewers: ['Carol'],
+      };
+      expect(
+        settledFeedback(carolItem, {
+          kind: 'found',
+          requests: [
+            mr('1', {
+              changesRequested: true,
+              changeRequesters: [carol, bot],
+              changeRequestersComplete: true,
+            }),
+          ],
+        }),
+      ).toBe(false);
+      expect(
+        settledFeedback(carolItem, {
+          kind: 'found',
+          requests: [
+            mr('1', {
+              changesRequested: true,
+              changeRequesters: [bot],
+              changeRequestersComplete: true,
+            }),
+          ],
+        }),
+      ).toBe(true);
+
+      const legacyPR = (overrides: Partial<GitHubPullRequest> = {}): GitHubPullRequest => ({
+        forge: 'github',
+        iid: '1',
+        title: 'PR',
+        url: 'https://github.com/g/p/pull/1',
+        state: 'opened',
+        draft: false,
+        conflicts: false,
+        conflictsKnown: true,
+        approved: false,
+        awaitingReviewers: [],
+        reviewersComplete: true,
+        targetProject: 'g/p',
+        targetBranch: 'main',
+        unresolvedThreads: 0,
+        threadsComplete: true,
+        ...overrides,
+      });
+      const legacyRecords = run(
+        [legacyPR({ changesRequested: false })],
+        [legacyPR({ changesRequested: true, changeReviewIDs: ['rev-1'] })],
+        [legacyPR({ changesRequested: false })],
+        [legacyPR({ changesRequested: true, changeReviewIDs: ['rev-1'] })],
+        [legacyPR({ changesRequested: true, changeReviewIDs: ['rev-2'] })],
+      );
+      expect(events(legacyRecords)).toEqual([
+        JSON.stringify(['one', 'https://github.com/g/p/pull/1', 'changes-requested', 1]),
+        JSON.stringify(['one', 'https://github.com/g/p/pull/1', 'changes-requested', 2]),
+      ]);
     });
   });
 

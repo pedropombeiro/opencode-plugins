@@ -59,6 +59,14 @@ export interface ReviewerApproval {
   reviewID?: string;
 }
 
+export interface ChangeRequester {
+  id?: string;
+  username: string;
+  bot?: boolean;
+  automated?: boolean;
+  reviewID?: string;
+}
+
 export interface PendingHumanReviewer {
   id?: string;
   username: string;
@@ -101,6 +109,10 @@ interface CommonReviewRequest {
   // False when more reviewers exist than the adapter fetches.
   reviewersComplete: boolean;
   changesRequested?: boolean;
+  // Reviewers currently requesting changes on this request, when known.
+  changeRequesters?: ChangeRequester[];
+  // False when change-request sources are truncated or could not be read completely.
+  changeRequestersComplete?: boolean;
   // False when approval sources are truncated or could not be paginated completely.
   approvalsComplete?: boolean;
   // The account IDs of the PR/MR's reviewers, requested or done, in the form
@@ -224,6 +236,17 @@ export const approvalsComplete = (request: ReviewRequest): boolean =>
 
 export function changesRequestedState(request: ReviewRequest): boolean | undefined {
   return request.state === 'opened' && !request.draft ? request.changesRequested : false;
+}
+
+export function changeRequestersOf(request: ReviewRequest): ChangeRequester[] | undefined {
+  if (request.state !== 'opened' || request.draft) return [];
+  return request.changeRequesters;
+}
+
+export function changeRequestersComplete(request: ReviewRequest): boolean {
+  if (request.state !== 'opened' || request.draft) return true;
+  if (request.changeRequestersComplete !== undefined) return request.changeRequestersComplete;
+  return request.changeRequesters !== undefined && request.reviewersComplete !== false;
 }
 
 export const approverKind = (approver: ReviewerApproval): 'automated' | 'bot' | 'human' => {

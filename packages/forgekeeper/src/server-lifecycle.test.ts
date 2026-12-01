@@ -416,28 +416,189 @@ describe('PR/MR status lifecycle', () => {
     mergeStatus = 'REQUESTED_CHANGES';
     const original = await refresh();
     expect(original).toMatchObject([
-      { kind: 'changes-requested', url: projectA, title: '!1: a reviewer requested changes' },
+      {
+        kind: 'changes-requested',
+        url: projectA,
+        title: '@alice requested changes on !1',
+        reviewers: ['alice'],
+        requesterID: 'alice',
+      },
     ]);
     for (mergeStatus of ['MERGE_REQUEST_BLOCKED', 'CI_STILL_RUNNING', 'REQUESTED_CHANGES']) {
       expect(await refresh()).toEqual(original);
     }
     incomplete = true;
     reviewers.set('bob', 'REQUESTED_CHANGES');
-    expect(await refresh()).toEqual(original);
+    const both = await refresh();
+    expect(both).toMatchObject([
+      {
+        kind: 'changes-requested',
+        url: projectA,
+        title: '@bob requested changes on !1',
+        reviewers: ['bob'],
+        requesterID: 'bob',
+      },
+      {
+        kind: 'changes-requested',
+        url: projectA,
+        title: '@alice requested changes on !1',
+        reviewers: ['alice'],
+        requesterID: 'alice',
+      },
+    ]);
     incomplete = false;
     reviewers.set('alice', 'UNREVIEWED');
-    expect(await refresh()).toEqual(original);
+    const bobOnly = await refresh();
+    expect(bobOnly).toMatchObject([
+      {
+        kind: 'changes-requested',
+        url: projectA,
+        title: '@bob requested changes on !1',
+        reviewers: ['bob'],
+        requesterID: 'bob',
+      },
+    ]);
+    expect(bobOnly[0].id).toBe(both[0].id);
     expect(app.passive).toEqual([]);
     reviewers.set('bob', 'APPROVED');
     mergeStatus = 'MERGEABLE';
     incomplete = true;
-    expect(await refresh()).toEqual(original);
+    expect(await refresh()).toEqual(bobOnly);
     incomplete = false;
     expect(await refresh()).toEqual([]);
     reviewers.set('alice', 'REQUESTED_CHANGES');
     const next = await refresh();
     expect(next).toHaveLength(1);
+    expect(next[0]).toMatchObject({
+      title: '@alice requested changes on !1',
+      reviewers: ['alice'],
+      requesterID: 'alice',
+    });
     expect(next[0].id).not.toBe(original[0].id);
+    await app.cleanup();
+  });
+
+  test('ignores the signed-in viewer requesting changes on GitLab while still notifying on other reviewers', async () => {
+    const { GitLabForge } = await import('./adapters/gitlab/adapter');
+    const reviewers = new Map([
+      ['pedro', 'UNREVIEWED'],
+      ['alice', 'UNREVIEWED'],
+    ]);
+    const pageInfo = { hasNextPage: false, endCursor: null };
+    const forge = new GitLabForge(async () => ({
+      p0: {
+        mergeRequest: {
+          iid: '1',
+          title: 'An MR',
+          webUrl: projectA,
+          state: 'opened',
+          draft: false,
+          conflicts: false,
+          approved: false,
+          approvalsRequired: 1,
+          detailedMergeStatus: 'MERGEABLE',
+          targetProject: { fullPath: 'group/a' },
+          targetBranch: 'main',
+          reviewers: {
+            nodes: [...reviewers].map(([username, reviewState]) => ({
+              id: `gid://gitlab/User/${username}`,
+              username,
+              type: 'HUMAN',
+              bot: false,
+              mergeRequestInteraction: { reviewState, approved: reviewState === 'APPROVED' },
+            })),
+            pageInfo,
+          },
+          approvedBy: { nodes: [], pageInfo },
+          discussions: { nodes: [], pageInfo },
+        },
+      },
+    }));
+    const { app } = await watchedTargets([projectA], {
+      status: forge,
+      viewerID: async () => 'gid://gitlab/User/pedro',
+    });
+    const refresh = async () => {
+      await app.refresh();
+      await settle();
+      return (await app.feedback()).items.filter((item) => item.kind === 'changes-requested');
+    };
+
+    // Viewer requests changes -> suppressed (no inbox item, no toast, no passive context).
+    reviewers.set('pedro', 'REQUESTED_CHANGES');
+    expect(await refresh()).toEqual([]);
+    expect(app.notices()).toEqual([]);
+    expect(app.passive).toEqual([]);
+
+    // Another reviewer requests changes while viewer's request is still active -> announced.
+    reviewers.set('alice', 'REQUESTED_CHANGES');
+    expect(await refresh()).toMatchObject([
+      {
+        kind: 'changes-requested',
+        url: projectA,
+        title: '@alice requested changes on !1',
+        reviewers: ['alice'],
+        requesterID: 'gid://gitlab/User/alice',
+      },
+    ]);
+
+    // When Alice clears while viewer's request remains active -> Alice's item settles.
+    reviewers.set('alice', 'APPROVED');
+    expect(await refresh()).toEqual([]);
+    await app.cleanup();
+  });
+
+  test('does not resurrect a changes-requested notification if the target is removed while viewerID resolves', async () => {
+    const { GitLabForge } = await import('./adapters/gitlab/adapter');
+    let reviewState = 'UNREVIEWED';
+    const pageInfo = { hasNextPage: false, endCursor: null };
+    const forge = new GitLabForge(async () => ({
+      p0: {
+        mergeRequest: {
+          iid: '1',
+          title: 'An MR',
+          webUrl: projectA,
+          state: 'opened',
+          draft: false,
+          conflicts: false,
+          approved: false,
+          approvalsRequired: 1,
+          detailedMergeStatus: 'MERGEABLE',
+          targetProject: { fullPath: 'group/a' },
+          targetBranch: 'main',
+          reviewers: {
+            nodes: [
+              {
+                id: 'gid://gitlab/User/alice',
+                username: 'alice',
+                type: 'HUMAN',
+                bot: false,
+                mergeRequestInteraction: { reviewState, approved: false },
+              },
+            ],
+            pageInfo,
+          },
+          approvedBy: { nodes: [], pageInfo },
+          discussions: { nodes: [], pageInfo },
+        },
+      },
+    }));
+    let resolveViewer!: (id: string | undefined) => void;
+    const viewerGate = new Promise<string | undefined>((resolve) => {
+      resolveViewer = resolve;
+    });
+    const { app } = await watchedTargets([projectA], {
+      status: forge,
+      viewerID: () => viewerGate,
+    });
+    reviewState = 'REQUESTED_CHANGES';
+    const refreshing = app.refresh();
+    await settle();
+    await app.set({ target: 'none' });
+    resolveViewer('gid://gitlab/User/pedro');
+    await refreshing;
+    await settle();
+    expect((await app.feedback()).items).toEqual([]);
     await app.cleanup();
   });
 
@@ -482,7 +643,16 @@ describe('PR/MR status lifecycle', () => {
     };
     reviewID = 'first';
     const original = await refresh();
-    expect(original).toMatchObject([{ kind: 'changes-requested', url }]);
+    expect(original).toMatchObject([
+      {
+        kind: 'changes-requested',
+        url,
+        title: '@alice requested changes on #1',
+        reviewers: ['alice'],
+        requesterID: 'user:alice',
+        changeReviewID: 'first',
+      },
+    ]);
     pending = [team];
     expect(await refresh()).toEqual(original);
     incomplete = true;
@@ -495,8 +665,329 @@ describe('PR/MR status lifecycle', () => {
     expect(await refresh()).toEqual([]);
     reviewID = 'second';
     const next = await refresh();
-    expect(next).toMatchObject([{ kind: 'changes-requested', url }]);
+    expect(next).toMatchObject([
+      {
+        kind: 'changes-requested',
+        url,
+        title: '@alice requested changes on #1',
+        reviewers: ['alice'],
+        requesterID: 'user:alice',
+        changeReviewID: 'second',
+      },
+    ]);
     expect(next[0].id).not.toBe(original[0].id);
+    await app.cleanup();
+  });
+
+  test('ignores the signed-in viewer requesting changes on GitHub while notifying on other reviewers', async () => {
+    const { GitHubForge } = await import('./adapters/github/adapter');
+    const url = 'https://github.com/group/a/pull/1';
+    const account = (login: string) => ({ __typename: 'User', id: `user:${login}`, login });
+    const reviews: Array<{
+      id: string;
+      state: string;
+      author: { __typename: string; id: string; login: string };
+    }> = [];
+    const pageInfo = { hasNextPage: false, endCursor: null };
+    const forge = new GitHubForge(async () => ({
+      repository: {
+        pullRequest: {
+          number: 1,
+          title: 'A PR',
+          url,
+          state: 'OPEN',
+          isDraft: false,
+          mergeable: 'MERGEABLE',
+          reviewDecision: reviews.length ? 'CHANGES_REQUESTED' : 'REVIEW_REQUIRED',
+          baseRepository: { nameWithOwner: 'group/a' },
+          baseRefName: 'main',
+          reviewRequests: { nodes: [], pageInfo },
+          latestOpinionatedReviews: { nodes: [...reviews], pageInfo },
+          reviewThreads: { nodes: [], pageInfo },
+          commits: { nodes: [] },
+        },
+      },
+    }));
+    const { app } = await watchedTargets([url], {
+      status: forge,
+      viewerID: async () => 'user:pedro',
+    });
+    const refresh = async () => {
+      await app.refresh();
+      await settle();
+      return (await app.feedback()).items.filter((item) => item.kind === 'changes-requested');
+    };
+
+    reviews.push({ id: 'r-self', state: 'CHANGES_REQUESTED', author: account('pedro') });
+    expect(await refresh()).toEqual([]);
+
+    reviews.push({ id: 'r-bob', state: 'CHANGES_REQUESTED', author: account('bob') });
+    expect(await refresh()).toMatchObject([
+      {
+        kind: 'changes-requested',
+        url,
+        title: '@bob requested changes on #1',
+        reviewers: ['bob'],
+        requesterID: 'user:bob',
+        changeReviewID: 'r-bob',
+      },
+    ]);
+
+    // A second reviewer requests changes concurrently -> both items coexist (newest first).
+    reviews.push({ id: 'r-carol-1', state: 'CHANGES_REQUESTED', author: account('carol') });
+    expect((await refresh()).map((item) => item.title)).toEqual([
+      '@carol requested changes on #1',
+      '@bob requested changes on #1',
+    ]);
+
+    // Bob submits a newer CHANGES_REQUESTED review -> supersedes Bob's older item without touching Carol's.
+    reviews[1] = { id: 'r-bob-2', state: 'CHANGES_REQUESTED', author: account('bob') };
+    expect(await refresh()).toMatchObject([
+      { title: '@bob requested changes on #1', changeReviewID: 'r-bob-2' },
+      { title: '@carol requested changes on #1', changeReviewID: 'r-carol-1' },
+    ]);
+
+    // An id-less reviewer submitting a newer CHANGES_REQUESTED review supersedes by username.
+    reviews.push({
+      id: 'r-dave-1',
+      state: 'CHANGES_REQUESTED',
+      author: { __typename: 'User', id: '', login: 'dave' },
+    });
+    expect((await refresh()).map((item) => item.title)).toContain('@dave requested changes on #1');
+    reviews[reviews.length - 1] = {
+      id: 'r-dave-2',
+      state: 'CHANGES_REQUESTED',
+      author: { __typename: 'User', id: '', login: 'dave' },
+    };
+    const daveItems = (await refresh()).filter((item) => item.reviewers?.includes('dave'));
+    expect(daveItems).toMatchObject([
+      { title: '@dave requested changes on #1', changeReviewID: 'r-dave-2' },
+    ]);
+    await app.cleanup();
+  });
+
+  test('names GitLab Duo when it requests changes and drops stale queued change-request events on retry', async () => {
+    const { GitLabForge } = await import('./adapters/gitlab/adapter');
+    let duoState = 'UNREVIEWED';
+    const pageInfo = { hasNextPage: false, endCursor: null };
+    const forge = new GitLabForge(async () => ({
+      p0: {
+        mergeRequest: {
+          iid: '1',
+          title: 'An MR',
+          webUrl: projectA,
+          state: 'opened',
+          draft: false,
+          conflicts: false,
+          approved: false,
+          approvalsRequired: 1,
+          detailedMergeStatus: 'MERGEABLE',
+          targetProject: { fullPath: 'group/a' },
+          targetBranch: 'main',
+          reviewers: {
+            nodes: [
+              {
+                id: 'gid://gitlab/User/duo',
+                username: 'GitLabDuo',
+                type: 'DUO_CODE_REVIEW_BOT',
+                bot: true,
+                mergeRequestInteraction: { reviewState: duoState, approved: false },
+              },
+            ],
+            pageInfo,
+          },
+          approvedBy: { nodes: [], pageInfo },
+          discussions: { nodes: [], pageInfo },
+        },
+      },
+    }));
+    const storage = new Map<string, unknown>();
+    const { app } = await watchedTargets([projectA], { status: forge, storage });
+    duoState = 'REQUESTED_CHANGES';
+    await app.refresh();
+    await settle();
+    expect((await app.feedback()).items).toMatchObject([
+      {
+        kind: 'changes-requested',
+        url: projectA,
+        title: 'GitLab Duo requested changes on !1',
+        reviewers: ['GitLabDuo'],
+      },
+    ]);
+
+    // Simulate a queued event whose requester already cleared while another requester remains active.
+    const recordKey = [...storage.keys()].find((key) => key.startsWith('status/lifecycle/'))!;
+    const storedRecord = storage.get(recordKey) as {
+      pending: unknown[];
+      changeRequesters?: string[];
+      changesRequested?: boolean;
+    };
+    storage.set(recordKey, {
+      ...storedRecord,
+      changesRequested: true,
+      changeRequesters: ['id:gid://gitlab/User/duo'],
+      pending: [
+        {
+          kind: 'changes-requested',
+          id: 'stale-alice-event',
+          detectedAt: 1000,
+          requester: { id: 'gid://gitlab/User/alice', username: 'alice' },
+        },
+      ],
+    });
+    await app.refresh();
+    await settle();
+    expect((await app.feedback()).items.some((item) => item.id === 'stale-alice-event')).toBe(
+      false,
+    );
+    await app.cleanup();
+  });
+
+  test('reports a known GitLab change requester even when another reviewer reviewState is null', async () => {
+    const { GitLabForge } = await import('./adapters/gitlab/adapter');
+    const reviewers = new Map<string, string | null>([
+      ['alice', 'UNREVIEWED'],
+      ['bob', 'UNREVIEWED'],
+    ]);
+    const pageInfo = { hasNextPage: false, endCursor: null };
+    const forge = new GitLabForge(async () => ({
+      p0: {
+        mergeRequest: {
+          iid: '1',
+          title: 'An MR',
+          webUrl: projectA,
+          state: 'opened',
+          draft: false,
+          conflicts: false,
+          approved: false,
+          approvalsRequired: 1,
+          detailedMergeStatus: 'MERGEABLE',
+          targetProject: { fullPath: 'group/a' },
+          targetBranch: 'main',
+          reviewers: {
+            nodes: [...reviewers].map(([username, reviewState]) => ({
+              id: `gid://gitlab/User/${username}`,
+              username,
+              type: 'HUMAN',
+              bot: false,
+              mergeRequestInteraction: { reviewState, approved: reviewState === 'APPROVED' },
+            })),
+            pageInfo,
+          },
+          approvedBy: { nodes: [], pageInfo },
+          discussions: { nodes: [], pageInfo },
+        },
+      },
+    }));
+    const { app } = await watchedTargets([projectA], { status: forge });
+    const refresh = async () => {
+      await app.refresh();
+      await settle();
+      return (await app.feedback()).items.filter((item) => item.kind === 'changes-requested');
+    };
+
+    // Baseline established with no requests; next lookup identifies Alice while Bob's state is null.
+    reviewers.set('alice', 'REQUESTED_CHANGES');
+    reviewers.set('bob', null);
+    const partial = await refresh();
+    expect(partial).toMatchObject([
+      {
+        kind: 'changes-requested',
+        url: projectA,
+        title: '@alice requested changes on !1',
+        reviewers: ['alice'],
+        requesterID: 'gid://gitlab/User/alice',
+      },
+    ]);
+    // Repeating the partial lookup does not re-notify; clearing Alice waits for a complete lookup.
+    expect(await refresh()).toEqual(partial);
+    reviewers.set('alice', 'UNREVIEWED');
+    expect(await refresh()).toEqual(partial);
+    reviewers.set('bob', 'UNREVIEWED');
+    expect(await refresh()).toEqual([]);
+    await app.cleanup();
+  });
+
+  test('skips an obsolete queued change-request event so retrying after a newer review only notifies once', async () => {
+    const { GitHubForge } = await import('./adapters/github/adapter');
+    const url = 'https://github.com/group/a/pull/1';
+    const account = (login: string) => ({ __typename: 'User', id: `user:${login}`, login });
+    let reviewID: string | undefined;
+    let failViewer = false;
+    const pageInfo = { hasNextPage: false, endCursor: null };
+    const forge = new GitHubForge(async () => ({
+      repository: {
+        pullRequest: {
+          number: 1,
+          title: 'A PR',
+          url,
+          state: 'OPEN',
+          isDraft: false,
+          mergeable: 'MERGEABLE',
+          reviewDecision: reviewID ? 'CHANGES_REQUESTED' : 'REVIEW_REQUIRED',
+          baseRepository: { nameWithOwner: 'group/a' },
+          baseRefName: 'main',
+          reviewRequests: { nodes: [], pageInfo },
+          latestOpinionatedReviews: {
+            nodes: reviewID
+              ? [{ id: reviewID, state: 'CHANGES_REQUESTED', author: account('alice') }]
+              : [],
+            pageInfo,
+          },
+          reviewThreads: { nodes: [], pageInfo },
+          commits: { nodes: [] },
+        },
+      },
+    }));
+    const { app } = await watchedTargets([url], {
+      status: forge,
+      viewerID: async () => {
+        if (failViewer) throw new Error('temporary viewer lookup error');
+        return 'user:pedro';
+      },
+    });
+
+    const infoNotices = () =>
+      (
+        app.notices() as Array<{
+          variant?: string;
+          title?: string;
+          message?: string;
+          sessionID?: string;
+        }>
+      ).filter((notice) => notice.variant === 'info');
+
+    // Queue r1 while delivery fails transiently so r1 stays pending.
+    failViewer = true;
+    reviewID = 'r1';
+    await app.refresh();
+    await settle();
+    expect((await app.feedback()).items).toEqual([]);
+    expect(infoNotices()).toEqual([]);
+
+    // Alice submits r2 before delivery succeeds -> only r2 is published and only one info notice fires.
+    failViewer = false;
+    reviewID = 'r2';
+    await app.refresh();
+    await settle();
+    expect((await app.feedback()).items).toMatchObject([
+      {
+        kind: 'changes-requested',
+        url,
+        title: '@alice requested changes on #1',
+        reviewers: ['alice'],
+        requesterID: 'user:alice',
+        changeReviewID: 'r2',
+      },
+    ]);
+    expect(infoNotices()).toEqual([
+      {
+        sessionID: 'one',
+        title: '@alice requested changes on #1',
+        message: 'New pull request update in /forge-feedback.',
+        variant: 'info',
+      },
+    ]);
     await app.cleanup();
   });
 
