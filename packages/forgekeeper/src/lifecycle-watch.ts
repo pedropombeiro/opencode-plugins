@@ -98,6 +98,7 @@ export interface LifecycleRecord {
   mergeBlocked?: MergeBlockerReason | 'none';
   mergeBlockedCycles?: number;
   readyToMerge?: boolean;
+  readyToMergeMode?: ReadyToMergeMode;
   readyToMergeCycles?: number;
   // Absent in records from before Forgekeeper watched pipelines, whose next
   // lookup only records the pipeline.
@@ -181,6 +182,36 @@ function shouldEmitMergeBlocked(
   return previous?.mergeBlocked !== observedBlocker;
 }
 
+function previousReadyState(
+  previous: LifecycleRecord | undefined,
+): ReadyToMergeMode | 'none' | undefined {
+  if (!previous || previous.readyToMerge === undefined) return undefined;
+  if (!previous.readyToMerge) return 'none';
+  return previous.readyToMergeMode ?? 'auto-merge';
+}
+
+function shouldEmitReadyToMerge(
+  previous: LifecycleRecord | undefined,
+  observedState: ReadyToMergeMode | 'none' | undefined,
+  observedReady: boolean | undefined,
+): boolean {
+  if (observedState !== undefined) {
+    if (observedState === 'none') return false;
+    return previousReadyState(previous) !== observedState;
+  }
+  return observedReady === true && previous?.readyToMerge !== true;
+}
+
+function nextReadyMode(
+  observedState: ReadyToMergeMode | 'none' | undefined,
+  readyToMerge: boolean | undefined,
+  previousMode: ReadyToMergeMode | undefined,
+): ReadyToMergeMode | undefined {
+  if (observedState === 'none') return undefined;
+  if (observedState !== undefined) return observedState;
+  return readyToMerge ? previousMode : undefined;
+}
+
 // The session's records after a lookup of its targets. Returns a record for
 // each request. A request without a record gets one without events.
 export function observe(
@@ -227,6 +258,11 @@ export function observe(
         ? traitsOf(request).readyToMerge?.(request)
         : observedReadyState !== 'none';
     const readyToMerge = observedReady ?? previous?.readyToMerge;
+    const readyToMergeMode = nextReadyMode(
+      observedReadyState,
+      readyToMerge,
+      previous?.readyToMergeMode,
+    );
     let readyToMergeCycles = previous?.readyToMergeCycles ?? 0;
     const pending = [...(previous?.pending ?? [])];
     const add = (kind: LifecycleKind, id: string, extra: Partial<LifecycleEvent> = {}) => {
@@ -292,7 +328,7 @@ export function observe(
         },
       );
     }
-    if (observedReady === true && previous?.readyToMerge !== true) {
+    if (shouldEmitReadyToMerge(previous, observedReadyState, observedReady)) {
       readyToMergeCycles++;
       const readyMode =
         observedReadyState && observedReadyState !== 'none' ? observedReadyState : undefined;
@@ -315,6 +351,7 @@ export function observe(
       ...(mergeBlocked === undefined ? {} : { mergeBlocked }),
       ...(mergeBlockedCycles ? { mergeBlockedCycles } : {}),
       ...(readyToMerge === undefined ? {} : { readyToMerge }),
+      ...(readyToMergeMode ? { readyToMergeMode } : {}),
       ...(readyToMergeCycles ? { readyToMergeCycles } : {}),
       ci,
       targetProject: request.targetProject,

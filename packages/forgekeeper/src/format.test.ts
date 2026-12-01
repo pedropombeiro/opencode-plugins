@@ -320,32 +320,45 @@ describe('footerSegments', () => {
       lookup: { kind: 'found', explicitTarget: true, requests },
       loading: false,
     });
-    expect(
-      text(
-        targets([
-          mr({
-            iid: '10',
-            approvalRequirementsSatisfied: true,
-            autoMergeEnabled: false,
-            autoMergeAvailable: false,
-            canMerge: true,
-            mergeStatus: 'MERGEABLE',
-            pipeline: { status: 'SUCCESS', label: 'passed' },
-            unresolvedThreads: 0,
-          }),
-          mr({
-            iid: '11',
-            approvalRequirementsSatisfied: true,
-            autoMergeEnabled: false,
-            autoMergeAvailable: true,
-            canMerge: true,
-            mergeStatus: 'CI_STILL_RUNNING',
-            pipeline: { status: 'RUNNING', label: 'running' },
-            unresolvedThreads: 0,
-          }),
-        ]),
-      ),
-    ).toContain('2 ready to merge');
+    const mixedSummary = text(
+      targets([
+        mr({
+          iid: '10',
+          approvalRequirementsSatisfied: true,
+          autoMergeEnabled: false,
+          autoMergeAvailable: false,
+          canMerge: true,
+          mergeStatus: 'MERGEABLE',
+          pipeline: { status: 'SUCCESS', label: 'passed' },
+          unresolvedThreads: 0,
+        }),
+        mr({
+          iid: '11',
+          approvalRequirementsSatisfied: true,
+          autoMergeEnabled: false,
+          autoMergeAvailable: true,
+          canMerge: true,
+          mergeStatus: 'CI_STILL_RUNNING',
+          pipeline: { status: 'RUNNING', label: 'running' },
+          unresolvedThreads: 0,
+        }),
+        mr({
+          iid: '12',
+          approvalRequirementsSatisfied: true,
+          autoMergeEnabled: false,
+          autoMergeAvailable: false,
+          canMerge: false,
+          mergeStatus: 'MERGEABLE',
+          pipeline: { status: 'SUCCESS', label: 'passed' },
+          unresolvedThreads: 0,
+        }),
+      ]),
+    );
+    expect(mixedSummary).toContain('1 ready to merge');
+    expect(mixedSummary).toContain('1 needs maintainer merge');
+    expect(mixedSummary).toContain('1 needs auto-merge');
+    expect(mixedSummary).not.toContain('2 ready to merge');
+    expect(mixedSummary).not.toContain('3 ready to merge');
     expect(
       text(
         targets([

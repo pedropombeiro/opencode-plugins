@@ -15,6 +15,8 @@ import {
   newestRequestsFirst,
   readyToMerge,
   readyToMergeState,
+  requestReadyToMerge,
+  requestReadyToMergeState,
   reviewIndicators,
   waitingOn,
 } from './legacy.ts';
@@ -218,6 +220,9 @@ describe('legacy GitLab approval status & readiness projections', () => {
     expect(readyToMergeState({ ...running, autoMergeAvailable: true, canMerge: true })).toBe(
       'auto-merge',
     );
+    expect(requestReadyToMerge({ ...base, autoMergeAvailable: false, canMerge: true })).toBe(true);
+    expect(requestReadyToMerge(githubPr())).toBeUndefined();
+    expect(requestReadyToMergeState(githubPr())).toBeUndefined();
   });
 
   test('autoMergeDetail, approvalCount, waitingOn, and reviewIndicators', () => {

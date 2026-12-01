@@ -490,6 +490,96 @@ describe('observe', () => {
       { kind: 'ready-to-merge', readyMode: 'maintainer-merge' },
     ]);
   });
+
+  test('supersedes ready-to-merge when mode changes from auto-merge to merge without duplicating subsequent polls', () => {
+    const base = {
+      draft: false,
+      approved: true,
+      hasApprovals: true,
+      approvalRequirementsSatisfied: true,
+      reviewersComplete: true,
+      approvalsComplete: true,
+      autoMergeEnabled: false,
+      unresolvedThreads: 0,
+      threadsComplete: true,
+    };
+    const autoMerge = mr('1', {
+      ...base,
+      conflictsKnown: true,
+      mergeStatus: 'CI_STILL_RUNNING',
+      pipeline: { status: 'RUNNING', label: 'running' },
+      canMerge: true,
+      autoMergeAvailable: true,
+    });
+    const mergeNow = mr('1', {
+      ...base,
+      conflictsKnown: true,
+      mergeStatus: 'MERGEABLE',
+      pipeline: { status: 'SUCCESS', label: 'passed' },
+      canMerge: true,
+      autoMergeAvailable: false,
+    });
+    const checking = mr('1', {
+      ...base,
+      conflictsKnown: false,
+      mergeStatus: 'CHECKING',
+      pipeline: { status: 'SUCCESS', label: 'passed' },
+    });
+
+    const record = run([autoMerge], [mergeNow], [mergeNow], [checking], [mergeNow]).get(
+      autoMerge.url,
+    )!;
+    expect(record.readyToMerge).toBe(true);
+    expect(record.readyToMergeMode).toBe('merge');
+    expect(record.readyToMergeCycles).toBe(2);
+    expect(record.pending).toMatchObject([
+      { kind: 'ready-to-merge', readyMode: 'auto-merge' },
+      { kind: 'ready-to-merge', readyMode: 'merge' },
+    ]);
+
+    // Legacy records without readyToMergeMode treat readyToMerge=true as 'auto-merge'.
+    const legacy = {
+      ...run([autoMerge]).get(autoMerge.url)!,
+      pending: [],
+      readyToMergeMode: undefined,
+    };
+    const [sameLegacy] = observe(
+      'one',
+      [autoMerge],
+      new Map([[autoMerge.url, legacy]]),
+      reference,
+      2,
+    );
+    expect(sameLegacy.pending).toEqual([]);
+    const [upgradedLegacy] = observe(
+      'one',
+      [mergeNow],
+      new Map([[autoMerge.url, legacy]]),
+      reference,
+      3,
+    );
+    expect(upgradedLegacy.pending).toMatchObject([{ kind: 'ready-to-merge', readyMode: 'merge' }]);
+
+    // Cleanup settles an auto-merge item once GitLab offers only Merge, and keeps it while unchanged or checking.
+    expect(
+      settledFeedback(
+        { url: autoMerge.url, kind: 'ready-to-merge', readyMode: 'auto-merge' },
+        { kind: 'found', requests: [mergeNow] },
+      ),
+    ).toBe(true);
+    expect(
+      settledFeedback(
+        { url: autoMerge.url, kind: 'ready-to-merge', readyMode: 'merge' },
+        { kind: 'found', requests: [mergeNow] },
+      ),
+    ).toBe(false);
+    expect(
+      settledFeedback(
+        { url: autoMerge.url, kind: 'ready-to-merge', readyMode: 'merge' },
+        { kind: 'found', requests: [checking] },
+      ),
+    ).toBe(false);
+  });
 });
 
 describe('createLifecycleWatcher', () => {

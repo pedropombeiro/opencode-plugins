@@ -219,6 +219,14 @@ export function createLifecycleNotifications(
     return true;
   }
 
+  function isReadyToMergeCurrent(record: LifecycleRecord, event: LifecycleEvent): boolean {
+    if (record.state !== 'opened' || record.readyToMerge !== true) return false;
+    if (event.readyMode && record.readyToMergeMode && record.readyToMergeMode !== event.readyMode) {
+      return false;
+    }
+    return true;
+  }
+
   async function record(
     record: LifecycleRecord,
     event: LifecycleEvent,
@@ -234,7 +242,7 @@ export function createLifecycleNotifications(
     )
       return;
     if (event.kind === 'merge-blocked' && !isMergeBlockedCurrent(record, event)) return;
-    if (event.kind === 'ready-to-merge' && record.readyToMerge !== true) return;
+    if (event.kind === 'ready-to-merge' && !isReadyToMergeCurrent(record, event)) return;
     const still = new Set(record.ci ? failureKeys(record.ci) : []);
     if (
       event.kind === 'ci-failed' &&
@@ -301,6 +309,7 @@ export function createLifecycleNotifications(
       id: event.id,
       kind: event.kind,
       ...(event.blocker ? { mergeBlocker: event.blocker } : {}),
+      ...(event.readyMode ? { readyMode: event.readyMode } : {}),
       sessionID: record.sessionID,
       url: record.url,
       title,

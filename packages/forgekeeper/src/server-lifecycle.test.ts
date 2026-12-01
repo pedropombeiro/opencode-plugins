@@ -148,6 +148,7 @@ describe('PR/MR status lifecycle', () => {
       expect((await maintainerApp.feedback()).items).toMatchObject([
         {
           kind: 'ready-to-merge',
+          readyMode: 'maintainer-merge',
           title: '!1 is ready to merge (maintainer required)',
           details: [
             'All merge requirements are met, but your account does not have permission to merge. Ask a maintainer to merge it.',
@@ -158,6 +159,66 @@ describe('PR/MR status lifecycle', () => {
       ]);
     } finally {
       await maintainerApp.cleanup();
+    }
+  });
+
+  test('supersedes Set to auto-merge with ready to merge after CI passes and avoids duplicates', async () => {
+    const forge = new StatusForge();
+    const base = {
+      draft: false,
+      approved: true,
+      hasApprovals: true,
+      approvalRequirementsSatisfied: true,
+      approvalsLeft: 0,
+      reviewersComplete: true,
+      approvalsComplete: true,
+      threadsComplete: true,
+      unresolvedThreads: 0,
+      autoMergeEnabled: false,
+    };
+    forge.set('group/a', '1', {
+      ...base,
+      mergeStatus: 'CI_STILL_RUNNING',
+      pipeline: { status: 'RUNNING', label: 'running' },
+      canMerge: true,
+      autoMergeAvailable: true,
+    });
+    const { app } = await watchedTargets([projectA], { status: forge });
+    try {
+      const [first] = (await app.feedback()).items;
+      expect(first).toMatchObject({
+        kind: 'ready-to-merge',
+        readyMode: 'auto-merge',
+        title: '!1 is ready to set to auto-merge',
+        details: ['Open the merge request and select Set to auto-merge.'],
+      });
+
+      // CI passes and GitLab now offers only immediate Merge.
+      forge.set('group/a', '1', {
+        ...base,
+        mergeStatus: 'MERGEABLE',
+        pipeline: { status: 'SUCCESS', label: 'passed' },
+        canMerge: true,
+        autoMergeAvailable: false,
+      });
+      await app.refresh();
+      await settle();
+      const afterCi = (await app.feedback()).items;
+      expect(afterCi).toHaveLength(1);
+      expect(afterCi[0]).toMatchObject({
+        kind: 'ready-to-merge',
+        readyMode: 'merge',
+        title: '!1 is ready to merge',
+        details: ['Open the merge request and select Merge.'],
+      });
+      expect(afterCi[0].id).not.toBe(first.id);
+
+      // A second MERGEABLE poll produces no duplicate or replacement item.
+      await app.refresh();
+      await settle();
+      expect((await app.feedback()).items.map(({ id }) => id)).toEqual([afterCi[0].id]);
+    } finally {
+      await app.cleanup();
     }
   });
 

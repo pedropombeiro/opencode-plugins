@@ -125,6 +125,9 @@ function targetsSummary(requests: ReviewRequest[]): Segment[] {
   const readyStates = open
     .map((request) => traitsOf(request).readyToMergeState?.(request))
     .filter((state): state is ReadyToMergeMode => state !== undefined && state !== 'none');
+  const mergeReady = readyStates.filter((state) => state === 'merge').length;
+  const maintainerReady = readyStates.filter((state) => state === 'maintainer-merge').length;
+  const autoMergeReady = readyStates.filter((state) => state === 'auto-merge').length;
   if (threadBlocked)
     segments.push({
       text: `${threadBlocked} ${threadBlocked === 1 ? 'needs' : 'need'} threads resolved`,
@@ -132,17 +135,24 @@ function targetsSummary(requests: ReviewRequest[]): Segment[] {
       tone: 'warning',
       essential: true,
     });
-  if (readyStates.length) {
-    const autoMergeOnly = readyStates.every((state) => state === 'auto-merge');
-    const verb = readyStates.length === 1 ? 'needs' : 'need';
+  if (mergeReady)
     segments.push({
-      text: autoMergeOnly
-        ? `${readyStates.length} ${verb} auto-merge`
-        : `${readyStates.length} ready to merge`,
+      text: `${mergeReady} ready to merge`,
       tone: 'warning',
       essential: true,
     });
-  }
+  if (maintainerReady)
+    segments.push({
+      text: `${maintainerReady} ${maintainerReady === 1 ? 'needs' : 'need'} maintainer merge`,
+      tone: 'warning',
+      essential: true,
+    });
+  if (autoMergeReady)
+    segments.push({
+      text: `${autoMergeReady} ${autoMergeReady === 1 ? 'needs' : 'need'} auto-merge`,
+      tone: 'warning',
+      essential: true,
+    });
   if (blocked)
     segments.push({
       text: `${blocked} merge blocked`,
