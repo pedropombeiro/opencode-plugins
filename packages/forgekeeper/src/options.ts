@@ -287,7 +287,7 @@ class Reader {
         ) {
           this.ignore(
             path,
-            'needs an exact host and project list, and action "investigate"',
+            'needs an exact host, valid projects, and action "investigate"',
             'no rule',
           );
           return;
@@ -301,7 +301,9 @@ class Reader {
         rules.push({
           on: 'job-failed',
           host: (rule.host as string).toLowerCase(),
-          projects: [...new Set(rule.projects as string[])],
+          projects: [
+            ...new Set((rule.projects as string[]).map((project) => project.toLowerCase())),
+          ],
           ...(excluded ? { excludeProjects: excluded } : {}),
           ...(authors ? { authors } : {}),
           action: 'investigate',
@@ -318,7 +320,7 @@ class Reader {
       ) {
         this.ignore(
           path,
-          'needs an exact host, project and reviewer lists, and action "prepare"',
+          'needs an exact host, valid projects, exact reviewers, and action "prepare"',
           'no rule',
         );
         return;
@@ -332,7 +334,7 @@ class Reader {
       rules.push({
         on: 'review',
         host: (rule.host as string).toLowerCase(),
-        projects: [...new Set(rule.projects as string[])],
+        projects: [...new Set((rule.projects as string[]).map((project) => project.toLowerCase()))],
         ...(excluded ? { excludeProjects: excluded } : {}),
         reviewers: [...new Set(rule.reviewers.map((name) => name.toLowerCase()))],
         ...(authors ? { authors } : {}),
@@ -344,10 +346,11 @@ class Reader {
     return { rules };
   }
 
-  // The rule's exact `excludeProjects`, undefined when unset, null when invalid.
+  // The rule's exact `excludeProjects`, lowercase, undefined when unset, null when invalid.
   excludeProjects(path: string, rule: Source): string[] | undefined | null {
-    if (!('excludeProjects' in rule)) return undefined;
-    if (exactList(rule.excludeProjects, PROJECT)) return [...new Set(rule.excludeProjects)];
+    if (rule.excludeProjects === undefined) return undefined;
+    if (exactList(rule.excludeProjects, PROJECT))
+      return [...new Set(rule.excludeProjects.map((project) => project.toLowerCase()))];
     this.ignore(path, 'excludeProjects must be a nonempty list of exact projects', 'no rule');
     return null;
   }
@@ -513,8 +516,8 @@ export function coversProject(
   if (rule.excludeProjects?.some((entry) => entry.toLowerCase() === path)) return false;
   return rule.projects.some((raw) => {
     const entry = raw.toLowerCase();
-    return entry === '*' || entry.endsWith('/*')
-      ? path.startsWith(entry.slice(0, -1))
-      : entry === path;
+    if (entry === '*') return true;
+    if (entry.endsWith('/*')) return path.startsWith(entry.slice(0, -1));
+    return entry === path;
   });
 }

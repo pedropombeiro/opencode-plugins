@@ -14,11 +14,16 @@ import { MAX_PREPARATION_PROMPT } from './review-preparation';
 import { deferred, until } from './testing';
 
 describe('review automation', () => {
-  test('matches only exact hosts and projects', () => {
+  test('matches exact hosts and project patterns, applying excludeProjects per rule', () => {
     const ref = { forge: 'gitlab' as const, host: 'gitlab.com', project: 'team/project', iid: '1' };
     expect(automationReviewers([rule], ref)).toEqual(['gitlabduo']);
     expect(automationReviewers([rule], { ...ref, host: 'other.example.com' })).toEqual([]);
     expect(automationReviewers([rule], { ...ref, project: 'team/project-fork' })).toEqual([]);
+    const wildcard = { ...rule, projects: ['*'], excludeProjects: ['team/secret'] };
+    const secretRef = { ...ref, project: 'team/secret' };
+    expect(automationReviewers([wildcard], secretRef)).toEqual([]);
+    const groupRule = { ...rule, projects: ['team/*'], reviewers: ['otherbot'] };
+    expect(automationReviewers([wildcard, groupRule], secretRef)).toEqual(['otherbot']);
   });
 
   test('does nothing without explicit automation rules', async () => {
