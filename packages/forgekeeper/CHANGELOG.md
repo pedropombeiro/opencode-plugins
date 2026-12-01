@@ -1,5 +1,14 @@
 # Changelog
 
+## [6.3.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.3.0...opencode-forgekeeper-6.3.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **forgekeeper:** ignore self-requested changes and track requesters per reviewer ([#258](https://github.com/pedropombeiro/opencode-plugins/issues/258)) ([5715059](https://github.com/pedropombeiro/opencode-plugins/commit/5715059d1e23ac281aa35659ebc9c1b22d2073e4))
+* **forgekeeper:** keep passive feedback from starting a model step ([#254](https://github.com/pedropombeiro/opencode-plugins/issues/254)) ([8fc0fb2](https://github.com/pedropombeiro/opencode-plugins/commit/8fc0fb25fbc7e561afa873153095114ad42dfbe4))
+* **forgekeeper:** notify when GitLab MR becomes mergeable without auto-merge strategies ([#257](https://github.com/pedropombeiro/opencode-plugins/issues/257)) ([24564a7](https://github.com/pedropombeiro/opencode-plugins/commit/24564a726ad8636eb5362af20f651110099eeaca))
+
 ## [6.3.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.2.1...opencode-forgekeeper-6.3.0) (2026-12-01)
 
 
