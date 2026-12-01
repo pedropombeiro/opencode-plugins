@@ -1,6 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import { checks, classifyGitLabError, createGitHubSource, createGitLabSource } from './sources.ts';
-import { ForgeError, parseGitHubUrl, parseGitLabUrl, parseReviewUrl } from './types.ts';
+import {
+  changeRequestersComplete,
+  changeRequestersOf,
+  ForgeError,
+  parseGitHubUrl,
+  parseGitLabUrl,
+  parseReviewUrl,
+} from './types.ts';
 
 function gitlabMrNode(overrides: Record<string, unknown> = {}) {
   return {
@@ -613,6 +620,48 @@ describe('createGitLabSource', () => {
     expect(missingState?.changesRequested).toBeUndefined();
     expect(missingState?.changeRequestersComplete).toBe(false);
     expect(missingState?.changeRequesters).toBeUndefined();
+
+    const anonymousRequester = await queryFor({
+      pageInfo: { hasNextPage: false, endCursor: null },
+      nodes: [
+        {
+          id: 'gid://gitlab/User/10',
+          username: 'alice',
+          type: 'HUMAN',
+          bot: false,
+          mergeRequestInteraction: { approved: false, reviewState: 'REQUESTED_CHANGES' },
+        },
+        {
+          username: 'alice',
+          type: 'HUMAN',
+          bot: false,
+          mergeRequestInteraction: { approved: false, reviewState: 'REQUESTED_CHANGES' },
+        },
+        {
+          id: 'gid://gitlab/User/30',
+          username: null,
+          type: 'HUMAN',
+          bot: false,
+          mergeRequestInteraction: { approved: false, reviewState: 'REQUESTED_CHANGES' },
+        },
+      ],
+    }).fetchByProjects([{ host: 'gitlab.example.com', path: 'team/app' }], '12');
+
+    expect(anonymousRequester?.changesRequested).toBe(true);
+    expect(anonymousRequester?.changeRequestersComplete).toBe(false);
+    expect(anonymousRequester?.changeRequesters).toEqual([
+      { id: 'gid://gitlab/User/10', username: 'alice' },
+    ]);
+
+    expect(changeRequestersOf({ ...full!, draft: true })).toEqual([]);
+    expect(changeRequestersComplete({ ...full!, changeRequestersComplete: undefined })).toBe(true);
+    expect(
+      changeRequestersComplete({
+        ...full!,
+        changeRequestersComplete: undefined,
+        reviewersComplete: false,
+      }),
+    ).toBe(false);
   });
 });
 
@@ -814,5 +863,34 @@ describe('createGitHubSource', () => {
     expect(incompleteReviewers?.changesRequested).toBeUndefined();
     expect(incompleteReviewers?.changeRequestersComplete).toBe(false);
     expect(incompleteReviewers?.changeRequesters).toBeUndefined();
+
+    const missingAuthorOrId = await queryFor({
+      reviewDecision: 'CHANGES_REQUESTED',
+      reviewRequests: {
+        nodes: [],
+        pageInfo: { hasNextPage: false, endCursor: null },
+      },
+      latestOpinionatedReviews: {
+        nodes: [
+          {
+            id: null,
+            state: 'CHANGES_REQUESTED',
+            author: { __typename: 'User', id: 'U_ALICE', login: 'alice' },
+          },
+          {
+            id: 'PRR_NO_ID',
+            state: 'CHANGES_REQUESTED',
+            author: { __typename: 'User', login: 'carol' },
+          },
+        ],
+        pageInfo: { hasNextPage: false, endCursor: null },
+      },
+    }).fetchByProjects([{ host: 'github.com', path: 'owner/repo' }], '42');
+
+    expect(missingAuthorOrId?.changesRequested).toBe(true);
+    expect(missingAuthorOrId?.changeRequestersComplete).toBe(false);
+    expect(missingAuthorOrId?.changeRequesters).toEqual([
+      { username: 'carol', reviewID: 'PRR_NO_ID' },
+    ]);
   });
 });

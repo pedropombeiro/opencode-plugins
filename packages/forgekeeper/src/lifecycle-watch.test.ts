@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { settledFeedback } from './feedback-cleanup';
-import type { GitLabMergeRequest, ReviewRequest } from './forge';
+import type { GitHubPullRequest, GitLabMergeRequest, ReviewRequest } from './forge';
 import {
   createLifecycleWatcher,
   observe,
@@ -308,6 +308,91 @@ describe('observe', () => {
       });
       expect(settledFeedback(item, found('r1'))).toBe(false);
       expect(settledFeedback(item, found('r2'))).toBe(true);
+    });
+
+    test('tracks and settles id-less requesters by username and supports legacy GitHub changeReviewIDs', () => {
+      const carol = { username: 'Carol' };
+      const bot = { username: 'lint-bot', bot: true };
+      const records = run(
+        [
+          mr('1', {
+            changesRequested: false,
+            changeRequesters: [],
+            changeRequestersComplete: true,
+          }),
+        ],
+        [
+          mr('1', {
+            changesRequested: true,
+            changeRequesters: [carol, bot],
+            changeRequestersComplete: true,
+          }),
+        ],
+      );
+      expect(events(records)).toEqual([
+        JSON.stringify(['one', mr('1').url, 'changes-requested', 'user:carol', 1]),
+        JSON.stringify(['one', mr('1').url, 'changes-requested', 'bot:lint-bot', 1]),
+      ]);
+
+      const carolItem = {
+        url: mr('1').url,
+        kind: 'changes-requested' as const,
+        reviewers: ['Carol'],
+      };
+      expect(
+        settledFeedback(carolItem, {
+          kind: 'found',
+          requests: [
+            mr('1', {
+              changesRequested: true,
+              changeRequesters: [carol, bot],
+              changeRequestersComplete: true,
+            }),
+          ],
+        }),
+      ).toBe(false);
+      expect(
+        settledFeedback(carolItem, {
+          kind: 'found',
+          requests: [
+            mr('1', {
+              changesRequested: true,
+              changeRequesters: [bot],
+              changeRequestersComplete: true,
+            }),
+          ],
+        }),
+      ).toBe(true);
+
+      const legacyPR = (overrides: Partial<GitHubPullRequest> = {}): GitHubPullRequest => ({
+        forge: 'github',
+        iid: '1',
+        title: 'PR',
+        url: 'https://github.com/g/p/pull/1',
+        state: 'opened',
+        draft: false,
+        conflicts: false,
+        conflictsKnown: true,
+        approved: false,
+        awaitingReviewers: [],
+        reviewersComplete: true,
+        targetProject: 'g/p',
+        targetBranch: 'main',
+        unresolvedThreads: 0,
+        threadsComplete: true,
+        ...overrides,
+      });
+      const legacyRecords = run(
+        [legacyPR({ changesRequested: false })],
+        [legacyPR({ changesRequested: true, changeReviewIDs: ['rev-1'] })],
+        [legacyPR({ changesRequested: false })],
+        [legacyPR({ changesRequested: true, changeReviewIDs: ['rev-1'] })],
+        [legacyPR({ changesRequested: true, changeReviewIDs: ['rev-2'] })],
+      );
+      expect(events(legacyRecords)).toEqual([
+        JSON.stringify(['one', 'https://github.com/g/p/pull/1', 'changes-requested', 1]),
+        JSON.stringify(['one', 'https://github.com/g/p/pull/1', 'changes-requested', 2]),
+      ]);
     });
   });
 

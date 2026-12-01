@@ -715,6 +715,114 @@ describe('PR/MR status lifecycle', () => {
         changeReviewID: 'r-bob',
       },
     ]);
+
+    // A second reviewer requests changes concurrently -> both items coexist (newest first).
+    reviews.push({ id: 'r-carol-1', state: 'CHANGES_REQUESTED', author: account('carol') });
+    expect((await refresh()).map((item) => item.title)).toEqual([
+      '@carol requested changes on #1',
+      '@bob requested changes on #1',
+    ]);
+
+    // Bob submits a newer CHANGES_REQUESTED review -> supersedes Bob's older item without touching Carol's.
+    reviews[1] = { id: 'r-bob-2', state: 'CHANGES_REQUESTED', author: account('bob') };
+    expect(await refresh()).toMatchObject([
+      { title: '@bob requested changes on #1', changeReviewID: 'r-bob-2' },
+      { title: '@carol requested changes on #1', changeReviewID: 'r-carol-1' },
+    ]);
+
+    // An id-less reviewer submitting a newer CHANGES_REQUESTED review supersedes by username.
+    reviews.push({
+      id: 'r-dave-1',
+      state: 'CHANGES_REQUESTED',
+      author: { __typename: 'User', id: '', login: 'dave' },
+    });
+    expect((await refresh()).map((item) => item.title)).toContain('@dave requested changes on #1');
+    reviews[reviews.length - 1] = {
+      id: 'r-dave-2',
+      state: 'CHANGES_REQUESTED',
+      author: { __typename: 'User', id: '', login: 'dave' },
+    };
+    const daveItems = (await refresh()).filter((item) => item.reviewers?.includes('dave'));
+    expect(daveItems).toMatchObject([
+      { title: '@dave requested changes on #1', changeReviewID: 'r-dave-2' },
+    ]);
+    await app.cleanup();
+  });
+
+  test('names GitLab Duo when it requests changes and drops stale queued change-request events on retry', async () => {
+    const { GitLabForge } = await import('./adapters/gitlab/adapter');
+    let duoState = 'UNREVIEWED';
+    const pageInfo = { hasNextPage: false, endCursor: null };
+    const forge = new GitLabForge(async () => ({
+      p0: {
+        mergeRequest: {
+          iid: '1',
+          title: 'An MR',
+          webUrl: projectA,
+          state: 'opened',
+          draft: false,
+          conflicts: false,
+          approved: false,
+          approvalsRequired: 1,
+          detailedMergeStatus: 'MERGEABLE',
+          targetProject: { fullPath: 'group/a' },
+          targetBranch: 'main',
+          reviewers: {
+            nodes: [
+              {
+                id: 'gid://gitlab/User/duo',
+                username: 'GitLabDuo',
+                type: 'DUO_CODE_REVIEW_BOT',
+                bot: true,
+                mergeRequestInteraction: { reviewState: duoState, approved: false },
+              },
+            ],
+            pageInfo,
+          },
+          approvedBy: { nodes: [], pageInfo },
+          discussions: { nodes: [], pageInfo },
+        },
+      },
+    }));
+    const storage = new Map<string, unknown>();
+    const { app } = await watchedTargets([projectA], { status: forge, storage });
+    duoState = 'REQUESTED_CHANGES';
+    await app.refresh();
+    await settle();
+    expect((await app.feedback()).items).toMatchObject([
+      {
+        kind: 'changes-requested',
+        url: projectA,
+        title: 'GitLab Duo requested changes on !1',
+        reviewers: ['GitLabDuo'],
+      },
+    ]);
+
+    // Simulate a queued event whose requester already cleared while another requester remains active.
+    const recordKey = [...storage.keys()].find((key) => key.startsWith('status/lifecycle/'))!;
+    const storedRecord = storage.get(recordKey) as {
+      pending: unknown[];
+      changeRequesters?: string[];
+      changesRequested?: boolean;
+    };
+    storage.set(recordKey, {
+      ...storedRecord,
+      changesRequested: true,
+      changeRequesters: ['id:gid://gitlab/User/duo'],
+      pending: [
+        {
+          kind: 'changes-requested',
+          id: 'stale-alice-event',
+          detectedAt: 1000,
+          requester: { id: 'gid://gitlab/User/alice', username: 'alice' },
+        },
+      ],
+    });
+    await app.refresh();
+    await settle();
+    expect((await app.feedback()).items.some((item) => item.id === 'stale-alice-event')).toBe(
+      false,
+    );
     await app.cleanup();
   });
 

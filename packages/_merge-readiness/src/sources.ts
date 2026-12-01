@@ -419,6 +419,30 @@ const isGitLabDuo = (reviewer?: GitLabReviewerNode, username?: string, bot?: boo
   reviewer?.type === 'DUO_CODE_REVIEW_BOT' ||
   (bot === true && username?.toLowerCase() === 'gitlabduo');
 
+function mergeReviewerEntry(found: ReviewerApproval[], entry: ReviewerApproval) {
+  const lower = entry.username.toLowerCase();
+  const index = found.findIndex((existing) =>
+    entry.id && existing.id
+      ? existing.id === entry.id
+      : existing.username.toLowerCase() === lower && (!entry.id || !existing.id),
+  );
+  if (index < 0) {
+    found.push(entry);
+    return;
+  }
+  const existing = found[index];
+  found[index] = {
+    ...existing,
+    ...entry,
+    ...(existing.id || entry.id ? { id: entry.id ?? existing.id } : {}),
+    ...(existing.bot || entry.bot ? { bot: true } : {}),
+    ...(existing.automated || entry.automated ? { automated: true } : {}),
+    ...(existing.reviewID || entry.reviewID
+      ? { reviewID: entry.reviewID ?? existing.reviewID }
+      : {}),
+  };
+}
+
 function normalizeGitLabApprovers(
   reviewers: readonly GitLabReviewerNode[],
   approvedBy: readonly ApprovedByNode[],
@@ -434,29 +458,6 @@ function normalizeGitLabApprovers(
     return !!state && state !== 'APPROVED';
   };
   const found: ReviewerApproval[] = [];
-  const add = (entry: ReviewerApproval) => {
-    const lower = entry.username.toLowerCase();
-    const index = found.findIndex((existing) =>
-      entry.id && existing.id
-        ? existing.id === entry.id
-        : existing.username.toLowerCase() === lower && (!entry.id || !existing.id),
-    );
-    if (index < 0) {
-      found.push(entry);
-      return;
-    }
-    const existing = found[index];
-    found[index] = {
-      ...existing,
-      ...entry,
-      ...(existing.id || entry.id ? { id: entry.id ?? existing.id } : {}),
-      ...(existing.bot || entry.bot ? { bot: true } : {}),
-      ...(existing.automated || entry.automated ? { automated: true } : {}),
-      ...(existing.reviewID || entry.reviewID
-        ? { reviewID: entry.reviewID ?? existing.reviewID }
-        : {}),
-    };
-  };
 
   for (const reviewer of reviewers) {
     const interaction = reviewer.mergeRequestInteraction;
@@ -468,7 +469,7 @@ function normalizeGitLabApprovers(
     const username = reviewer.username ?? (duo ? 'GitLabDuo' : undefined);
     if (!username) continue;
     const bot = reviewer.bot === true || duo;
-    add({
+    mergeReviewerEntry(found, {
       ...(reviewer.id ? { id: reviewer.id } : {}),
       username,
       ...(bot ? { bot: true } : {}),
@@ -490,7 +491,7 @@ function normalizeGitLabApprovers(
     const username = approver.username ?? matched?.username ?? (duo ? 'GitLabDuo' : undefined);
     if (!username) continue;
     const bot = approver.bot === true || matched?.bot === true || duo;
-    add({
+    mergeReviewerEntry(found, {
       ...(approver.id || matched?.id ? { id: approver.id ?? matched?.id ?? undefined } : {}),
       username,
       ...(bot ? { bot: true } : {}),
@@ -509,26 +510,6 @@ function normalizeGitLabChangeRequesters(
   let allStatesKnown = true;
   let allRequestersIdentified = true;
   const found: ChangeRequester[] = [];
-  const add = (entry: ChangeRequester) => {
-    const lower = entry.username.toLowerCase();
-    const index = found.findIndex((existing) =>
-      entry.id && existing.id
-        ? existing.id === entry.id
-        : existing.username.toLowerCase() === lower && (!entry.id || !existing.id),
-    );
-    if (index < 0) {
-      found.push(entry);
-      return;
-    }
-    const existing = found[index];
-    found[index] = {
-      ...existing,
-      ...entry,
-      ...(existing.id || entry.id ? { id: entry.id ?? existing.id } : {}),
-      ...(existing.bot || entry.bot ? { bot: true } : {}),
-      ...(existing.automated || entry.automated ? { automated: true } : {}),
-    };
-  };
 
   for (const reviewer of reviewers) {
     const state = reviewer.mergeRequestInteraction?.reviewState;
@@ -545,7 +526,7 @@ function normalizeGitLabChangeRequesters(
       continue;
     }
     const bot = reviewer.bot === true || duo;
-    add({
+    mergeReviewerEntry(found, {
       ...(reviewer.id ? { id: reviewer.id } : {}),
       username,
       ...(bot ? { bot: true } : {}),
