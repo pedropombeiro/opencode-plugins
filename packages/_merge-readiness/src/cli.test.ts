@@ -123,6 +123,8 @@ describe('createCliSource & runCli', () => {
     expect(gitlabExecCalls[0]?.options?.env).toEqual({
       GITLAB_TOKEN: undefined,
       GL_TOKEN: undefined,
+      GITLAB_ACCESS_TOKEN: undefined,
+      OAUTH_TOKEN: undefined,
     });
 
     const githubExecCalls: Array<{ file: string; options?: ExecOptions }> = [];
@@ -149,7 +151,110 @@ describe('createCliSource & runCli', () => {
     expect(githubExecCalls[0]?.options?.env).toEqual({
       GITHUB_TOKEN: undefined,
       GH_TOKEN: undefined,
+      GH_ENTERPRISE_TOKEN: undefined,
+      GITHUB_ENTERPRISE_TOKEN: undefined,
     });
+  });
+
+  test('strips enterprise and alternate CLI tokens on foreign hosts even when HTTP token env vars are unset', async () => {
+    const mockExec = (
+      calls: Array<{ file: string; options?: ExecOptions }>,
+      data: Record<string, unknown>,
+    ) => {
+      return async (file: string, _args: string[], options?: ExecOptions): Promise<ExecResult> => {
+        calls.push({ file, options });
+        return { stdout: JSON.stringify({ data }), stderr: '', code: 0 };
+      };
+    };
+
+    const gheForeignCalls: Array<{ file: string; options?: ExecOptions }> = [];
+    const gheForeignSource = createCliSource(
+      { forge: 'github', host: 'ghe2.internal', project: 'o/r', iid: '1' },
+      {
+        env: {
+          GH_HOST: 'ghe1.internal',
+          GH_ENTERPRISE_TOKEN: 'ghe-first-host-cred',
+        },
+        exec: mockExec(gheForeignCalls, { repository: { pullRequest: null } }),
+      },
+    );
+    await gheForeignSource.fetchByProjects([{ host: 'ghe2.internal', path: 'o/r' }], '1');
+    expect(gheForeignCalls[0]?.file).toBe('gh');
+    expect(gheForeignCalls[0]?.options?.env).toEqual({
+      GITHUB_TOKEN: undefined,
+      GH_TOKEN: undefined,
+      GH_ENTERPRISE_TOKEN: undefined,
+      GITHUB_ENTERPRISE_TOKEN: undefined,
+    });
+
+    const gheDefaultHostCalls: Array<{ file: string; options?: ExecOptions }> = [];
+    const gheDefaultHostSource = createCliSource(
+      { forge: 'github', host: 'ghe.internal', project: 'o/r', iid: '1' },
+      {
+        env: {
+          GITHUB_ENTERPRISE_TOKEN: 'ghe-enterprise-cred',
+        },
+        exec: mockExec(gheDefaultHostCalls, { repository: { pullRequest: null } }),
+      },
+    );
+    await gheDefaultHostSource.fetchByProjects([{ host: 'ghe.internal', path: 'o/r' }], '1');
+    expect(gheDefaultHostCalls[0]?.file).toBe('gh');
+    expect(gheDefaultHostCalls[0]?.options?.env).toEqual({
+      GITHUB_TOKEN: undefined,
+      GH_TOKEN: undefined,
+      GH_ENTERPRISE_TOKEN: undefined,
+      GITHUB_ENTERPRISE_TOKEN: undefined,
+    });
+
+    const gitlabAltCalls: Array<{ file: string; options?: ExecOptions }> = [];
+    const gitlabAltSource = createCliSource(
+      { forge: 'gitlab', host: 'other.gitlab.internal', project: 'g/p', iid: '1' },
+      {
+        env: {
+          GITLAB_ACCESS_TOKEN: 'gl-access-cred',
+          OAUTH_TOKEN: 'gl-oauth-cred',
+        },
+        exec: mockExec(gitlabAltCalls, { p0: { mergeRequest: null } }),
+      },
+    );
+    await gitlabAltSource.fetchByProjects([{ host: 'other.gitlab.internal', path: 'g/p' }], '1');
+    expect(gitlabAltCalls[0]?.file).toBe('glab');
+    expect(gitlabAltCalls[0]?.options?.env).toEqual({
+      GITLAB_TOKEN: undefined,
+      GL_TOKEN: undefined,
+      GITLAB_ACCESS_TOKEN: undefined,
+      OAUTH_TOKEN: undefined,
+    });
+
+    const matchingGheCalls: Array<{ file: string; options?: ExecOptions }> = [];
+    const matchingGheSource = createCliSource(
+      { forge: 'github', host: 'ghe1.internal', project: 'o/r', iid: '1' },
+      {
+        env: {
+          GH_HOST: 'ghe1.internal',
+          GH_ENTERPRISE_TOKEN: 'ghe-first-host-cred',
+        },
+        exec: mockExec(matchingGheCalls, { repository: { pullRequest: null } }),
+      },
+    );
+    await matchingGheSource.fetchByProjects([{ host: 'ghe1.internal', path: 'o/r' }], '1');
+    expect(matchingGheCalls[0]?.file).toBe('gh');
+    expect(matchingGheCalls[0]?.options?.env).toBeUndefined();
+
+    const matchingGitlabCalls: Array<{ file: string; options?: ExecOptions }> = [];
+    const matchingGitlabSource = createCliSource(
+      { forge: 'gitlab', host: 'gitlab.internal', project: 'g/p', iid: '1' },
+      {
+        env: {
+          GITLAB_HOST: 'https://gitlab.internal',
+          OAUTH_TOKEN: 'gl-oauth-cred',
+        },
+        exec: mockExec(matchingGitlabCalls, { p0: { mergeRequest: null } }),
+      },
+    );
+    await matchingGitlabSource.fetchByProjects([{ host: 'gitlab.internal', path: 'g/p' }], '1');
+    expect(matchingGitlabCalls[0]?.file).toBe('glab');
+    expect(matchingGitlabCalls[0]?.options?.env).toBeUndefined();
   });
 
   test('writes help to stdout, usage errors to stderr, and JSON readiness to stdout', async () => {

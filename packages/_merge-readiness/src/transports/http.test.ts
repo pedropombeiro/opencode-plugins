@@ -206,9 +206,13 @@ describe('origin-bound HTTP GraphQL transports', () => {
     const headerTransport = createGitLabHttpTransport({
       origin: 'https://gitlab.com',
       headers: {
-        authorization: 'Bearer stale',
+        Authorization: 'Basic stale',
+        authorization: 'Basic caller-cred',
         'user-agent': 'custom-agent',
+        accept: 'text/plain',
+        'content-type': 'text/plain',
         'X-Extra': '1',
+        'x-extra': '2',
       },
       fetch: (async (_url: string | URL | Request, init?: RequestInit) => {
         seenHeaders = init?.headers as Record<string, string>;
@@ -218,8 +222,30 @@ describe('origin-bound HTTP GraphQL transports', () => {
     await headerTransport('gitlab.com', 'query {}', {});
     expect(seenHeaders['user-agent']).toBeUndefined();
     expect(seenHeaders['User-Agent']).toBe('custom-agent');
+    expect(seenHeaders.accept).toBeUndefined();
+    expect(seenHeaders.Accept).toBe('application/json');
+    expect(seenHeaders['content-type']).toBeUndefined();
+    expect(seenHeaders['Content-Type']).toBe('application/json');
     expect(seenHeaders.authorization).toBeUndefined();
-    expect(seenHeaders['X-Extra']).toBe('1');
+    expect(seenHeaders.Authorization).toBe('Basic caller-cred');
+    expect(seenHeaders['X-Extra']).toBeUndefined();
+    expect(seenHeaders['x-extra']).toBe('2');
+
+    let tokenOverrideHeaders: Record<string, string> = {};
+    const tokenOverrideTransport = createGitLabHttpTransport({
+      origin: 'https://gitlab.com',
+      token: 'glpat-override',
+      headers: {
+        authorization: 'Basic caller-cred',
+      },
+      fetch: (async (_url: string | URL | Request, init?: RequestInit) => {
+        tokenOverrideHeaders = init?.headers as Record<string, string>;
+        return new Response(JSON.stringify({ data: { ok: true } }), { status: 200 });
+      }) as unknown as typeof fetch,
+    });
+    await tokenOverrideTransport('gitlab.com', 'query {}', {});
+    expect(tokenOverrideHeaders.authorization).toBeUndefined();
+    expect(tokenOverrideHeaders.Authorization).toBe('Bearer glpat-override');
 
     const objectMessageTransport = createGitLabHttpTransport({
       origin: 'https://gitlab.com',

@@ -136,11 +136,15 @@ export function normalizeEnvHost(value: string | undefined, fallback: string): s
 const STRIPPED_GITLAB_ENV: Record<string, string | undefined> = {
   GITLAB_TOKEN: undefined,
   GL_TOKEN: undefined,
+  GITLAB_ACCESS_TOKEN: undefined,
+  OAUTH_TOKEN: undefined,
 };
 
 const STRIPPED_GITHUB_ENV: Record<string, string | undefined> = {
   GITHUB_TOKEN: undefined,
   GH_TOKEN: undefined,
+  GH_ENTERPRISE_TOKEN: undefined,
+  GITHUB_ENTERPRISE_TOKEN: undefined,
 };
 
 function createGlabCliTransport(
@@ -214,7 +218,7 @@ export function createCliSource(ref: ReviewRef, runtime: CliRuntime = {}): Merge
             token,
             fetch: runtime.fetch,
           })
-        : createGlabCliTransport(cwd, execFn, Boolean(token && !hostMatches));
+        : createGlabCliTransport(cwd, execFn, !hostMatches);
     return createGitLabSource(transport);
   }
 
@@ -229,7 +233,7 @@ export function createCliSource(ref: ReviewRef, runtime: CliRuntime = {}): Merge
           token,
           fetch: runtime.fetch,
         })
-      : createGhCliTransport(cwd, execFn, Boolean(token && !hostMatches));
+      : createGhCliTransport(cwd, execFn, !hostMatches);
   return createGitHubSource(transport);
 }
 

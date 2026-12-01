@@ -150,26 +150,34 @@ function extractMessage(value: unknown): string {
   return '';
 }
 
+const CANONICAL_HEADERS: Record<string, string> = {
+  accept: 'Accept',
+  'content-type': 'Content-Type',
+  'user-agent': 'User-Agent',
+  authorization: 'Authorization',
+};
+
 function buildHeaders(
   customHeaders: Record<string, string> | undefined,
   token: string | undefined,
 ): Record<string, string> {
-  const headers: Record<string, string> = {};
-  const managed = new Set(['accept', 'content-type', 'authorization']);
-  let userAgent: string | undefined;
+  const entries = new Map<string, [string, string]>();
   for (const [key, value] of Object.entries(customHeaders ?? {})) {
     const lower = key.toLowerCase();
-    if (lower === 'user-agent') {
-      userAgent = value;
-      continue;
-    }
-    if (managed.has(lower)) continue;
+    entries.set(lower, [CANONICAL_HEADERS[lower] ?? key, value]);
+  }
+  entries.set('accept', ['Accept', 'application/json']);
+  entries.set('content-type', ['Content-Type', 'application/json']);
+  if (!entries.has('user-agent')) {
+    entries.set('user-agent', ['User-Agent', 'opencode-merge-readiness']);
+  }
+  if (token) {
+    entries.set('authorization', ['Authorization', `Bearer ${token}`]);
+  }
+  const headers: Record<string, string> = {};
+  for (const [key, value] of entries.values()) {
     headers[key] = value;
   }
-  headers.Accept = 'application/json';
-  headers['Content-Type'] = 'application/json';
-  headers['User-Agent'] = userAgent ?? 'opencode-merge-readiness';
-  if (token) headers.Authorization = `Bearer ${token}`;
   return headers;
 }
 
