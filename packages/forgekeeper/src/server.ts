@@ -24,6 +24,7 @@ import {
 } from './review-preparation';
 import { storedPreparation } from './review-automation-host';
 import { createReviewClaims } from './review-claim';
+import { linkedPermissionDenial } from './linked-permission';
 import { linkedOwner, type DirectorySession } from './linked-session';
 import { ForgeSessionRpc, implement } from './rpc';
 import { setupStatus, type Status, type StatusDependencies } from './status-server';
@@ -723,7 +724,7 @@ export async function setupServer(
       event.message =
         kind === 'unknown'
           ? 'Forgekeeper could not verify session ownership. Retry when the session is available.'
-          : 'Forgekeeper linked sessions run in the background without interactive permission prompts. Use allowed tools or commands, or report what needs to be run so the owning session can handle it with the user.';
+          : linkedPermissionDenial(event.action, event.resources);
     }
   });
 
