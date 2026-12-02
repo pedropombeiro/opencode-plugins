@@ -827,8 +827,7 @@ export default {
       context.ui.dialog.show(() => <StatusDialog place={place} />);
     }
 
-    async function showFeedback() {
-      const place = currentPlace();
+    async function showFeedback(place = currentPlace(), resumeIndex?: number) {
       const directory = place.directory;
       reportedFeedbackErrors.delete(directory);
       const state = await loadFeedback(directory);
@@ -920,7 +919,10 @@ export default {
         try {
           await rpc.acknowledgeFeedback({ id }, { location: { directory } });
           context.ui.dialog.clear();
-          void showFeedback();
+          void showFeedback(
+            place,
+            items.findIndex((item) => item.id === id),
+          );
         } catch (error) {
           context.ui.toast.show({
             message: `Could not acknowledge feedback: ${errorMessage(error)}`,
@@ -934,7 +936,10 @@ export default {
       const firstThreadReview = items.find(canReviewBlockingThreads);
       const selected = await context.ui.dialog.select({
         title: `Review feedback and ${requestNoun(inboxForge)} updates${state.paused ? ' (monitoring paused)' : ''}`,
-        current: firstThreadReview?.id,
+        current:
+          resumeIndex === undefined
+            ? firstThreadReview?.id
+            : items[Math.min(resumeIndex, items.length - 1)]?.id,
         options: items.map((item) => ({
           title: canReviewBlockingThreads(item) ? `🚧 ${item.title}` : item.title,
           description: feedbackItemDescription(item),
