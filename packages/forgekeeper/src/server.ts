@@ -29,6 +29,7 @@ import { linkedOwner, type DirectorySession } from './linked-session';
 import { ForgeSessionRpc, implement } from './rpc';
 import { setupStatus, type Status, type StatusDependencies } from './status-server';
 import { summaryPrefix } from './summary-delivery';
+import { compactedTurn, recordTurn } from './turn-record';
 import type { Snapshot } from './store';
 import {
   applyTargetChange,
@@ -552,9 +553,12 @@ export async function setupServer(
       if (!records.entries.length) return false;
     }
     try {
-      const input = turnInput(await ctx.session.context({ sessionID: event.sessionID }));
-      // Without an input, such as after a compaction, the step may be one.
-      return !input || input.type !== 'user';
+      const messages = await ctx.session.context({ sessionID: event.sessionID });
+      const input = turnInput(messages);
+      if (input) return input.type !== 'user';
+      // A compaction removed the input: the turn recorded when it began
+      // tells, and without one, the step may be one.
+      return (await compactedTurn(ctx, event.sessionID, messages))?.forgekeeper ?? true;
     } catch {
       return true;
     }
@@ -633,8 +637,10 @@ export async function setupServer(
 
   // A compaction summarizes the stored transcript, where automation prompts
   // omit their hidden task/JSON payload. A failure fails the compaction, so
-  // the summary never stands in for data it doesn't hold.
+  // the summary never stands in for data it doesn't hold. It also records the
+  // turn's input, which the compaction can remove from the context.
   await ctx.session.hook('compaction', async (event) => {
+    await recordTurn(ctx, event.sessionID, status?.now);
     await watcher?.prepareCompaction(event);
   });
 

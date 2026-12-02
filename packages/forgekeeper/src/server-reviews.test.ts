@@ -451,13 +451,23 @@ describe('PR/MR status lifecycle', () => {
       }),
     ];
     for (const pluginOptions of [summaryMode.pluginOptions, { status: false }]) {
-      const app = await harness({ status: new StatusForge(), pluginOptions });
+      const transcripts = new Map<string, Transcript>();
+      const app = await harness({ status: new StatusForge(), pluginOptions, transcripts });
       app.prompt();
       const request = await app.request('one', true, quoted);
       expect(Object.keys(request.tools)).toEqual(['read', 'bash']);
       expect(textOf(request)).toContain('Review this transcript');
       expect(await app.toolCall()).toBeUndefined();
       expect(await app.permission()).toBe('allow');
+      // The same turn compacts, and the request still holds the quoted tag.
+      await app.compact();
+      transcripts.set('one', [
+        { type: 'compaction', id: 'msg_compacted', time: { created: 1_000 } },
+      ]);
+      const compacted = await app.request('one', false, quoted);
+      expect(Object.keys(compacted.tools)).toEqual(['read', 'bash']);
+      expect(textOf(compacted)).toContain('Review this transcript');
+      expect(await app.toolCall()).toBeUndefined();
       await app.cleanup();
     }
   });
@@ -678,6 +688,150 @@ describe('PR/MR status lifecycle', () => {
     expect(await app.permission()).toBe('deny');
 
     await app.cleanup();
+  });
+
+  describe('after a compaction removes the turn input', () => {
+    const work = new ProviderMessage({
+      role: 'user',
+      content: [{ type: 'text', text: "Okay, address duo's feedback." }],
+    });
+    const compaction = (id: string, created: number) => ({
+      type: 'compaction',
+      id,
+      time: { created },
+    });
+    const ordinary = async (app: Awaited<ReturnType<typeof harness>>) => {
+      const request = await app.request('one', false, [work]);
+      expect(Object.keys(request.tools)).toEqual(['read', 'bash']);
+      expect(request.system[0].text).toBe('agent prompt');
+      expect(textOf(request)).not.toContain('The review text is unavailable');
+      expect(await app.toolCall()).toBeUndefined();
+      expect(await app.permission()).toBe('allow');
+    };
+
+    test('keeps an ordinary turn and its tools when an earlier summary was compacted away', async () => {
+      const transcripts = new Map<string, Transcript>([['one', []]]);
+      const { app } = await watchedFeedback({ ...summaryMode, transcripts });
+      await app.refresh();
+      await settle();
+      const [queued] = app.passive;
+      // The summary ran, then a compaction removed it before any user
+      // prompt followed, without the compaction hook seeing it (as before
+      // turns were recorded), which leaves its record tracked.
+      await app.request();
+      const transcript = transcripts.get('one')!;
+      transcript.splice(0, transcript.length, compaction('msg_compacted_1', 1_000), {
+        type: 'user',
+        id: 'msg_user_work',
+        time: { created: 2_000 },
+      });
+      await ordinary(app);
+      // The turn compacts mid-turn.
+      await app.compact();
+      transcript.splice(0, transcript.length, compaction('msg_compacted_2', 3_000));
+      await ordinary(app);
+      // A background result and goal reminders continue the same turn.
+      transcript.push({ type: 'synthetic', id: 'msg_background_result' });
+      await ordinary(app);
+      for (const id of ['msg_goal_1', 'msg_goal_2', 'msg_goal_3']) {
+        transcript.push({ type: 'synthetic', id });
+        await ordinary(app);
+      }
+      // Once the session went idle, a later turn that a background result
+      // starts is ordinary too.
+      (app.sessions.get('one') as { time?: { idle?: number } }).time = { idle: 4_000 };
+      transcript.push({ type: 'synthetic', id: 'msg_background_later' });
+      await ordinary(app);
+      expect(app.storage.has(`status/summaries/one/${queued.id}`)).toBe(true);
+      await app.cleanup();
+    });
+
+    test('runs a summary queued during a compacted ordinary turn exactly once', async () => {
+      const transcripts = new Map<string, Transcript>([
+        ['one', [{ type: 'user', id: 'msg_user_work', time: { created: 500 } }]],
+      ]);
+      const { app } = await watchedFeedback({ ...summaryMode, transcripts });
+      await app.refresh();
+      await settle();
+      const [queued] = app.passive;
+      await app.compact();
+      const transcript = transcripts.get('one')!;
+      transcript.splice(0, 1, compaction('msg_compacted', 1_000));
+      await ordinary(app);
+      const summary = await app.request();
+      expect(summary.tools).toEqual({});
+      expect(textOf(summary)).toContain(injection);
+      expect(await app.toolCall()).toContain('Tools are disabled');
+      app.prompt();
+      await ordinary(app);
+      expect(transcript.filter((message) => message.id === queued.id)).toHaveLength(1);
+      await app.cleanup();
+    });
+
+    test('keeps a summary isolated when it compacts before its first request, across a reload', async () => {
+      const transcripts = new Map<string, Transcript>([
+        ['one', [{ type: 'user', id: 'msg_user_work', time: { created: 500 } }]],
+      ]);
+      const { app, reader } = await watchedFeedback({ ...summaryMode, transcripts });
+      await app.refresh();
+      await settle();
+      const transcript = transcripts.get('one')!;
+      // The step delivers the summary, then compacts before its request.
+      const delivered = transcript.find((message) => message.queued)!;
+      delivered.queued = false;
+      await app.compact();
+      transcript.splice(0, transcript.length, compaction('msg_compacted', 1_000));
+      const checks = async (current: Awaited<ReturnType<typeof harness>>) => {
+        const request = await current.request('one', false, [work]);
+        expect(request.tools).toEqual({});
+        expect(request.messages).toHaveLength(1);
+        expect(textOf(request)).toContain(injection);
+        expect(JSON.stringify(request.messages)).not.toContain("address duo's feedback");
+        expect(await current.toolCall()).toContain('Tools are disabled');
+        expect(await current.permission()).toBe('deny');
+      };
+      await checks(app);
+      // Goal reminders don't end the summary's turn.
+      transcript.push({ type: 'synthetic', id: 'msg_goal_1' });
+      await checks(app);
+      await app.cleanup();
+      const reloaded = await harness({
+        ...summaryMode,
+        storage: app.storage,
+        transcripts,
+        status: new StatusForge(),
+        now: reader.now,
+      });
+      await settle();
+      await checks(reloaded);
+      // A user prompt ends the turn and retires the compacted summary.
+      transcript.push({ type: 'user', id: 'msg_user_next', time: { created: 2_000 } });
+      await ordinary(reloaded);
+      await settle();
+      expect(
+        [...reloaded.storage.keys()].filter((key) => key.startsWith('status/summaries/')),
+      ).toEqual([]);
+      expect(reloaded.storage.has('status/turns/one')).toBe(false);
+      await reloaded.cleanup();
+    });
+
+    test("keeps a summary's restrictions when the compaction couldn't record its turn", async () => {
+      const transcripts = new Map<string, Transcript>([['one', []]]);
+      const { app } = await watchedFeedback({ ...summaryMode, transcripts });
+      await app.refresh();
+      await settle();
+      await app.request();
+      app.failContext(true);
+      await app.compact().catch(() => {});
+      app.failContext(false);
+      const transcript = transcripts.get('one')!;
+      transcript.splice(0, transcript.length, compaction('msg_compacted', 1_000));
+      const request = await app.request('one', false, [work]);
+      expect(request.tools).toEqual({});
+      expect(textOf(request)).toContain('The review text is unavailable');
+      expect(await app.toolCall()).toContain('Tools are disabled');
+      await app.cleanup();
+    });
   });
 
   test('never starts turns for updates recorded in inbox mode after switching to summary mode', async () => {
