@@ -533,6 +533,19 @@ describe('review preparation integration', () => {
       expect(JSON.stringify(compacted.messages)).not.toContain('Finding 1');
       expect(JSON.stringify(compacted.messages)).toContain('Finding 2');
 
+      // When the session's context can't be read, the compaction still
+      // restores the payload of a stored prompt message it holds.
+      app.failContext(true);
+      const unreadable = await app.compact('one', [
+        new ProviderMessage({
+          role: 'user',
+          content: [{ type: 'text', text: started.text }],
+          metadata: started.metadata,
+        }),
+      ]);
+      app.failContext(false);
+      expect(JSON.stringify(unreadable.messages)).toContain('Finding 2');
+
       app.prompt('one');
       const followUp = await app.request('one', true, [
         new ProviderMessage({
