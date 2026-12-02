@@ -3,6 +3,7 @@ import type { CommentDetail } from './forge';
 import {
   addLinked,
   boundedReport,
+  capMaxTokens,
   MAX_REPORT_BYTES,
   relayText,
   relayMaxTokens,
@@ -94,6 +95,147 @@ describe('isolated summary requests', () => {
     role: 'user',
     content: [{ type: 'text', text: continuationText }],
   };
+  const maxStepsMessage = {
+    role: 'assistant',
+    content: [
+      {
+        type: 'text',
+        text: 'CRITICAL - MAXIMUM STEPS REACHED\n\nThe maximum number of steps allowed for this task has been reached. Tools are disabled until next user input. Respond with text only.',
+      },
+    ],
+  };
+
+  test('respects a lower incoming model output token limit', () => {
+    expect(capMaxTokens(SUMMARY_MAX_TOKENS, 4_096)).toBe(4_096);
+    expect(capMaxTokens(SUMMARY_MAX_TOKENS, 16_384)).toBe(SUMMARY_MAX_TOKENS);
+    expect(capMaxTokens(SUMMARY_MAX_TOKENS, undefined)).toBe(SUMMARY_MAX_TOKENS);
+
+    const event: SummaryRequest = {
+      sessionID: 'one',
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'history' }] }],
+      system: [{ type: 'text', text: 'private instructions' }],
+      tools: { bash: {} },
+      options: { maxTokens: 4_096, temperature: 0 },
+    };
+    restrictRequest(event, 'trusted summary instructions', 'untrusted findings');
+    expect(event.options).toEqual({ maxTokens: 4_096, temperature: 0 });
+  });
+
+  test('preserves output-limit continuations immediately before MAX_STEPS_PROMPT on the final allowed step', () => {
+    const id = `${SUMMARY_PREFIX}maxsteps`;
+    const anchor = {
+      role: 'user',
+      content: [{ type: 'text', text: `New feedback\n\n${messageTag(id)}` }],
+      metadata: { forgekeeper: SUMMARY_KIND },
+    };
+    const partial1 = {
+      role: 'assistant',
+      content: [{ type: 'text', text: 'Partial summary (part 1)' }],
+    };
+    const partial2 = {
+      role: 'assistant',
+      content: [{ type: 'text', text: 'Partial summary (part 2)' }],
+    };
+    const history = [{ role: 'user', content: [{ type: 'text', text: 'private earlier prompt' }] }];
+
+    const retry1: SummaryRequest = {
+      sessionID: 'one',
+      messages: [...history, anchor, partial1, continuationMessage, maxStepsMessage],
+      system: [{ type: 'text', text: 'private instructions' }],
+      tools: { bash: {} },
+      options: {},
+    };
+    restrictRequest(retry1, 'trusted summary instructions', 'untrusted findings', undefined, id);
+    expect(retry1.messages).toEqual([
+      {
+        role: 'user',
+        content: [{ type: 'text', text: 'untrusted findings' }],
+        metadata: { forgekeeper: SUMMARY_KIND },
+      },
+      partial1,
+      continuationMessage,
+    ]);
+
+    const retry2: SummaryRequest = {
+      sessionID: 'one',
+      messages: [
+        ...history,
+        anchor,
+        partial1,
+        continuationMessage,
+        partial2,
+        continuationMessage,
+        maxStepsMessage,
+      ],
+      system: [{ type: 'text', text: 'private instructions' }],
+      tools: { bash: {} },
+      options: {},
+    };
+    restrictRequest(retry2, 'trusted summary instructions', 'untrusted findings', undefined, id);
+    expect(retry2.messages).toEqual([
+      {
+        role: 'user',
+        content: [{ type: 'text', text: 'untrusted findings' }],
+        metadata: { forgekeeper: SUMMARY_KIND },
+      },
+      partial1,
+      continuationMessage,
+      partial2,
+      continuationMessage,
+    ]);
+
+    // A regular non-MAX_STEPS_PROMPT trailing assistant reply is not treated as a continuation.
+    const completed: SummaryRequest = {
+      sessionID: 'one',
+      messages: [
+        ...history,
+        anchor,
+        partial1,
+        continuationMessage,
+        { role: 'assistant', content: [{ type: 'text', text: 'Already finished summary.' }] },
+      ],
+      system: [{ type: 'text', text: 'private instructions' }],
+      tools: { bash: {} },
+      options: {},
+    };
+    restrictRequest(completed, 'trusted summary instructions', 'untrusted findings', undefined, id);
+    expect(completed.messages).toEqual([
+      {
+        role: 'user',
+        content: [{ type: 'text', text: 'untrusted findings' }],
+        metadata: { forgekeeper: SUMMARY_KIND },
+      },
+    ]);
+  });
+
+  test('drops continuation tail when messageID is unknown (unavailable record fallback)', () => {
+    const id = `${SUMMARY_PREFIX}unknown`;
+    const anchor = {
+      role: 'user',
+      content: [{ type: 'text', text: `New feedback\n\n${messageTag(id)}` }],
+      metadata: { forgekeeper: SUMMARY_KIND },
+    };
+    const event: SummaryRequest = {
+      sessionID: 'one',
+      messages: [
+        anchor,
+        { role: 'assistant', content: [{ type: 'text', text: 'PARTIAL FINDINGS' }] },
+        continuationMessage,
+      ],
+      system: [{ type: 'text', text: 'private instructions' }],
+      tools: { bash: {} },
+      options: {},
+    };
+    restrictRequest(event, 'trusted summary instructions', 'The review text is unavailable.');
+    expect(event.messages).toEqual([
+      {
+        role: 'user',
+        content: [{ type: 'text', text: 'The review text is unavailable.' }],
+        metadata: { forgekeeper: SUMMARY_KIND },
+      },
+    ]);
+    expect(JSON.stringify(event.messages)).not.toContain('PARTIAL FINDINGS');
+  });
 
   test('preserves in-turn output-limit continuations across two consecutive truncations while stripping earlier history', () => {
     const id = `${SUMMARY_PREFIX}cont1`;

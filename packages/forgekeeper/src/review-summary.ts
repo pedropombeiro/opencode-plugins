@@ -39,6 +39,11 @@ export function boundedReport(report: string): string {
   return lines.join('\n') + REPORT_OMITTED;
 }
 
+export const capMaxTokens = (budget: number, incoming: number | undefined): number =>
+  typeof incoming === 'number' && Number.isFinite(incoming) && incoming > 0
+    ? Math.min(budget, incoming)
+    : budget;
+
 export const relayMaxTokens = (text: string) =>
   Math.max(SUMMARY_MAX_TOKENS, reportBytes(text) + RELAY_REASONING_HEADROOM);
 // Context that adapters read around each comment.
@@ -424,6 +429,7 @@ export const messageTag = (messageID: string) => `[forgekeeper:${messageID}]`;
 const TAG_RE = /\[forgekeeper:(msg_forgekeeper_[A-Za-z0-9_]+)\]/;
 const TAG_ALL = /\[forgekeeper:(msg_forgekeeper_[A-Za-z0-9_]+)\]/g;
 const OUTPUT_LIMIT_CONTINUATION = /^Your last response hit the output token limit\b/i;
+const MAX_STEPS_PROMPT = /^CRITICAL - MAXIMUM STEPS REACHED\b/i;
 
 interface RequestMessage {
   role?: unknown;
@@ -465,33 +471,44 @@ function isOutputLimitContinuation(message: RequestMessage | undefined): boolean
   return OUTPUT_LIMIT_CONTINUATION.test(text) && !TAG_RE.test(text);
 }
 
-function isSummaryAnchor(message: RequestMessage | undefined, messageID?: string): boolean {
+function isSummaryAnchor(message: RequestMessage | undefined, messageID: string): boolean {
   if (message?.role !== 'user') return false;
   const text = messageText(message);
-  if (messageID) {
-    if (text.includes(messageTag(messageID))) return true;
-    return hasSummaryMetadata(message) && !TAG_RE.test(text);
-  }
-  return hasSummaryMetadata(message) || TAG_RE.test(text);
+  if (text.includes(messageTag(messageID))) return true;
+  return hasSummaryMetadata(message) && !TAG_RE.test(text);
+}
+
+function isMaxStepsPrompt(message: RequestMessage | undefined): boolean {
+  if (message?.role !== 'assistant' || hasToolPart(message)) return false;
+  const parts = Array.isArray(message.content) ? (message.content as unknown[]) : [];
+  if (!parts.length) return false;
+  if (!parts.every((part) => (part as { type?: unknown })?.type === 'text')) return false;
+  return MAX_STEPS_PROMPT.test(messageText(message).trim());
 }
 
 // Preserves in-turn output-limit continuation messages (partial assistant
 // output and OpenCode's continuation prompt) after the current summary input,
 // while dropping earlier session history and any prior tool exchanges.
+// Continuations are preserved only when the active summary record is known.
 function continuationMessages(messages: readonly unknown[], messageID?: string): unknown[] {
+  if (!messageID) return [];
   const list = messages as RequestMessage[];
   const anchorIndex = list.findLastIndex((entry) => isSummaryAnchor(entry, messageID));
   if (anchorIndex < 0) return [];
   const afterAnchor = list.slice(anchorIndex + 1);
-  if (!afterAnchor.length || !isOutputLimitContinuation(afterAnchor.at(-1))) return [];
-  const validTurn = afterAnchor.every(
+  // On an agent's final allowed step, OpenCode appends an assistant
+  // MAX_STEPS_PROMPT after the transcript; recognize the continuation
+  // immediately before it and drop that trailing instruction.
+  const trimmed = isMaxStepsPrompt(afterAnchor.at(-1)) ? afterAnchor.slice(0, -1) : afterAnchor;
+  if (!trimmed.length || !isOutputLimitContinuation(trimmed.at(-1))) return [];
+  const validTurn = trimmed.every(
     (entry) =>
       entry?.role === 'assistant' || entry?.role === 'tool' || isOutputLimitContinuation(entry),
   );
   if (!validTurn) return [];
-  let start = afterAnchor.length;
+  let start = trimmed.length;
   while (start > 0) {
-    const entry = afterAnchor[start - 1];
+    const entry = trimmed[start - 1];
     if (isOutputLimitContinuation(entry)) {
       start--;
       continue;
@@ -502,7 +519,7 @@ function continuationMessages(messages: readonly unknown[], messageID?: string):
     }
     break;
   }
-  return afterAnchor.slice(start);
+  return trimmed.slice(start);
 }
 
 // The ID tagged in the request's newest non-continuation user message, which
@@ -549,6 +566,6 @@ export function restrictRequest(
   for (const name of Object.keys(event.tools)) delete event.tools[name];
   if (tool) event.tools[tool.name] = tool.value;
   event.system.splice(0, event.system.length, { type: 'text', text: system });
-  event.options.maxTokens = SUMMARY_MAX_TOKENS;
+  event.options.maxTokens = capMaxTokens(SUMMARY_MAX_TOKENS, event.options.maxTokens);
   event.messages.splice(0, event.messages.length, message, ...continuation);
 }

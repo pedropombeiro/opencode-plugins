@@ -539,6 +539,88 @@ describe('PR/MR status lifecycle', () => {
     expect(await app.toolCall()).toContain('Tools are disabled');
     expect(await app.permission()).toBe('deny');
 
+    // Retrying on an agent's final allowed step appends MAX_STEPS_PROMPT after the transcript.
+    const maxStepsPrompt = {
+      role: 'assistant',
+      content: [
+        {
+          type: 'text',
+          text: 'CRITICAL - MAXIMUM STEPS REACHED\n\nThe maximum number of steps allowed for this task has been reached. Tools are disabled until next user input. Respond with text only.',
+        },
+      ],
+    };
+    const finalStepRetry = await app.request(
+      'one',
+      false,
+      [...earlier, anchor, partial1, cont1, partial2, cont2, maxStepsPrompt],
+      undefined,
+      { maxTokens: 4_096 },
+    );
+    expect(finalStepRetry.tools).toEqual({});
+    expect(finalStepRetry.options.maxTokens).toBe(4_096);
+    expect(finalStepRetry.messages).toHaveLength(5);
+    expect(finalStepRetry.messages[0]).toMatchObject({ metadata: { forgekeeper: SUMMARY_KIND } });
+    expect(textOf(finalStepRetry)).toContain(injection);
+    expect(finalStepRetry.messages.slice(1)).toEqual([partial1, cont1, partial2, cont2]);
+    expect(JSON.stringify(finalStepRetry.messages)).not.toContain('SECRET EARLIER');
+    expect(JSON.stringify(finalStepRetry.messages)).not.toContain('MAXIMUM STEPS REACHED');
+
+    await app.cleanup();
+  });
+
+  test('drops partial output on retry when the review record becomes unavailable', async () => {
+    const storage = new Map<string, unknown>();
+    const transcripts = new Map<string, Transcript>([['one', []]]);
+    const { app } = await watchedFeedback({ ...summaryMode, storage, transcripts });
+    await app.refresh();
+    await settle();
+    const [queued] = app.passive;
+    expect(queued.id).toStartWith('msg_forgekeeper_summary_');
+
+    const anchor = {
+      role: 'user',
+      content: [{ type: 'text', text: queued.text }],
+      metadata: { forgekeeper: SUMMARY_KIND },
+    };
+    const partial = {
+      role: 'assistant',
+      content: [{ type: 'text', text: 'PARTIAL REVIEW FINDINGS THAT MUST NOT CONTINUE' }],
+    };
+    const cont = {
+      role: 'user',
+      content: [
+        {
+          type: 'text',
+          text: 'Your last response hit the output token limit (stop reason: length). Do not apologize, recap, or repeat yourself. Break the remaining work into smaller pieces.',
+        },
+      ],
+    };
+
+    const initial = await app.request('one', true, [anchor]);
+    expect(initial.messages).toHaveLength(1);
+    expect(textOf(initial)).toContain(injection);
+
+    // Simulate the stored summary record disappearing before the truncated response retries.
+    storage.delete(`status/summaries/one/${queued.id}`);
+    transcripts
+      .get('one')!
+      .push(
+        { type: 'assistant', id: 'msg_partial_1' },
+        { type: 'synthetic', id: 'msg_cont_1', metadata: null },
+      );
+
+    const retry = await app.request('one', false, [anchor, partial, cont], undefined, {
+      maxTokens: 4_096,
+    });
+    expect(retry.tools).toEqual({});
+    expect(retry.options.maxTokens).toBe(4_096);
+    expect(retry.messages).toHaveLength(1);
+    expect(textOf(retry)).toContain('The review text is unavailable');
+    expect(JSON.stringify(retry.messages)).not.toContain('PARTIAL REVIEW FINDINGS');
+    expect(JSON.stringify(retry.messages)).not.toContain('output token limit');
+    expect(await app.toolCall()).toContain('Tools are disabled');
+    expect(await app.permission()).toBe('deny');
+
     await app.cleanup();
   });
 

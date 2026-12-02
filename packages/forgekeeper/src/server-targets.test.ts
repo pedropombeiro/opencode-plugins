@@ -494,11 +494,27 @@ describe('session targets', () => {
       status: new StatusForge(),
       pluginOptions: { status: false },
     });
+    const partial = {
+      role: 'assistant',
+      content: [{ type: 'text', text: 'partial review findings that must be dropped' }],
+    };
+    const continuation = new ProviderMessage({
+      role: 'user',
+      content: [
+        {
+          type: 'text',
+          text: 'Your last response hit the output token limit (stop reason: length). Do not apologize, recap, or repeat yourself. Break the remaining work into smaller pieces.',
+        },
+      ],
+    });
     for (const messages of [
       [earlier, tagged],
       // Without the tag, such as after a compaction, the stored record and
       // the context still show the step.
       [earlier],
+      // A truncated summary retrying after status was disabled must also drop
+      // partial output and the continuation prompt.
+      [earlier, tagged, partial, continuation],
     ]) {
       const request = await app.request('one', false, messages);
       expect(request.tools).toEqual({});
@@ -506,9 +522,19 @@ describe('session targets', () => {
       expect(request.messages).toHaveLength(1);
       expect(textOf(request)).toContain('The review text is unavailable');
       expect(textOf(request)).not.toContain('secret review text');
+      expect(JSON.stringify(request.messages)).not.toContain('partial review findings');
       expect(await app.toolCall()).toContain('Tools are disabled');
       expect(await app.permission()).toBe('deny');
     }
+    const capped = await app.request(
+      'one',
+      false,
+      [earlier, tagged, partial, continuation],
+      undefined,
+      { maxTokens: 4_096 },
+    );
+    expect(capped.options.maxTokens).toBe(4_096);
+    expect(capped.messages).toHaveLength(1);
     // A user prompt ends the step, and later requests run as usual.
     app.prompt();
     const ordinary = await app.request('one', false, [earlier]);
