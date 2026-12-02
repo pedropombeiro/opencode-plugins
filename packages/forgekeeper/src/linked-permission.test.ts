@@ -12,16 +12,37 @@ test('lists checked shell commands without echoing arguments', () => {
   expect(message).not.toContain('projects/1');
 });
 
-test('omits unrecognized command text and limits the number of names', () => {
+test('deduplicates repeated commands and omits unrecognized command text', () => {
   const message = linkedPermissionDenial('shell', [
     'OPTION=fixture-value glab api user',
     ...Array<string>(7).fill('rg failed'),
     'awk {print}',
   ]);
-  expect(message).toContain('Shell commands checked: (unrecognized command), rg');
-  expect(message).toContain(', ….');
+  expect(message).toContain('Shell commands checked: (unrecognized command), rg, awk.');
   expect(message).not.toContain('fixture-value');
-  expect(message).not.toContain('awk');
+  expect(message).not.toContain('…');
+});
+
+test('limits the number of distinct command names', () => {
+  const eight = [
+    'set -e',
+    'git status',
+    'glab mr view',
+    'rg a',
+    'sed p',
+    'cut -f1',
+    'sort',
+    'uniq',
+  ];
+  const atLimit = linkedPermissionDenial('shell', [...eight, 'rg b']);
+  expect(atLimit).toContain('Shell commands checked: set, git, glab, rg, sed, cut, sort, uniq.');
+  expect(atLimit).not.toContain('…');
+
+  const overLimit = linkedPermissionDenial('shell', [...eight, 'awk {print}']);
+  expect(overLimit).toContain(
+    'Shell commands checked: set, git, glab, rg, sed, cut, sort, uniq, ….',
+  );
+  expect(overLimit).not.toContain('awk');
 });
 
 test('keeps the generic denial for other permission actions and empty resource lists', () => {
