@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { ReviewComment, ReviewRequest } from './forge';
 import { FETCH_INTERVAL, SETTLE_TIME } from './human-review-watch';
+import { SUMMARY_MAX_TOKENS } from './review-summary';
 import {
   defaultSessions,
   duoComment,
@@ -501,7 +502,7 @@ describe('session targets', () => {
     ]) {
       const request = await app.request('one', false, messages);
       expect(request.tools).toEqual({});
-      expect(request.options.maxTokens).toBe(1_200);
+      expect(request.options.maxTokens).toBe(SUMMARY_MAX_TOKENS);
       expect(request.messages).toHaveLength(1);
       expect(textOf(request)).toContain('The review text is unavailable');
       expect(textOf(request)).not.toContain('secret review text');

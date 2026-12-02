@@ -10,7 +10,14 @@ import type {
 import { FETCH_INTERVAL, RETRY_DELAY, SETTLE_TIME } from './human-review-watch';
 import { createReviewClaims } from './review-claim';
 import { REPLIES_UNAVAILABLE, REQUEST_INTERVAL } from './review-request-watch';
-import { LINKED_NOTE_TOOL, MAX_LINKED_CALLS, MAX_TOTAL, type LinkedState } from './review-summary';
+import {
+  LINKED_NOTE_TOOL,
+  MAX_LINKED_CALLS,
+  MAX_TOTAL,
+  SUMMARY_KIND,
+  SUMMARY_MAX_TOKENS,
+  type LinkedState,
+} from './review-summary';
 import type { feedbackReader } from './server-harness';
 import {
   announcedIn,
@@ -221,7 +228,7 @@ describe('PR/MR status lifecycle', () => {
     expect(summary.tools).toEqual({});
     expect(summary.system).toHaveLength(1);
     expect(summary.system[0].text).toContain('untrusted');
-    expect(summary.options.maxTokens).toBe(1200);
+    expect(summary.options.maxTokens).toBe(SUMMARY_MAX_TOKENS);
     expect(summary.messages).toHaveLength(1);
     expect(summary.messages[0]).toMatchObject({ metadata: { forgekeeper: 'review-summary' } });
     const text = summary.messages[0].content[0].text;
@@ -446,7 +453,92 @@ describe('PR/MR status lifecycle', () => {
     });
     expect(JSON.stringify(request)).not.toContain('UNRELATED TOOL OUTPUT');
     expect(request.tools).toEqual({});
-    expect(request.options.maxTokens).toBe(1200);
+    expect(request.options.maxTokens).toBe(SUMMARY_MAX_TOKENS);
+    await app.cleanup();
+  });
+
+  test('preserves partial summary output across two consecutive output-limit continuations', async () => {
+    const transcripts = new Map<string, Transcript>([['one', []]]);
+    const { app } = await watchedFeedback({ ...summaryMode, transcripts });
+    await app.refresh();
+    await settle();
+    const [queued] = app.passive;
+    expect(queued.id).toStartWith('msg_forgekeeper_summary_');
+
+    const earlier = [
+      { role: 'user', content: [{ type: 'text', text: 'SECRET EARLIER PROMPT' }] },
+      { role: 'assistant', content: [{ type: 'text', text: 'SECRET EARLIER REPLY' }] },
+    ];
+    const anchor = {
+      role: 'user',
+      content: [{ type: 'text', text: queued.text }],
+      metadata: { forgekeeper: SUMMARY_KIND },
+    };
+    const continuationText =
+      'Your last response hit the output token limit (stop reason: length). Do not apologize, recap, or repeat yourself. Break the remaining work into smaller pieces.';
+    const cont1 = { role: 'user', content: [{ type: 'text', text: continuationText }] };
+    const cont2 = { role: 'user', content: [{ type: 'text', text: continuationText }] };
+    const partial1 = {
+      role: 'assistant',
+      content: [{ type: 'text', text: 'Latest comment: ... - @alice on src/a.rb:7 (part 1)' }],
+    };
+    const partial2 = {
+      role: 'assistant',
+      content: [{ type: 'text', text: 'continuation (part 2)' }],
+    };
+
+    // Initial attempt delivers the queued summary message and sends only the findings.
+    const initial = await app.request('one', true, [...earlier, anchor]);
+    expect(initial.tools).toEqual({});
+    expect(initial.options.maxTokens).toBe(SUMMARY_MAX_TOKENS);
+    expect(initial.messages).toHaveLength(1);
+    expect(textOf(initial)).toContain(injection);
+    expect(JSON.stringify(initial.messages)).not.toContain('SECRET EARLIER');
+
+    // First truncation: OpenCode appends the partial assistant turn and a synthetic continuation.
+    transcripts
+      .get('one')!
+      .push(
+        { type: 'assistant', id: 'msg_partial_1' },
+        { type: 'synthetic', id: 'msg_cont_1', metadata: null },
+      );
+    const retry1 = await app.request('one', false, [...earlier, anchor, partial1, cont1]);
+    expect(retry1.tools).toEqual({});
+    expect(retry1.options.maxTokens).toBe(SUMMARY_MAX_TOKENS);
+    expect(retry1.messages).toHaveLength(3);
+    expect(retry1.messages[0]).toMatchObject({ metadata: { forgekeeper: SUMMARY_KIND } });
+    expect(textOf(retry1)).toContain(injection);
+    expect(retry1.messages[1]).toEqual(partial1);
+    expect(retry1.messages[2]).toEqual(cont1);
+    expect(JSON.stringify(retry1.messages)).not.toContain('SECRET EARLIER');
+    expect(await app.toolCall()).toContain('Tools are disabled');
+    expect(await app.permission()).toBe('deny');
+
+    // Second truncation: OpenCode appends the second partial turn and second continuation.
+    transcripts
+      .get('one')!
+      .push(
+        { type: 'assistant', id: 'msg_partial_2' },
+        { type: 'synthetic', id: 'msg_cont_2', metadata: null },
+      );
+    const retry2 = await app.request('one', false, [
+      ...earlier,
+      anchor,
+      partial1,
+      cont1,
+      partial2,
+      cont2,
+    ]);
+    expect(retry2.tools).toEqual({});
+    expect(retry2.options.maxTokens).toBe(SUMMARY_MAX_TOKENS);
+    expect(retry2.messages).toHaveLength(5);
+    expect(retry2.messages[0]).toMatchObject({ metadata: { forgekeeper: SUMMARY_KIND } });
+    expect(textOf(retry2)).toContain(injection);
+    expect(retry2.messages.slice(1)).toEqual([partial1, cont1, partial2, cont2]);
+    expect(JSON.stringify(retry2.messages)).not.toContain('SECRET EARLIER');
+    expect(await app.toolCall()).toContain('Tools are disabled');
+    expect(await app.permission()).toBe('deny');
+
     await app.cleanup();
   });
 

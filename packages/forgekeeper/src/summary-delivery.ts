@@ -409,6 +409,7 @@ export function createSummaryDelivery(
           ? UNAVAILABLE_TEXT
           : [record.findings, linked?.text ?? ''].filter(Boolean).join('\n\n'),
         tool ? { name: LINKED_NOTE_TOOL, value: tool } : undefined,
+        record === 'failed' ? undefined : record.messageID,
       );
       if (record !== 'failed' && record.system === 'relay')
         event.options.maxTokens = relayMaxTokens(record.findings);

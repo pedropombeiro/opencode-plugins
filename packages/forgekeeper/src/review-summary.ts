@@ -16,8 +16,11 @@ export const SUMMARY_PREFIX = `${MESSAGE_PREFIX}summary_`;
 export const MAX_FINDINGS = 20;
 export const MAX_BODY = 4_000;
 export const MAX_TOTAL = 40_000;
-export const SUMMARY_MAX_TOKENS = 1_200;
+// Accommodates reasoning tokens on thinking models, where reasoning counts
+// toward maxTokens alongside visible output.
+export const SUMMARY_MAX_TOKENS = 8_000;
 export const MAX_REPORT_BYTES = 6_000;
+const RELAY_REASONING_HEADROOM = 4_096;
 const REPORT_OMITTED =
   '\n\nReport shortened because of its size. Open /forge-status or /forge-feedback in Desktop or the terminal to see the complete report.';
 const reportBytes = (text: string) => new TextEncoder().encode(text).length;
@@ -37,7 +40,7 @@ export function boundedReport(report: string): string {
 }
 
 export const relayMaxTokens = (text: string) =>
-  Math.max(SUMMARY_MAX_TOKENS, reportBytes(text) + 512);
+  Math.max(SUMMARY_MAX_TOKENS, reportBytes(text) + RELAY_REASONING_HEADROOM);
 // Context that adapters read around each comment.
 export const EXCERPT_RADIUS = 10;
 export const MAX_EXCERPT_FILES = 10;
@@ -418,24 +421,101 @@ export function superseded(messages: readonly ContextMessage[], id: string): boo
 // messages doesn't depend on stored bookkeeping or on what compaction kept.
 export const messageTag = (messageID: string) => `[forgekeeper:${messageID}]`;
 
-const TAG = /\[forgekeeper:(msg_forgekeeper_[A-Za-z0-9_]+)\]/g;
+const TAG_RE = /\[forgekeeper:(msg_forgekeeper_[A-Za-z0-9_]+)\]/;
+const TAG_ALL = /\[forgekeeper:(msg_forgekeeper_[A-Za-z0-9_]+)\]/g;
+const OUTPUT_LIMIT_CONTINUATION = /^Your last response hit the output token limit\b/i;
 
 interface RequestMessage {
   role?: unknown;
   content?: unknown;
+  metadata?: unknown;
 }
 
-// The ID tagged in the request's newest user message, which is the step's
-// input. Undefined when that message isn't one of Forgekeeper's.
-export function taggedInput(messages: readonly unknown[] | undefined): string | undefined {
-  if (!Array.isArray(messages)) return undefined;
-  const message = (messages as RequestMessage[]).findLast((entry) => entry?.role === 'user');
+function messageText(message: RequestMessage | undefined): string {
   const parts = Array.isArray(message?.content) ? (message.content as unknown[]) : [];
-  const text = parts
+  return parts
     .map((part) => (part as { text?: unknown })?.text)
     .filter((value): value is string => typeof value === 'string')
     .join('\n');
-  return [...text.matchAll(TAG)].at(-1)?.[1];
+}
+
+function hasSummaryMetadata(message: RequestMessage | undefined): boolean {
+  const metadata = message?.metadata;
+  return (
+    typeof metadata === 'object' &&
+    metadata !== null &&
+    (metadata as { forgekeeper?: unknown }).forgekeeper === SUMMARY_KIND
+  );
+}
+
+function hasToolPart(message: RequestMessage | undefined): boolean {
+  const parts = Array.isArray(message?.content) ? (message.content as unknown[]) : [];
+  return parts.some((part) => {
+    const type = (part as { type?: unknown })?.type;
+    return type === 'tool-call' || type === 'tool-result';
+  });
+}
+
+function isOutputLimitContinuation(message: RequestMessage | undefined): boolean {
+  if (message?.role !== 'user' || hasSummaryMetadata(message)) return false;
+  const parts = Array.isArray(message.content) ? (message.content as unknown[]) : [];
+  if (!parts.length) return false;
+  if (!parts.every((part) => (part as { type?: unknown })?.type === 'text')) return false;
+  const text = messageText(message).trim();
+  return OUTPUT_LIMIT_CONTINUATION.test(text) && !TAG_RE.test(text);
+}
+
+function isSummaryAnchor(message: RequestMessage | undefined, messageID?: string): boolean {
+  if (message?.role !== 'user') return false;
+  const text = messageText(message);
+  if (messageID) {
+    if (text.includes(messageTag(messageID))) return true;
+    return hasSummaryMetadata(message) && !TAG_RE.test(text);
+  }
+  return hasSummaryMetadata(message) || TAG_RE.test(text);
+}
+
+// Preserves in-turn output-limit continuation messages (partial assistant
+// output and OpenCode's continuation prompt) after the current summary input,
+// while dropping earlier session history and any prior tool exchanges.
+function continuationMessages(messages: readonly unknown[], messageID?: string): unknown[] {
+  const list = messages as RequestMessage[];
+  const anchorIndex = list.findLastIndex((entry) => isSummaryAnchor(entry, messageID));
+  if (anchorIndex < 0) return [];
+  const afterAnchor = list.slice(anchorIndex + 1);
+  if (!afterAnchor.length || !isOutputLimitContinuation(afterAnchor.at(-1))) return [];
+  const validTurn = afterAnchor.every(
+    (entry) =>
+      entry?.role === 'assistant' || entry?.role === 'tool' || isOutputLimitContinuation(entry),
+  );
+  if (!validTurn) return [];
+  let start = afterAnchor.length;
+  while (start > 0) {
+    const entry = afterAnchor[start - 1];
+    if (isOutputLimitContinuation(entry)) {
+      start--;
+      continue;
+    }
+    if (entry?.role === 'assistant' && !hasToolPart(entry)) {
+      start--;
+      continue;
+    }
+    break;
+  }
+  return afterAnchor.slice(start);
+}
+
+// The ID tagged in the request's newest non-continuation user message, which
+// is the step's input. Undefined when that message isn't one of Forgekeeper's.
+export function taggedInput(messages: readonly unknown[] | undefined): string | undefined {
+  if (!Array.isArray(messages)) return undefined;
+  const list = messages as RequestMessage[];
+  for (let index = list.length - 1; index >= 0; index--) {
+    const entry = list[index];
+    if (entry?.role !== 'user' || isOutputLimitContinuation(entry)) continue;
+    return [...messageText(entry).matchAll(TAG_ALL)].at(-1)?.[1];
+  }
+  return undefined;
 }
 
 // What a step sends when its review text can't be read.
@@ -451,22 +531,24 @@ export interface SummaryRequest {
 }
 
 // Replaces the request with the instructions and one message holding `text`,
-// and keeps only `tool`, when given. Nothing of the session's history or
-// tools stays.
+// keeping only `tool`, when given, and any in-turn output-limit continuation
+// messages. Nothing of the session's earlier history or tools stays.
 export function restrictRequest(
   event: SummaryRequest,
   system: string,
   text: string,
   tool?: { name: string; value: unknown },
+  messageID?: string,
 ) {
   const message = {
     role: 'user',
     content: [{ type: 'text', text }],
     metadata: { forgekeeper: SUMMARY_KIND },
   };
+  const continuation = continuationMessages(event.messages, messageID);
   for (const name of Object.keys(event.tools)) delete event.tools[name];
   if (tool) event.tools[tool.name] = tool.value;
   event.system.splice(0, event.system.length, { type: 'text', text: system });
   event.options.maxTokens = SUMMARY_MAX_TOKENS;
-  event.messages.splice(0, event.messages.length, message);
+  event.messages.splice(0, event.messages.length, message, ...continuation);
 }
