@@ -5,6 +5,8 @@ import {
   type ChangeRequester,
   type FailedJob,
   type FeedbackTarget,
+  type IssueSnapshot,
+  type ReviewRef,
   type ReviewRequest,
 } from './forge';
 import {
@@ -198,6 +200,9 @@ interface LifecycleHost {
   viewerID?: (url: string) => Promise<string | undefined>;
   scan: (prefix: string) => Promise<{ key: string; value: unknown }[]>;
   record: (item: FeedbackItem, supersedes?: (entry: FeedbackItem) => boolean) => Promise<void>;
+  loadIssue?: (ref: ReviewRef) => Promise<IssueSnapshot | undefined>;
+  issueItems?: (sessionID: string, issueKey: string) => Promise<FeedbackItem[]>;
+  prune?: (ids: ReadonlySet<string>) => Promise<void>;
   notice: (notice: Notice) => void;
   error: (error: unknown) => void;
 }
@@ -420,6 +425,7 @@ export function createLifecycleNotifications(
 
   return {
     watcher,
+    reconcileIssues: issues?.reconcile,
     async prune() {
       const at = (deps.now ?? Date.now)();
       await issues?.prune(at - LIFECYCLE_RETENTION);

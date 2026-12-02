@@ -12,6 +12,7 @@ export function passiveDigest(state: InboxState, sessionID: string, delivery: De
     (item) =>
       item.sessionID === sessionID &&
       !item.read &&
+      !item.waitingForReviewer &&
       item.passiveContext &&
       (isLifecycle(item) ? delivery.lifecycle : delivery.reviews) !== 'inbox' &&
       (!item.automation ||

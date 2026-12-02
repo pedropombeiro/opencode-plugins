@@ -4,9 +4,11 @@ import {
   feedbackFooter,
   feedbackLinks,
   feedbackTime,
+  formatFeedbackProgress,
   formatTime,
   linkOptions,
   sessionItems,
+  sortFeedbackItems,
   type InboxState,
   type FeedbackItem,
 } from './feedback-inbox';
@@ -611,5 +613,75 @@ describe('feedback inbox', () => {
     // `orphan-old` was reclaimed, while `concurrent-new` survived so retry cannot replay it!
     expect((await inbox.list()).delivered).toEqual(['concurrent-new']);
     expect((await inbox.record(approval('concurrent-new'))).recorded).toBe(false);
+  });
+
+  test('acknowledgeMany removes only specified IDs and preserves concurrent arrivals', async () => {
+    let state: InboxState | undefined;
+    let changes = 0;
+    const inbox = createFeedbackInbox({
+      read: async () => state && structuredClone(state),
+      write: async (next) => void (state = structuredClone(next)),
+      changed: () => void changes++,
+    });
+    const item = (id: string, read?: true): FeedbackItem => ({
+      id,
+      sessionID: 'one',
+      url: 'https://gitlab.com/g/p/-/merge_requests/1',
+      title: id,
+      links: ['https://gitlab.com/g/p/-/merge_requests/1'],
+      ...(read ? { read } : {}),
+      at: 0,
+    });
+    await inbox.record(item('read-1', true));
+    await inbox.record(item('read-2', true));
+    await inbox.record(item('unread-1'));
+    const displayedReadIDs = ['read-1', 'read-2'];
+    // New read/unread item arrives before confirmation completes.
+    await inbox.record(item('concurrent-read', true));
+    changes = 0;
+    const updated = await inbox.acknowledgeMany(displayedReadIDs);
+    expect(changes).toBe(1);
+    expect(updated.items.map((entry) => entry.id)).toEqual(['concurrent-read', 'unread-1']);
+    // Calling with IDs already absent does not write or fire changed.
+    await inbox.acknowledgeMany(displayedReadIDs);
+    expect(changes).toBe(1);
+  });
+
+  test('formats progress, excludes waitingForReviewer from footer badge, and sorts active items first', () => {
+    expect(formatFeedbackProgress({ resolvedThreads: 2, totalThreads: 3 })).toBe(
+      '2 of 3 threads resolved',
+    );
+    expect(
+      formatFeedbackProgress({ resolvedThreads: 1, totalThreads: 1, standaloneComments: 1 }),
+    ).toBe('1 of 1 thread resolved · 1 comment');
+    expect(
+      formatFeedbackProgress({ resolvedThreads: 0, totalThreads: 2, standaloneComments: 3 }),
+    ).toBe('0 of 2 threads resolved · 3 comments');
+
+    const base = (id: string, extra: Partial<FeedbackItem> = {}): FeedbackItem => ({
+      id,
+      sessionID: 'one',
+      url: 'https://gitlab.com/g/p/-/merge_requests/1',
+      title: id,
+      links: ['https://gitlab.com/g/p/-/merge_requests/1'],
+      at: 0,
+      ...extra,
+    });
+    expect(
+      feedbackFooter(
+        { items: [base('1', { waitingForReviewer: true }), base('2')], paused: false },
+        'one',
+      ),
+    ).toBe('📥 1');
+    expect(
+      feedbackFooter({ items: [base('1', { waitingForReviewer: true })], paused: false }, 'one'),
+    ).toBeUndefined();
+    expect(
+      sortFeedbackItems([
+        base('waiting', { waitingForReviewer: true }),
+        base('active-1'),
+        base('active-2'),
+      ]).map((entry) => entry.id),
+    ).toEqual(['active-1', 'active-2', 'waiting']);
   });
 });

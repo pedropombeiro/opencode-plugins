@@ -16,6 +16,7 @@ import type {
   FeedbackSnapshot,
   ForgeKind,
   IssueSnapshot,
+  ReviewRef,
   ReviewRequest,
   ReviewRequestHistory,
 } from './forge';
@@ -29,6 +30,7 @@ import {
   type ForgeCatalog,
 } from './forges';
 import { FETCH_INTERVAL } from './human-review-watch';
+import { belongsToTargets, issueKeyOf, relatedTargets } from './issue-notifications';
 import { investigatesJobs, isJobFailure } from './job-investigation';
 import { createLifecycleNotifications } from './lifecycle-notifications';
 import {
@@ -82,8 +84,14 @@ import {
 } from './status-server-helpers';
 import { createStatusService, HOME } from './status-service';
 import type { Snapshot } from './store';
-import { createSummaryDelivery, type SummaryDependencies } from './summary-delivery';
-import { classifyTargets, includesRequest, targetOutput, type Target } from './target';
+import { commentIDsOf, createSummaryDelivery, type SummaryDependencies } from './summary-delivery';
+import {
+  classifyTargets,
+  includesRequest,
+  relatedIssueRef,
+  targetOutput,
+  type Target,
+} from './target';
 
 export interface StatusDependencies extends SummaryDependencies, AutomationDependencies {
   // Forges and commands for status lookups and feedback, which share one
@@ -167,6 +175,16 @@ export async function setupStatus(
   // watches them, even if a CLI still leases them here.
   const foreign = new Set<string>();
   let invalidate: (sessionID: string) => void = () => {};
+  let getLookup: (sessionID: string) => Snapshot | undefined = () => undefined;
+
+  const loadIssue = (ref: ReviewRef): Promise<IssueSnapshot | undefined> => {
+    const forge =
+      deps.forges.kind(ref.host) === ref.forge
+        ? deps.forges.forHost(ref.host, directory)
+        : undefined;
+    if (!forge?.issue) return Promise.resolve(undefined);
+    return issueCache.get(requestKey(ref), () => forge.issue!(ref));
+  };
 
   const approvalRevalidator = createApprovalRevalidator({
     settings,
@@ -176,6 +194,22 @@ export async function setupStatus(
     reconcileApproval: (sessionID, live, fetchedAt) =>
       reviews.reconcileApproval(sessionID, live, fetchedAt),
     pruneInbox: (predicate) => inbox.prune(predicate),
+    feedbackSnapshot: (url) => {
+      const ref = parseUrl(url);
+      return ref ? feedbackCache.peek(requestKey(ref)) : undefined;
+    },
+    requestHistory: (url) => {
+      const ref = parseUrl(url);
+      return ref ? requestCache.peek(requestKey(ref)) : undefined;
+    },
+    reviewRequest: (sessionID, url) => {
+      const lookup = getLookup(sessionID)?.lookup;
+      const found =
+        lookup?.kind === 'found' ? lookup.requests.find((entry) => entry.url === url) : undefined;
+      if (found) return found;
+      const ref = parseUrl(url);
+      return ref ? statusCache.peek(requestKey(ref)) : undefined;
+    },
   });
   const {
     watchesApprover,
@@ -183,8 +217,44 @@ export async function setupStatus(
     freshRequest,
     mayAutomateApproval,
     revalidateApproval,
-    decorateInbox,
+    decorateInbox: rawDecorateInbox,
   } = approvalRevalidator;
+
+  const lastDecorated = new Map<string, string>();
+  const decorationSignature = (item: FeedbackItem) =>
+    JSON.stringify({
+      progress: item.progress ?? null,
+      waitingForReviewer: item.waitingForReviewer ?? false,
+    });
+  const syncDecorated = (state: InboxState, notifyIfChanged: boolean): InboxState => {
+    const decorated = rawDecorateInbox(state);
+    let changed = false;
+    const present = new Set<string>();
+    for (const item of decorated.items) {
+      present.add(item.id);
+      const signature = decorationSignature(item);
+      const previous = lastDecorated.get(item.id);
+      if (
+        previous !== signature &&
+        (previous !== undefined ||
+          item.waitingForReviewer ||
+          (item.progress !== undefined && item.progress.resolvedThreads > 0))
+      ) {
+        changed = true;
+      }
+      lastDecorated.set(item.id, signature);
+    }
+    for (const id of [...lastDecorated.keys()]) {
+      if (!present.has(id)) lastDecorated.delete(id);
+    }
+    if (notifyIfChanged && changed && !closing) host.feedbackChanged?.();
+    return decorated;
+  };
+  const decorateInbox = (state: InboxState) => syncDecorated(state, false);
+  const notifyDecorationChanged = async (state?: InboxState) => {
+    if (closing) return;
+    syncDecorated(state ?? (await inbox.list()), true);
+  };
 
   const inbox = createFeedbackInbox({
     initiallyPaused: !settings.inbox && !settings.automation.rules.length,
@@ -256,23 +326,9 @@ export async function setupStatus(
   };
 
   // Whether the session's latest lookup says a conflict, failed pipeline,
-  // request for changes, or approval no longer stands. Without a lookup of
-  // the PR/MR, the update counts as current, and merge updates always do.
-  function settled(
-    item: Pick<
-      FeedbackItem,
-      | 'sessionID'
-      | 'url'
-      | 'kind'
-      | 'pipeline'
-      | 'reviewers'
-      | 'requesterID'
-      | 'changeReviewID'
-      | 'approverID'
-      | 'approvalToken'
-      | 'approverKind'
-    >,
-  ): boolean {
+  // request for changes, approval, or Copilot review no longer stands. Without
+  // a lookup of the PR/MR, the update counts as current, and merge updates always do.
+  function settled(item: Parameters<typeof settledFeedback>[0] & { sessionID: string }): boolean {
     return settledFeedback(item, service.get(item.sessionID).lookup);
   }
 
@@ -313,9 +369,11 @@ export async function setupStatus(
   // snapshot doesn't list, such as one outside its window, isn't resolved.
   function clearResolved(url: string, snapshot: FeedbackSnapshot | undefined) {
     if (closing || !snapshot?.complete) return;
-    void inbox
-      .prune(resolvedFeedback(url, snapshot))
-      .catch((error) => reportOnce('inbox', 'Could not clear resolved review updates', error));
+    void (async () => {
+      const before = await inbox.list();
+      const after = await inbox.prune(resolvedFeedback(url, snapshot));
+      syncDecorated(after, after.items.length === before.items.length);
+    })().catch((error) => reportOnce('inbox', 'Could not clear resolved review updates', error));
   }
 
   // Clears a session's updates for PRs/MRs that merged or closed, or that it no
@@ -327,13 +385,15 @@ export async function setupStatus(
     if (closing || sessionID === HOME || foreign.has(sessionID)) return;
     if (snapshot.loading || snapshot.fetchedAt === undefined || !snapshot.lookup) return;
     const closed = closedFeedback(snapshot.lookup);
-    void inbox
-      .prune(
+    void (async () => {
+      const before = await inbox.list();
+      const after = await inbox.prune(
         (item) =>
           item.sessionID === sessionID &&
           (!host.isTarget(sessionID, item.url) || closed(item) || settled(item)),
-      )
-      .catch((error) => reportOnce('inbox', 'Could not clear stale review updates', error));
+      );
+      syncDecorated(after, after.items.length === before.items.length);
+    })().catch((error) => reportOnce('inbox', 'Could not clear stale review updates', error));
   }
 
   // Storage writes run one at a time, so a record's read and write can't
@@ -557,10 +617,16 @@ export async function setupStatus(
       reviewRequests: async (request) => {
         if (closing) return undefined;
         const ref = parseUrl(request.url);
-        return ref
+        const history = await (ref
           ? requestCache.get(requestKey(ref), () => readRequests(request, directory))
-          : readRequests(request, directory);
+          : readRequests(request, directory));
+        if (history?.complete && !closing) void notifyDecorationChanged().catch(() => {});
+        return history;
       },
+      hasReviewFeedback: async (url) =>
+        (await inbox.list()).items.some(
+          (item) => !item.kind && item.url === url && commentIDsOf(item).length > 0,
+        ),
       interval: (request) =>
         subscriptions.connected(request.url) ? RECONCILE_INTERVAL : FETCH_INTERVAL,
       accepted: clearResolved,
@@ -592,6 +658,18 @@ export async function setupStatus(
     record: async (item, supersedes) => {
       await record(item, supersedes);
     },
+    loadIssue,
+    issueItems: async (sessionID, issueKey) =>
+      (await inbox.list()).items.filter(
+        (item) =>
+          item.kind === 'issue-outdated' &&
+          item.sessionID === sessionID &&
+          issueKeyOf(item) === issueKey,
+      ),
+    prune: async (ids) => {
+      if (!ids.size) return;
+      await inbox.prune((item) => ids.has(item.id));
+    },
     notice,
     error: (error) =>
       void Promise.resolve(host.forge?.()).then((forge) =>
@@ -600,13 +678,147 @@ export async function setupStatus(
   });
   const retryLifecycle = () =>
     lifecycle.watcher ? tracked(lifecycle.watcher.retry()) : Promise.resolve();
+
+  const issueRecheckBackoff = new Map<string, { failures: number; nextAt: number }>();
+  let recheckingIssues = false;
+  const recheckOutdatedIssues = async () => {
+    if (closing || recheckingIssues || !lifecycle.reconcileIssues) return;
+    recheckingIssues = true;
+    try {
+      const state = await inbox.list();
+      if (closing || state.paused) return;
+      const outdated = state.items.filter((item) => item.kind === 'issue-outdated');
+      if (!outdated.length) {
+        issueRecheckBackoff.clear();
+        return;
+      }
+      const bySession = new Map<string, FeedbackItem[]>();
+      for (const item of outdated) {
+        const list = bySession.get(item.sessionID) ?? [];
+        list.push(item);
+        bySession.set(item.sessionID, list);
+      }
+      const byIssue = new Map<
+        string,
+        {
+          issueRef: ReviewRef;
+          entries: Array<{ sessionID: string; requests: ReviewRequest[]; items: FeedbackItem[] }>;
+        }
+      >();
+      for (const [sessionID, items] of bySession) {
+        if (closing || foreign.has(sessionID)) continue;
+        const targets = await host.storedTargets(sessionID).catch(() => []);
+        const groups = relatedTargets(targets);
+        const byIssueKey = new Map<string, FeedbackItem[]>();
+        for (const item of items) {
+          const key = issueKeyOf(item);
+          if (!key) continue;
+          const list = byIssueKey.get(key) ?? [];
+          list.push(item);
+          byIssueKey.set(key, list);
+        }
+        const lookup = service.get(sessionID).lookup;
+        for (const [issueKey, groupItems] of byIssueKey) {
+          const group = groups.get(issueKey);
+          if (!group || !groupItems.some((item) => belongsToTargets(item.url, group.targets))) {
+            continue;
+          }
+          let requests: Array<ReviewRequest | undefined> =
+            lookup?.kind === 'found'
+              ? group.targets.map((ref) =>
+                  lookup.requests.find((request) => belongsToTargets(request.url, [ref])),
+                )
+              : [];
+          if (
+            (!requests.length || requests.some((request) => request === undefined)) &&
+            !service.polling(sessionID)
+          ) {
+            requests = await Promise.all(
+              group.targets.map((ref) => {
+                const forge =
+                  deps.forges.kind(ref.host) === ref.forge
+                    ? deps.forges.forHost(ref.host, directory)
+                    : undefined;
+                if (!forge) return Promise.resolve(undefined);
+                return statusCache
+                  .get(requestKey(ref), () =>
+                    forge.findByNumber([{ host: ref.host, path: ref.project }], ref.iid),
+                  )
+                  .catch(() => undefined);
+              }),
+            );
+          }
+          if (
+            !requests.length ||
+            !requests.every(
+              (request): request is ReviewRequest =>
+                request !== undefined && request.state === 'merged',
+            )
+          ) {
+            continue;
+          }
+          const cacheKey = requestKey(group.issue);
+          const bucket = byIssue.get(cacheKey) ?? { issueRef: group.issue, entries: [] };
+          bucket.entries.push({ sessionID, requests, items: groupItems });
+          byIssue.set(cacheKey, bucket);
+        }
+      }
+      for (const key of [...issueRecheckBackoff.keys()]) {
+        if (!byIssue.has(key)) issueRecheckBackoff.delete(key);
+      }
+      const now = deps.now ?? Date.now;
+      for (const [cacheKey, bucket] of byIssue) {
+        if (closing) break;
+        const lastAttempted = issueCache.inspect(cacheKey).attemptedAt ?? 0;
+        const newestItemAt = Math.max(
+          ...bucket.entries.flatMap((entry) => entry.items.map((item) => item.at)),
+        );
+        const backoff = issueRecheckBackoff.get(cacheKey);
+        const dueAt = Math.max(
+          backoff?.nextAt ?? 0,
+          Math.max(lastAttempted, newestItemAt) + FETCH_INTERVAL,
+        );
+        if (now() < dueAt) continue;
+        issueCache.invalidate(cacheKey);
+        let issue: IssueSnapshot | undefined;
+        try {
+          issue = await loadIssue(bucket.issueRef);
+        } catch {
+          const failures = (backoff?.failures ?? 0) + 1;
+          const delay = Math.min(FETCH_INTERVAL * 2 ** Math.min(failures, 5), 30 * 60_000);
+          issueRecheckBackoff.set(cacheKey, { failures, nextAt: now() + delay });
+          continue;
+        }
+        issueRecheckBackoff.delete(cacheKey);
+        if (!issue) continue;
+        for (const entry of bucket.entries) {
+          if (closing) break;
+          try {
+            const resolved = await lifecycle.reconcileIssues(
+              entry.sessionID,
+              entry.requests,
+              entry.items,
+            );
+            if (resolved.size > 0) await inbox.prune((item) => resolved.has(item.id));
+          } catch {
+            // Session may have paused, moved, or been deleted while checking.
+          }
+        }
+      }
+    } finally {
+      recheckingIssues = false;
+    }
+  };
+
   const retryEvents = () =>
     tracked(
       inbox
         .list()
         .then((state) => {
           if (closing || state.paused) return;
-          return Promise.all([retryLifecycle(), retryApprovals()]).then(() => {});
+          return Promise.all([retryLifecycle(), retryApprovals(), recheckOutdatedIssues()]).then(
+            () => {},
+          );
         })
         .catch(() => {}),
     );
@@ -663,14 +875,22 @@ export async function setupStatus(
         previous,
         request: (ref, load) => statusCache.get(requestKey(ref), load),
       });
-      const resolved = await resolveLookupCleanupReady(located, state.targets, (ref) => {
-        const forge =
-          deps.forges.kind(ref.host) === ref.forge
-            ? deps.forges.forHost(ref.host, directory)
-            : undefined;
-        if (!forge?.issue) return Promise.resolve(undefined);
-        return issueCache.get(requestKey(ref), () => forge.issue!(ref));
-      });
+      if (previous?.kind === 'found' && located.kind === 'found') {
+        for (const request of located.requests) {
+          if (request.state !== 'opened') continue;
+          const prev = previous.requests.find((entry) => entry.url === request.url);
+          if (
+            prev &&
+            prev.state === 'opened' &&
+            prev.unresolvedThreads !== request.unresolvedThreads
+          ) {
+            const ref = parseUrl(request.url);
+            if (ref) feedbackCache.invalidate(requestKey(ref));
+            reviews.invalidateFeedback(key, request);
+          }
+        }
+      }
+      const resolved = await resolveLookupCleanupReady(located, state.targets, loadIssue);
       pendingCleanupMeta.set(resolved.lookup, {
         targetKey: resolved.targetKey,
         complete: resolved.complete,
@@ -709,6 +929,7 @@ export async function setupStatus(
     now: deps.now,
   });
   invalidate = (sessionID) => service.invalidate(sessionID);
+  getLookup = (sessionID) => service.get(sessionID);
   const hasTarget = (targets: Target[]) =>
     !!classifyTargets(targetOutput(targets))?.some((target) => target.kind === 'merge-request');
   const discovery = createFeedbackDiscovery({
@@ -1025,6 +1246,8 @@ export async function setupStatus(
       if (lookup?.kind === 'found')
         for (const request of lookup.requests) reviews.invalidate(sessionID, request);
       for (const target of (await host.state(sessionID)).targets) {
+        const issueRef = relatedIssueRef(target);
+        if (issueRef) issueCache.invalidate(requestKey(issueRef));
         const parsed = parseReference(target.url);
         if (!parsed) continue;
         if (parsed.issue) {
@@ -1102,6 +1325,8 @@ export async function setupStatus(
           ),
       );
       for (const target of targets) {
+        const issueRef = relatedIssueRef(target);
+        if (issueRef) issueCache.invalidate(requestKey(issueRef));
         const parsed = parseReference(target.url);
         if (!parsed) continue;
         if (parsed.issue) issueCache.invalidate(requestKey(parsed.ref));
@@ -1173,6 +1398,8 @@ export async function setupStatus(
       subscriptions.dispose();
       for (const timer of feedbackEvents.values()) clearTimeout(timer);
       feedbackEvents.clear();
+      issueRecheckBackoff.clear();
+      lastDecorated.clear();
       statusCache.clear();
       issueCache.clear();
       feedbackCache.clear();

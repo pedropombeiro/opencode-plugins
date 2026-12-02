@@ -36,6 +36,7 @@ test('counts oversized links without splitting them or leaking other sessions an
     { ...update(3), sessionID: 'two' },
     { ...update(4), kind: 'conflict' },
     { ...update(5), passiveContext: undefined },
+    { ...update(6), waitingForReviewer: true },
   ];
   const digest = passiveDigest({ items, paused: false }, 'one', delivery)!;
   expect(digest).toContain('1 unread update across 1 target');

@@ -1022,7 +1022,12 @@ describe('PR/MR status lifecycle', () => {
     await app.refresh();
     await settle();
     expect((await app.feedback()).items).toHaveLength(1);
-    forge.issues.set('group/a#9', { ...complete, status: 'In dev', assignees: [] });
+    forge.issues.set('group/a#9', {
+      ...complete,
+      status: 'In dev',
+      assignees: [],
+      milestone: undefined,
+    });
     forge.set('group/a', '1', { draft: true });
     await app.refresh();
     await settle();
@@ -1030,6 +1035,11 @@ describe('PR/MR status lifecycle', () => {
       expect.stringContaining('no assignee'),
       expect.stringContaining('expected "In review"'),
     ]);
+    // Once all problems on the issue are fixed, refresh auto-clears the outdated items.
+    forge.issues.set('group/a#9', { ...complete, status: 'In dev' });
+    await app.refresh();
+    await settle();
+    expect((await app.feedback()).items).toEqual([]);
     await app.cleanup();
   });
 
@@ -1128,12 +1138,15 @@ describe('PR/MR status lifecycle', () => {
       forge.set('group/a', '1', { draft: true });
       await app.refresh();
       await settle();
+      expect((await issueUpdates(app)).filter((item) => item.links[0] === otherUrl)).toHaveLength(
+        0,
+      );
       forge.issues.set('group/a#10', incomplete);
       forge.set('group/a', '1', { draft: false });
       await app.refresh();
       await settle();
       expect((await issueUpdates(app)).filter((item) => item.links[0] === otherUrl)).toHaveLength(
-        2,
+        1,
       );
     } finally {
       await app.cleanup();
@@ -1308,6 +1321,30 @@ describe('PR/MR status lifecycle', () => {
       ).toHaveLength(2);
     } finally {
       await closedApp.cleanup();
+    }
+
+    let clock = 1_000_000;
+    const postMergeForge = new StatusForge('github');
+    postMergeForge.setPR('acme/app', '41');
+    postMergeForge.issues.set('acme/platform#9', ghOpenIssue());
+    const postMergeApp = await harness({ status: postMergeForge, now: () => clock });
+    try {
+      await postMergeApp.set({ target: ghPr41, issue_url: ghIssueUrl });
+      await postMergeApp.watch(['one'], 'one');
+      await settle();
+      postMergeForge.setPR('acme/app', '41', { state: 'merged' });
+      await postMergeApp.refresh();
+      await settle();
+      expect(await issueUpdates(postMergeApp)).toHaveLength(1);
+      // Issue is closed after merge; advancing past FETCH_INTERVAL and unpausing triggers recheckOutdatedIssues.
+      postMergeForge.issues.set('acme/platform#9', ghClosedIssue());
+      clock += 120_000;
+      await postMergeApp.pauseFeedback(true);
+      await postMergeApp.pauseFeedback(false);
+      await settle();
+      expect(await issueUpdates(postMergeApp)).toEqual([]);
+    } finally {
+      await postMergeApp.cleanup();
     }
 
     const discoveredForge = new StatusForge('github');

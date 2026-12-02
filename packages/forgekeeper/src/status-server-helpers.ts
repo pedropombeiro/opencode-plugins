@@ -1,7 +1,7 @@
 import type { Plugin } from '@opencode/plugin';
 import { approvalDetails, matchesApproval } from './approval-watch';
 import type { Exec } from './exec';
-import { settledFeedback } from './feedback-cleanup';
+import { feedbackProgress, isWaitingForReviewer, settledFeedback } from './feedback-cleanup';
 import {
   isApproval,
   isMergeBlocked,
@@ -12,9 +12,11 @@ import {
 import {
   approvalsComplete,
   approversOf,
+  type FeedbackSnapshot,
   type ForgeKind,
   type ReviewerApproval,
   type ReviewRequest,
+  type ReviewRequestHistory,
 } from './forge';
 import { parseUrl, traitsOf, type ForgeCatalog } from './forges';
 import { isJobFailure } from './job-investigation';
@@ -169,6 +171,9 @@ export function createApprovalRevalidator(options: {
   now?: () => number;
   reconcileApproval: (sessionID: string, live: ReviewRequest, fetchedAt: number) => Promise<void>;
   pruneInbox: (predicate: (entry: FeedbackItem) => boolean) => Promise<unknown>;
+  feedbackSnapshot?: (url: string) => FeedbackSnapshot | undefined;
+  requestHistory?: (url: string) => ReviewRequestHistory | undefined;
+  reviewRequest?: (sessionID: string, url: string) => ReviewRequest | undefined;
 }) {
   const { settings, forges, directory, now = Date.now, reconcileApproval, pruneInbox } = options;
   const automationRules = settings.automation.rules;
@@ -287,7 +292,27 @@ export function createApprovalRevalidator(options: {
 
   const decorateInbox = (state: InboxState): InboxState => ({
     ...state,
-    items: state.items.map((item) => ({ ...item, canAct: canActItem(item) })),
+    items: state.items.map((item) => {
+      const base = { ...item };
+      delete base.progress;
+      delete base.waitingForReviewer;
+      const snapshot = item.kind ? undefined : options.feedbackSnapshot?.(item.url);
+      const progress = snapshot ? feedbackProgress(item, snapshot) : undefined;
+      const waiting = item.kind
+        ? false
+        : isWaitingForReviewer(
+            item,
+            snapshot,
+            options.requestHistory?.(item.url),
+            options.reviewRequest?.(item.sessionID, item.url),
+          );
+      return {
+        ...base,
+        canAct: canActItem(item),
+        ...(progress ? { progress } : {}),
+        ...(waiting ? { waitingForReviewer: true as const } : {}),
+      };
+    }),
   });
 
   async function withFreshBatch<T>(work: () => Promise<T>): Promise<T> {

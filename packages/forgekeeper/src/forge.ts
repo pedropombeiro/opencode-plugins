@@ -150,6 +150,8 @@ export interface ReviewComment {
   editedAt: number;
   // Whether its thread is resolved. Comments outside threads are unresolved.
   resolved: boolean;
+  // Whether the comment belongs to a resolvable thread. Absent when the forge doesn't say.
+  resolvable?: boolean;
   bot: boolean;
   authorID: string;
   username: string;
@@ -186,6 +188,13 @@ export interface ReviewRequestEvent {
   requester?: { id: string; username: string };
 }
 
+export interface OutgoingReviewRequest {
+  order: number;
+  at: number;
+  // Lowercase usernames requested by the viewer.
+  reviewers: string[];
+}
+
 export interface ReviewRequestHistory {
   // False when a page is missing or the viewer is unknown.
   complete: boolean;
@@ -194,6 +203,8 @@ export interface ReviewRequestHistory {
   newest: number;
   // Requests of the viewer, oldest first.
   requests: ReviewRequestEvent[];
+  // Requests made by the viewer for others' review, oldest first.
+  outgoing?: OutgoingReviewRequest[];
 }
 
 // Reads a request's review comments, for announcing new human feedback.

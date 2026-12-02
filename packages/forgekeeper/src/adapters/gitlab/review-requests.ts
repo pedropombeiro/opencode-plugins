@@ -1,7 +1,7 @@
 // Reads the requests for the viewer's review from a GitLab MR's system notes.
 // GitLab records each request, including a repeated one for a reviewer who
 // stays assigned, as a note such as "requested review from @alice and @bob".
-import type { ReviewRequestEvent, ReviewRequestHistory } from '../../forge';
+import type { OutgoingReviewRequest, ReviewRequestEvent, ReviewRequestHistory } from '../../forge';
 import type { GraphQL } from './adapter';
 import { query, typed } from '../../../../_merge-readiness/src/index.ts';
 
@@ -80,6 +80,26 @@ export function toRequest(
   };
 }
 
+// The note as a review request authored by the viewer, or undefined when it isn't.
+export function toOutgoingRequest(
+  node: ActivityNode,
+  viewerID: string,
+): OutgoingReviewRequest | undefined {
+  const id = noteNumber(node.id);
+  const at = Date.parse(node.createdAt);
+  const action = node.systemNoteMetadata?.action;
+  if (!node.system || (action && action !== 'reviewer')) return undefined;
+  if (!/^\d+$/.test(id) || !Number.isFinite(at)) return undefined;
+  if (node.author?.id !== viewerID) return undefined;
+  const reviewers = requestedReviewers(node.body);
+  if (!reviewers.length) return undefined;
+  return {
+    order: Number(id),
+    at,
+    reviewers,
+  };
+}
+
 // Reads the MR's newest activity notes, or undefined when the MR doesn't exist.
 export async function fetchReviewRequests(
   transport: GraphQL,
@@ -94,6 +114,11 @@ export async function fetchReviewRequests(
   let before: string | undefined;
   const history = (complete: boolean): ReviewRequestHistory => {
     const nodes = pages.toReversed().flat();
+    const outgoing = viewer
+      ? nodes
+          .flatMap((node) => toOutgoingRequest(node, viewer!.id) ?? [])
+          .sort((a, b) => a.order - b.order)
+      : [];
     return {
       complete: complete && viewer !== undefined,
       ...(viewer ? { viewerID: viewer.id } : {}),
@@ -106,6 +131,7 @@ export async function fetchReviewRequests(
             .flatMap((node) => toRequest(node, viewer!.username, mergeRequestUrl) ?? [])
             .sort((a, b) => a.order - b.order)
         : [],
+      ...(outgoing.length ? { outgoing } : {}),
     };
   };
   for (let page = 0; page < MAX_ACTIVITY_PAGES; page++) {

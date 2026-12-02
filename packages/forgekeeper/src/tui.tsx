@@ -57,10 +57,12 @@ import {
   canReviewBlockingThreads,
   feedbackFooter,
   feedbackTime,
+  formatFeedbackProgress,
   isMergeBlocked,
   linkOptions,
   listAllowsAct,
   sessionItems,
+  sortFeedbackItems,
   type FeedbackItem,
   type InboxState,
 } from './feedback-inbox';
@@ -85,7 +87,12 @@ function statusActionLabel(action: StatusDialogAction, loading: boolean): string
 }
 
 function feedbackItemDescription(item: FeedbackItem): string {
-  const parts = [item.read ? 'Read' : 'Unread', feedbackTime(item)];
+  const parts = [
+    ...(item.waitingForReviewer ? ['Waiting for reviewer'] : []),
+    item.read ? 'Read' : 'Unread',
+    ...(item.progress ? [formatFeedbackProgress(item.progress)] : []),
+    feedbackTime(item),
+  ];
   if (canReviewBlockingThreads(item)) {
     parts.unshift('Review blocking threads · Ctrl+A');
   }
@@ -841,7 +848,8 @@ export default {
         }
         return;
       }
-      const items = sessionItems(state, place.key || undefined);
+      const items = sortFeedbackItems(sessionItems(state, place.key || undefined));
+      const readItems = items.filter((item) => item.read);
       const triggerAct = async (id: string, retry = false) => {
         const item = items.find((entry) => entry.id === id);
         if (!item || !canActOnFeedback(item)) return;
@@ -999,6 +1007,54 @@ export default {
               }
             },
           },
+          ...(readItems.length > 0
+            ? [
+                {
+                  bind: 'ctrl+x',
+                  title: `Acknowledge read (${readItems.length})`,
+                  selection: 'none' as const,
+                  onTrigger: async () => {
+                    const snapshotIDs = readItems.map((item) => item.id);
+                    const activeAutomation = readItems.filter(
+                      (item) =>
+                        item.automation?.state === 'queued' || item.automation?.state === 'running',
+                    ).length;
+                    const countLabel = `${snapshotIDs.length} read update${snapshotIDs.length === 1 ? '' : 's'}`;
+                    const warning =
+                      activeAutomation > 0
+                        ? ` (${activeAutomation} with queued or running automation)`
+                        : '';
+                    const confirmed = await context.ui.dialog.select({
+                      title: `Acknowledge ${countLabel}${warning}?`,
+                      options: [
+                        { title: 'Cancel', value: 'cancel' },
+                        {
+                          title: `Acknowledge read (${snapshotIDs.length})`,
+                          value: 'acknowledge',
+                        },
+                      ],
+                    });
+                    if (confirmed !== 'acknowledge') {
+                      void showFeedback();
+                      return;
+                    }
+                    try {
+                      await rpc.acknowledgeFeedback(
+                        { ids: snapshotIDs },
+                        { location: { directory } },
+                      );
+                      context.ui.dialog.clear();
+                      void showFeedback();
+                    } catch (error) {
+                      context.ui.toast.show({
+                        message: `Could not acknowledge feedback: ${errorMessage(error)}`,
+                        variant: 'error',
+                      });
+                    }
+                  },
+                },
+              ]
+            : []),
           {
             bind: 'ctrl+s',
             title: state.paused ? 'Enable feedback inbox' : 'Pause monitoring',

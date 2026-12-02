@@ -5,6 +5,7 @@ import {
   fetchReviewRequests,
   MAX_ACTIVITY_PAGES,
   requestedReviewers,
+  toOutgoingRequest,
   toRequest,
 } from './review-requests';
 
@@ -89,10 +90,36 @@ describe('toRequest', () => {
       )?.url,
     ).toBe(`${mr}#note_5`);
   });
+
+  test('parses outgoing review requests authored by the viewer', () => {
+    expect(
+      toOutgoingRequest(
+        note('9', 'requested review from @Alice and @Bob', {
+          author: { id: 'gid://gitlab/User/1', username: 'pedro' },
+        }),
+        'gid://gitlab/User/1',
+      ),
+    ).toEqual({
+      order: 9,
+      at: Date.parse('2026-11-05T15:54:25Z'),
+      reviewers: ['alice', 'bob'],
+    });
+    expect(
+      toOutgoingRequest(note('9', 'requested review from @Alice'), 'gid://gitlab/User/1'),
+    ).toBeUndefined();
+    expect(
+      toOutgoingRequest(
+        note('9', 'removed review request for @Alice', {
+          author: { id: 'gid://gitlab/User/1', username: 'pedro' },
+        }),
+        'gid://gitlab/User/1',
+      ),
+    ).toBeUndefined();
+  });
 });
 
 describe('fetchReviewRequests', () => {
-  test("reads activity notes across pages and keeps the viewer's requests in order", async () => {
+  test("reads activity notes across pages and keeps the viewer's requests and outgoing requests in order", async () => {
     const calls: Array<Record<string, string>> = [];
     const queries: string[] = [];
     const graphql: GraphQL = async (_host, query, variables) => {
@@ -102,7 +129,9 @@ describe('fetchReviewRequests', () => {
         ? page([note('1', 'requested review from @pedro'), note('2', 'added 1 commit')])
         : page(
             [
-              note('3', 'requested review from @someone'),
+              note('3', 'requested review from @someone', {
+                author: { id: 'gid://gitlab/User/1', username: 'pedro' },
+              }),
               note('4', 'requested review from @pedro', {
                 author: { id: 'gid://gitlab/User/1', username: 'pedro' },
               }),
@@ -121,6 +150,10 @@ describe('fetchReviewRequests', () => {
     expect(history?.requests.map((event) => [event.id, event.requester?.username])).toEqual([
       ['1', 'cleveland'],
       ['4', 'pedro'],
+    ]);
+    expect(history?.outgoing?.map((entry) => [entry.order, entry.reviewers])).toEqual([
+      [3, ['someone']],
+      [4, ['pedro']],
     ]);
   });
 

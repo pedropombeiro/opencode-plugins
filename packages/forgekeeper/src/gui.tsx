@@ -32,8 +32,10 @@ import {
   canReviewBlockingThreads,
   feedbackFooter,
   feedbackTime,
+  formatFeedbackProgress,
   linkOptions,
   sessionItems,
+  sortFeedbackItems,
   type FeedbackItem,
   type InboxState,
 } from './feedback-inbox';
@@ -634,7 +636,9 @@ export default Plugin.define({
       const item = () => props.item;
       const facts = () =>
         [
+          item().waitingForReviewer ? 'Waiting for reviewer' : undefined,
           item().read ? 'Read' : 'Unread',
+          item().progress ? formatFeedbackProgress(item().progress!) : undefined,
           feedbackTime(item()),
           item().automation
             ? `${item().automation!.state}${item().automation!.reason ? `: ${item().automation!.reason}` : ''}`
@@ -690,7 +694,8 @@ export default Plugin.define({
     function FeedbackView(props: { session: MountedSession }) {
       const directory = () => directoryOf(props.session);
       const state = () => inboxOf(directory());
-      const items = createMemo(() => sessionItems(state(), props.session.id));
+      const items = createMemo(() => sortFeedbackItems(sessionItems(state(), props.session.id)));
+      const readItems = createMemo(() => items().filter((item) => item.read));
       return (
         <div class="forgekeeper-panel">
           <header>
@@ -706,6 +711,35 @@ export default Plugin.define({
             >
               Mark all as read
             </ui.Button>
+            <Show when={readItems().length > 0}>
+              <ui.Button
+                size="small"
+                onClick={async () => {
+                  const snapshot = readItems();
+                  const ids = snapshot.map((item) => item.id);
+                  const activeAutomation = snapshot.filter(
+                    (item) =>
+                      item.automation?.state === 'queued' || item.automation?.state === 'running',
+                  ).length;
+                  const countLabel = `${ids.length} read update${ids.length === 1 ? '' : 's'}`;
+                  const description =
+                    activeAutomation > 0
+                      ? `This removes ${countLabel} from the inbox, including ${activeAutomation} with queued or running automation.`
+                      : `This removes ${countLabel} from the inbox.`;
+                  const confirmed = await ctx.dialogs.confirm({
+                    title: `Acknowledge ${countLabel}?`,
+                    description,
+                    confirm: `Acknowledge read (${ids.length})`,
+                    danger: activeAutomation > 0,
+                  });
+                  if (confirmed) {
+                    await inboxAction(directory(), 'acknowledgeFeedback', { ids });
+                  }
+                }}
+              >
+                {`Acknowledge read (${readItems().length})`}
+              </ui.Button>
+            </Show>
             <ui.Button
               size="small"
               onClick={() =>

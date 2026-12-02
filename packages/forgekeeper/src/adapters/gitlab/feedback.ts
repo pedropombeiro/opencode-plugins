@@ -18,7 +18,7 @@ interface NoteNode {
   system: boolean;
   position?: { newPath: string | null } | null;
   duoCreatedSession?: { id: string; status: string; workflowDefinition: string | null } | null;
-  discussion: { id?: string; resolved: boolean } | null;
+  discussion: { id?: string; resolved: boolean; resolvable?: boolean } | null;
   author: { id: string; username: string; bot: boolean } | null;
 }
 
@@ -48,7 +48,7 @@ export const COMMENTS_QUERY = query<{
         nodes {
           id url createdAt updatedAt lastEditedAt system
           position { newPath }
-          discussion { id resolved }
+          discussion { id resolved resolvable }
           author { id username bot }
         }
       }
@@ -78,6 +78,10 @@ export function toComment(node: NoteNode): ReviewComment | undefined {
   const id = noteNumber(node.id);
   if (node.system || !node.author || !Number.isFinite(editedAt) || !/^\d+$/.test(id))
     return undefined;
+  const resolvable =
+    node.discussion?.resolvable === undefined
+      ? Boolean(node.discussion?.id)
+      : node.discussion.resolvable;
   return {
     id,
     // All notes on an MR share one ID sequence, so a later note has a higher ID.
@@ -85,6 +89,7 @@ export function toComment(node: NoteNode): ReviewComment | undefined {
     url: node.url ?? '',
     editedAt,
     resolved: node.discussion?.resolved === true,
+    resolvable,
     bot: node.author.bot,
     authorID: node.author.id,
     username: node.author.username,

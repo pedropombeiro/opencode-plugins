@@ -64,6 +64,7 @@ describe('toComment', () => {
       url: 'https://gitlab.com/g/p/-/merge_requests/1#note_5',
       editedAt: Date.parse('2026-10-09T10:03:00Z'),
       resolved: false,
+      resolvable: false,
       bot: false,
       authorID: 'gid://gitlab/User/2',
       username: 'alice',
@@ -86,12 +87,23 @@ describe('toComment', () => {
     expect(toComment(node('5', { id: 'gid://gitlab/Note/abc' }))).toBeUndefined();
   });
 
-  test("reads the thread's resolution and ID", () => {
+  test("reads the thread's resolution, resolvability, and ID", () => {
     expect(toComment(node('5', { discussion: { resolved: true } }))?.resolved).toBe(true);
     expect(
       toComment(node('5', { discussion: { id: 'gid://gitlab/Discussion/d1', resolved: false } }))
         ?.discussionID,
     ).toBe('gid://gitlab/Discussion/d1');
+    expect(
+      toComment(node('5', { discussion: { id: 'gid://gitlab/Discussion/d1', resolved: false } }))
+        ?.resolvable,
+    ).toBe(true);
+    expect(
+      toComment(
+        node('5', {
+          discussion: { id: 'gid://gitlab/Discussion/d1', resolved: false, resolvable: false },
+        }),
+      )?.resolvable,
+    ).toBe(false);
   });
 });
 
