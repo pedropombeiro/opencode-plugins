@@ -629,9 +629,9 @@ export async function setupServer(
     }
   });
 
-  // A compaction summarizes the stored transcript, where a linked session's
-  // task is only a placeholder. A failure fails the compaction, so the
-  // summary never stands in for a task it doesn't hold.
+  // A compaction summarizes the stored transcript, where automation prompts
+  // omit their hidden task/JSON payload. A failure fails the compaction, so
+  // the summary never stands in for data it doesn't hold.
   await ctx.session.hook('compaction', async (event) => {
     await watcher?.prepareCompaction(event);
   });

@@ -50,6 +50,7 @@ export type Hook = (event: {
 export type Transcript = Array<{
   type: string;
   id: string;
+  text?: string;
   metadata?: unknown;
   queued?: boolean;
   time?: { created: number };
@@ -313,10 +314,16 @@ export const announcedIn = (storage: Map<string, unknown>) =>
 export class ProviderMessage {
   readonly role: string;
   readonly content: Array<{ type: string; text: string }>;
-  constructor(input: { role: string; content: Array<{ type: string; text: string }> }) {
+  readonly metadata?: Record<string, unknown>;
+  constructor(input: {
+    role: string;
+    content: Array<{ type: string; text: string }>;
+    metadata?: Record<string, unknown>;
+  }) {
     if (input.role !== 'user') throw new Error('Schema validation failed');
     this.role = input.role;
     this.content = input.content;
+    if (input.metadata !== undefined) this.metadata = input.metadata;
   }
 }
 
@@ -384,7 +391,12 @@ export async function harness(options: Options = {}) {
     metadata?: unknown;
     delivery?: string;
   }> = [];
-  const prompts: Array<{ sessionID: string; id: string; text: string }> = [];
+  const prompts: Array<{
+    sessionID: string;
+    id: string;
+    text: string;
+    metadata?: Record<string, unknown>;
+  }> = [];
   // What each session's context lists after its first user prompt.
   const transcripts = options.transcripts ?? new Map<string, Transcript>();
   let contextFails = false;
@@ -454,11 +466,22 @@ export async function harness(options: Options = {}) {
     },
     session: {
       wait: async () => {},
-      prompt: async (input: { sessionID: string; id: string; text: string }) => {
+      prompt: async (input: {
+        sessionID: string;
+        id: string;
+        text: string;
+        metadata?: Record<string, unknown>;
+      }) => {
         await options.onPrompt?.();
         prompts.push(input);
         const transcript = transcripts.get(input.sessionID) ?? [];
-        transcript.push({ type: 'user', id: input.id, queued: true });
+        transcript.push({
+          type: 'user',
+          id: input.id,
+          text: input.text,
+          metadata: input.metadata,
+          queued: true,
+        });
         transcripts.set(input.sessionID, transcript);
       },
       context: async ({ sessionID }: { sessionID: string }) => {
@@ -769,12 +792,21 @@ export async function harness(options: Options = {}) {
         transcript.splice(transcript.indexOf(next), 1);
         transcript.push(next);
       }
+      const activeUser = transcript.findLast(
+        (message) => !message.queued && message.type === 'user' && message.text !== undefined,
+      );
       const event = {
         sessionID,
         system: [{ type: 'text', text: 'agent prompt' }],
         messages: (messages ?? [
           new ProviderMessage({ role: 'user', content: [{ type: 'text', text: 'earlier work' }] }),
-          new ProviderMessage({ role: 'user', content: [{ type: 'text', text: 'queued notice' }] }),
+          new ProviderMessage({
+            role: 'user',
+            content: [{ type: 'text', text: activeUser?.text ?? 'queued notice' }],
+            ...(activeUser?.metadata
+              ? { metadata: activeUser.metadata as Record<string, unknown> }
+              : {}),
+          }),
         ]) as ProviderMessage[],
         // Like OpenCode, every registered tool, the linked-note tool too.
         tools: {

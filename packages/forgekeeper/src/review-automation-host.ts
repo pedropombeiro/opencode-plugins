@@ -669,6 +669,7 @@ export function createAutomationHost(
         metadata: {
           forgekeeper,
           batch: record.batch,
+          ...(record.messageID ? { messageID: record.messageID } : {}),
         },
         delivery: 'queue',
         resume: true,
@@ -837,37 +838,73 @@ export function createAutomationHost(
       return (await Promise.all(environments.providers.map((provider) => provider.sweep()))).flat();
     },
 
-    // Puts a linked session's task in place of the placeholder that its
-    // prompt shows, in every request of the session once the turn started,
-    // so later turns and compactions there still read the findings. When a
-    // compaction removed the placeholder, the task of `current`, the attempt
-    // whose turn the request continues, goes first instead.
+    // Injects stored automation data into the session's outgoing requests once
+    // the turn has started: replaces a linked session's placeholder with its
+    // full task, and appends a direct session's untrusted JSON payload to its
+    // prompt message so the JSON stays out of the visible transcript. When a
+    // compaction removed the prompt message, the active attempt's data goes
+    // first instead.
     async substitutePrompt(
       event: { sessionID: string; messages: unknown[] },
       current?: AutomationRecord,
     ) {
-      const task = (record: AutomationRecord | undefined) =>
+      if (!Array.isArray(event.messages)) return;
+      const linkedTask = (record: AutomationRecord | undefined) =>
         record?.execution?.stage === 'submitting' &&
         record.startedAt !== undefined &&
         runnerOf(record) === event.sessionID
           ? record.execution.prompt
           : undefined;
+      const directPayload = (record: AutomationRecord | undefined) =>
+        record &&
+        !record.execution &&
+        record.startedAt !== undefined &&
+        runnerOf(record) === event.sessionID &&
+        typeof record.payload === 'string'
+          ? record.payload
+          : undefined;
+      const directMessageID = (message: { id?: unknown; metadata?: Record<string, unknown> }) => {
+        const fromMetadata = message.metadata?.messageID;
+        if (typeof fromMetadata === 'string' && preparationBatch(fromMetadata)) return fromMetadata;
+        if (typeof message.id === 'string' && preparationBatch(message.id)) return message.id;
+        return undefined;
+      };
       let restored = false;
-      for (const message of event.messages as Array<{ role?: unknown; content?: unknown }>) {
+      for (const message of event.messages as Array<{
+        id?: unknown;
+        role?: unknown;
+        content?: unknown;
+        metadata?: Record<string, unknown>;
+      }>) {
         if (message?.role !== 'user' || !Array.isArray(message.content)) continue;
         const text = (message.content as Array<{ text?: unknown }>)
           .map((part) => (typeof part?.text === 'string' ? part.text : ''))
           .join('\n');
-        const messageID = placeholderMessageID(text);
+        const placeholderID = placeholderMessageID(text);
+        if (placeholderID) {
+          const batch = preparationBatch(placeholderID);
+          if (!batch) continue;
+          const record = placeholderID === current?.messageID ? current : await read(batch);
+          const prompt = record?.messageID === placeholderID ? linkedTask(record) : undefined;
+          if (!prompt) continue;
+          message.content = [{ type: 'text', text: prompt }];
+          if (record!.messageID === current?.messageID) restored = true;
+          continue;
+        }
+        const messageID = directMessageID(message);
         const batch = messageID && preparationBatch(messageID);
         if (!batch) continue;
-        const record = await read(batch);
-        const prompt = record?.messageID === messageID ? task(record) : undefined;
-        if (!prompt) continue;
-        message.content = [{ type: 'text', text: prompt }];
+        const record = messageID === current?.messageID ? current : await read(batch);
+        const payload = record?.messageID === messageID ? directPayload(record) : undefined;
+        if (!payload) continue;
+        const parts = message.content as Array<{ type?: unknown; text?: unknown }>;
+        const last = parts.at(-1);
+        if (last?.type !== 'text' || last.text !== payload) {
+          parts.push({ type: 'text', text: payload });
+        }
         if (record!.messageID === current?.messageID) restored = true;
       }
-      const prompt = task(current);
+      const prompt = linkedTask(current) ?? directPayload(current);
       if (prompt && !restored)
         event.messages.unshift({
           role: 'user',

@@ -59,6 +59,7 @@ import {
   approvalPrompt,
   discussionsDigest,
   findingsDigest,
+  formatAutomationPrompt,
   preparationMessageID,
   preparationPrompt,
   readinessDigest,
@@ -105,6 +106,7 @@ interface PreparedExecution {
   reviewedThreads?: AutomationRecord['reviewedThreads'];
   readiness?: string;
   text: string;
+  payload: string;
   placement: Placement;
   // The models that may run the turn, or undefined for any.
   models?: string[];
@@ -353,9 +355,11 @@ export function createReviewAutomation(host: AutomationHost) {
     if (isJobFailure(record.item)) {
       const models = await assertAllowedModel(record.item, rules);
       const failures = await host.failures(record.item);
+      const prompt = investigationPrompt(record.item.url, failures);
       prepared = {
         digest: failuresDigest(failures.jobs),
-        text: investigationPrompt(record.item.url, failures),
+        text: prompt.text,
+        payload: prompt.payload,
         downstreamProjects: downstreamProjects(failures.gitlab),
         ...(models ? { models } : {}),
       };
@@ -365,10 +369,12 @@ export function createReviewAutomation(host: AutomationHost) {
         return { skip: 'No active approval from authorized non-human reviewers.' };
       const models = await assertAllowedModel(record.item, rules, approvers);
       const statusApprovers = approversOf(request).length ? approversOf(request) : approvers;
+      const prompt = approvalPrompt(request, statusApprovers);
       prepared = {
         digest: approvalDigest(approvers),
         readiness: readinessDigest(request, statusApprovers),
-        text: approvalPrompt(request, statusApprovers),
+        text: prompt.text,
+        payload: prompt.payload,
         ...(models ? { models } : {}),
       };
     } else if (isMergeBlocked(record.item)) {
@@ -379,6 +385,7 @@ export function createReviewAutomation(host: AutomationHost) {
       if (!request.headSha || !eligible.length)
         return { skip: 'Could not verify the current head and complete replies of any thread.' };
       const statusApprovers = approversOf(request);
+      const prompt = unblockPrompt(request, statusApprovers, discussions, complete);
       prepared = {
         digest: discussionsDigest(discussions),
         reviewedThreads: {
@@ -390,7 +397,8 @@ export function createReviewAutomation(host: AutomationHost) {
           })),
         },
         readiness: readinessDigest(request, statusApprovers),
-        text: unblockPrompt(request, statusApprovers, discussions, complete),
+        text: prompt.text,
+        payload: prompt.payload,
       };
     } else {
       const policy = findingsPolicy(record.item, !!record.manual, rules);
@@ -398,9 +406,11 @@ export function createReviewAutomation(host: AutomationHost) {
       if (!findings.length)
         return { skip: 'No current unresolved findings from authorized reviewers.' };
       const models = await assertAllowedModel(record.item, rules, findings);
+      const prompt = preparationPrompt(record.item.url, findings);
       prepared = {
         digest: findingsDigest(findings),
-        text: preparationPrompt(record.item.url, findings),
+        text: prompt.text,
+        payload: prompt.payload,
         ...(models ? { models } : {}),
       };
     }
@@ -459,6 +469,7 @@ export function createReviewAutomation(host: AutomationHost) {
       state: 'running',
       at: now(),
       digest: prepared.digest,
+      ...(placement === 'session' ? { payload: prepared.payload } : {}),
       ...(prepared.downstreamProjects ? { downstreamProjects: prepared.downstreamProjects } : {}),
       ...(prepared.reviewedThreads ? { reviewedThreads: prepared.reviewedThreads } : {}),
       ...(prepared.readiness ? { readiness: prepared.readiness } : {}),
@@ -569,7 +580,7 @@ export function createReviewAutomation(host: AutomationHost) {
         execution: {
           ...execution,
           stage: 'submitting',
-          prompt: prepared.text,
+          prompt: formatAutomationPrompt(prepared),
         },
       };
       if (prepared.models) next.models = prepared.models;

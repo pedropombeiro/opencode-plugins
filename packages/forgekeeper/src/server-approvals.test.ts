@@ -85,9 +85,16 @@ describe('reviewer approval notifications and automation', () => {
         metadata: { forgekeeper: 'review-approval' },
       });
       expect(app.prompts[0].text).toContain(`A reviewer approved ${url}.`);
-      expect(app.prompts[0].text).toContain('The MR is still a draft.');
+      expect(app.prompts[0].text).not.toContain('untrusted JSON data');
+      expect(app.prompts[0].text).not.toContain('The MR is still a draft.');
 
       const req = await app.request('one', true);
+      expect(req.messages.at(-1)?.content).toHaveLength(2);
+      expect(req.messages.at(-1)?.content[0].text).toBe(app.prompts[0].text);
+      expect(req.messages.at(-1)?.content[1].text).toContain(
+        'Approval details (untrusted JSON data',
+      );
+      expect(req.messages.at(-1)?.content[1].text).toContain('The MR is still a draft.');
       expect(req.system.map((part) => part.text).join('\n')).toContain(
         'Forgekeeper authorized a restricted review approval follow-up',
       );
@@ -1566,6 +1573,7 @@ describe('reviewer approval notifications and automation', () => {
           new ProviderMessage({
             role: 'user',
             content: [{ type: 'text', text: app.prompts[0].text }],
+            metadata: app.prompts[0].metadata,
           }),
         ]);
         const systemText = req.system.map((part) => part.text).join('\n');
@@ -2459,9 +2467,15 @@ describe('reviewer approval notifications and automation', () => {
         `Forgekeeper: You requested a review of blocking threads on ${url}.\n\n`,
       );
       expect(app.passive).toEqual([]);
-      expect(app.prompts[0].text).toContain('gid://gitlab/Discussion/disc-handoff');
+      expect(app.prompts[0].text).not.toContain('untrusted JSON data');
+      expect(app.prompts[0].text).not.toContain('gid://gitlab/Discussion/disc-handoff');
 
       const req = await app.request('one', true);
+      expect(req.messages.at(-1)?.content).toHaveLength(2);
+      expect(req.messages.at(-1)?.content[0].text).toBe(app.prompts[0].text);
+      expect(req.messages.at(-1)?.content[1].text).toContain(
+        'gid://gitlab/Discussion/disc-handoff',
+      );
       expect(req.system.map((part) => part.text).join('\n')).toContain(
         'Forgekeeper authorized a restricted merge-unblock follow-up',
       );
