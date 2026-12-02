@@ -67,8 +67,10 @@ export const ForgeSessionRpc = {
     acknowledgeFeedback: {
       input: {
         type: 'object',
-        properties: { id: { type: 'string' } },
-        required: ['id'],
+        properties: {
+          id: { type: 'string' },
+          ids: { type: 'array', items: { type: 'string' }, maxItems: 500 },
+        },
         additionalProperties: false,
       },
       output: inboxState,

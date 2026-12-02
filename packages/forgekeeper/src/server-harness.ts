@@ -719,6 +719,8 @@ export async function harness(options: Options = {}) {
     feedback: () => handlers.feedback!({}) as Promise<InboxState>,
     pauseFeedback: (paused: boolean) => handlers.pauseFeedback!({ paused }),
     acknowledgeFeedback: (id: string) => handlers.acknowledgeFeedback!({ id }),
+    acknowledgeManyFeedback: (ids: string[]) =>
+      handlers.acknowledgeFeedback!({ ids }) as Promise<InboxState>,
     summarizeFeedback: (id: string) => handlers.summarizeFeedback!({ id }),
     actOnFeedback: (id: string, retry = false) => handlers.actOnFeedback!({ id, retry }),
     cleanupCandidates: () => handlers.cleanupCandidates!({}) as Promise<CleanupScanResult>,

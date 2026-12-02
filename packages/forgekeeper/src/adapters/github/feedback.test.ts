@@ -93,6 +93,7 @@ describe('toIssueComment', () => {
       url: 'https://github.com/o/r/pull/1#issuecomment-IC_1',
       editedAt: Date.parse('2026-10-09T10:03:00Z'),
       resolved: false,
+      resolvable: false,
       bot: false,
       authorID: 'alice',
       username: 'alice',
@@ -164,9 +165,14 @@ describe('toInlineComment', () => {
     expect(toInlineComment(inline('RC_1'), false)?.order).toBe(Date.parse('2026-10-09T10:04:00Z'));
   });
 
-  test("takes the thread's resolution", () => {
-    expect(toInlineComment(inline('RC_1'), true)?.resolved).toBe(true);
+  test("takes the thread's resolution and thread ID", () => {
+    expect(toInlineComment(inline('RC_1'), true, 'PRT_1')).toMatchObject({
+      resolved: true,
+      resolvable: true,
+      discussionID: 'PRT_1',
+    });
     expect(toInlineComment(inline('RC_1'), false)?.resolved).toBe(false);
+    expect(toInlineComment(inline('RC_1'), false)?.resolvable).toBe(true);
   });
 
   test('skips comments of an unsubmitted review', () => {

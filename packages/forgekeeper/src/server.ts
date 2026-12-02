@@ -254,10 +254,12 @@ export async function setupServer(
         watcher
           ? watcher.decorateInbox(await watcher.inbox.markRead(ids))
           : { items: [], paused: false },
-      acknowledgeFeedback: async ({ id }) =>
-        watcher
-          ? watcher.decorateInbox(await watcher.inbox.acknowledge(id))
-          : { items: [], paused: false },
+      acknowledgeFeedback: async ({ id, ids }) => {
+        if (!watcher) return { items: [], paused: false };
+        if (ids) return watcher.decorateInbox(await watcher.inbox.acknowledgeMany(ids));
+        if (id) return watcher.decorateInbox(await watcher.inbox.acknowledge(id));
+        return watcher.decorateInbox(await watcher.inbox.list());
+      },
       summarizeFeedback: async ({ id }) => (await requireWatcher()).summarize(id),
       actOnFeedback: async ({ id, retry }) => (await requireWatcher()).act(id, retry),
       pauseFeedback: async ({ paused }) => {
@@ -648,7 +650,7 @@ export async function setupServer(
         await instruct(event.sessionID);
         if (watcher && !event.messageID?.startsWith(PREPARE_PREFIX)) {
           const digest = passiveDigest(
-            await watcher.inbox.list(),
+            await watcher.feedbackState(),
             event.sessionID,
             settings.delivery,
           );

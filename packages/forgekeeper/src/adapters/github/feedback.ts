@@ -122,9 +122,18 @@ interface Parts {
   postedAt: number;
   editedAt: number;
   resolved: boolean;
+  resolvable: boolean;
+  discussionID?: string;
 }
 
-function build({ node, postedAt, editedAt, resolved }: Parts): ReviewComment | undefined {
+function build({
+  node,
+  postedAt,
+  editedAt,
+  resolved,
+  resolvable,
+  discussionID,
+}: Parts): ReviewComment | undefined {
   if (
     node.isMinimized ||
     !node.author?.id ||
@@ -139,9 +148,11 @@ function build({ node, postedAt, editedAt, resolved }: Parts): ReviewComment | u
     url: node.url ?? '',
     editedAt,
     resolved,
+    resolvable,
     bot: __typename === 'Bot' || login.endsWith('[bot]'),
     authorID: node.author.id,
     username: botUsername(login, __typename),
+    ...(discussionID ? { discussionID } : {}),
   };
 }
 
@@ -152,6 +163,7 @@ export function toIssueComment(node: IssueCommentNode): ReviewComment | undefine
     postedAt,
     editedAt: activity(node.lastEditedAt, postedAt),
     resolved: false,
+    resolvable: false,
   });
 }
 
@@ -163,12 +175,14 @@ export function toReview(node: ReviewNode): ReviewComment | undefined {
     postedAt,
     editedAt: activity(node.lastEditedAt, postedAt),
     resolved: false,
+    resolvable: false,
   });
 }
 
 export function toInlineComment(
   node: InlineCommentNode,
   resolved: boolean,
+  threadID?: string,
 ): ReviewComment | undefined {
   if (node.state === 'PENDING') return undefined;
   const postedAt = time(node.publishedAt, node.createdAt);
@@ -177,6 +191,8 @@ export function toInlineComment(
     postedAt,
     editedAt: activity(node.lastEditedAt, postedAt),
     resolved,
+    resolvable: true,
+    discussionID: threadID,
   });
   if (!comment) return undefined;
   return node.pullRequestReview?.state
@@ -368,7 +384,7 @@ export async function fetchComments(
     const older = await readOlderComments(graphql, host, thread);
     threadsComplete &&= older.complete;
     for (const node of [...older.comments, ...(thread.comments?.nodes ?? [])]) {
-      const comment = toInlineComment(node, thread.isResolved);
+      const comment = toInlineComment(node, thread.isResolved, thread.id);
       if (comment) inline.push(comment);
     }
     inline.sort((a, b) => b.order - a.order);

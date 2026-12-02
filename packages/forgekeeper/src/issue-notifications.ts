@@ -1,7 +1,7 @@
 import type { Plugin } from '@opencode/plugin';
 import type { FeedbackItem } from './feedback-inbox';
-import type { ReviewRef, ReviewRequest } from './forge';
-import { parseUrl, traits, type ForgeCatalog } from './forges';
+import type { IssueSnapshot, ReviewRef, ReviewRequest } from './forge';
+import { parseReference, parseUrl, traits, type ForgeCatalog } from './forges';
 import { issueProblems } from './issue-watch';
 import type { FeedbackDelivery } from './options';
 import { relatedIssueRef, sameRef, targetRequest, type Target } from './target';
@@ -10,6 +10,14 @@ const STORE = 'status/issues/';
 const prefix = (sessionID: string) => `${STORE}${encodeURIComponent(sessionID)}/`;
 const identity = (ref: ReviewRef) =>
   JSON.stringify([ref.forge, ref.host, ref.project.toLowerCase(), ref.iid]);
+
+export function issueKeyOf(item: Pick<FeedbackItem, 'issueKey' | 'links'>): string | undefined {
+  if (item.issueKey) return item.issueKey;
+  const first = item.links[0];
+  if (!first) return undefined;
+  const parsed = parseReference(first);
+  return parsed?.issue ? identity(parsed.ref) : undefined;
+}
 
 type MergeCheck = { url: string; at: number; delivery: FeedbackDelivery };
 type IssueRecord = {
@@ -23,7 +31,7 @@ type IssueRecord = {
   at: number;
 };
 
-function relatedTargets(targets: readonly Target[]) {
+export function relatedTargets(targets: readonly Target[]) {
   const groups = new Map<string, { issue: ReviewRef; targets: ReviewRef[] }>();
   for (const target of targets) {
     const mr = targetRequest(target);
@@ -37,9 +45,21 @@ function relatedTargets(targets: readonly Target[]) {
   return groups;
 }
 
-function belongs(url: string, targets: readonly ReviewRef[]) {
+export function belongsToTargets(url: string, targets: readonly ReviewRef[]) {
   const ref = parseUrl(url);
   return !!ref && targets.some((target) => sameRef(target, ref));
+}
+
+const belongs = belongsToTargets;
+
+function isIssueItemResolved(
+  item: FeedbackItem,
+  issue: IssueSnapshot,
+  currentProblems: ReadonlySet<string>,
+): boolean {
+  if (!issue.open) return true;
+  if (!item.issueProblemIDs?.length) return false;
+  return item.issueProblemIDs.every((id) => !currentProblems.has(id));
 }
 
 function sameRequestUrl(a: string, b: string) {
@@ -63,12 +83,17 @@ export function createIssueNotifications(
     closing: () => boolean;
     scan: (prefix: string) => Promise<{ key: string; value: unknown }[]>;
     record: (item: FeedbackItem) => Promise<void>;
+    loadIssue?: (ref: ReviewRef) => Promise<IssueSnapshot | undefined>;
+    issueItems?: (sessionID: string, issueKey: string) => Promise<FeedbackItem[]>;
+    prune?: (ids: ReadonlySet<string>) => Promise<void>;
     error: (error: unknown) => void;
   },
   delivery: () => FeedbackDelivery,
   now: () => number,
 ) {
   const directory = ctx.location.directory;
+  const readIssue = (ref: ReviewRef) =>
+    host.loadIssue ? host.loadIssue(ref) : forges.forHost(ref.host, directory)?.issue?.(ref);
   const read = async (key: string) => (await ctx.storage.get(key)) as IssueRecord | undefined;
   const write = (key: string, state: IssueRecord) => {
     if (host.closing()) throw new Error('The plugin stopped');
@@ -106,15 +131,28 @@ export function createIssueNotifications(
       if (merge) await write(key, next);
       return;
     }
+    const activeItems = (await host.issueItems?.(state.sessionID, state.issue)) ?? [];
     const seen = JSON.stringify(
       requests.map(({ url, state, draft }) => [url, state, !!draft]).sort(),
     );
-    if (!merge && state.seen === seen) return;
-    const forge = forges.forHost(ref.host, directory);
-    const issue = await forge?.issue?.(ref);
+    if (!merge && !activeItems.length && state.seen === seen) return;
+    const issue = await readIssue(ref);
     if (!issue) return;
     const issueRef = issueDisplayRef(ref);
     const problems = issueProblems(issue, requests, issueRef);
+    const currentProblems = new Set(problems.map((problem) => problem.id));
+    const candidateResolved = activeItems.filter((item) =>
+      isIssueItemResolved(item, issue, currentProblems),
+    );
+    let resolvedIDs = new Set<string>();
+    if (candidateResolved.length > 0) {
+      const targets = await host.targets(state.sessionID, anchor.url);
+      const group = targets && relatedTargets(targets).get(state.issue);
+      if (!targets || !group || !belongs(anchor.url, group.targets)) return;
+      resolvedIDs = new Set(
+        candidateResolved.filter((item) => belongs(item.url, group.targets)).map((item) => item.id),
+      );
+    }
     const fresh = problems.filter((problem) => !state.problems?.includes(problem.id));
     next.seen = seen;
     next.problems = problems.map((problem) => problem.id);
@@ -134,6 +172,8 @@ export function createIssueNotifications(
         url: anchor.url,
         title: `Issue ${issueRef} may be outdated after ${mrRef}`,
         links: [issueUrl, anchor.url],
+        issueKey: state.issue,
+        issueProblemIDs: fresh.map((problem) => problem.id),
         details: [
           ...fresh.map(({ text }) =>
             issue.forge === 'github' ? `${text}.` : `${issueRef}: ${text}.`,
@@ -145,10 +185,51 @@ export function createIssueNotifications(
       };
     }
     await write(key, next);
+    if (resolvedIDs.size > 0) await host.prune?.(resolvedIDs);
     await flush(key, next);
   }
 
+  async function reconcile(
+    sessionID: string,
+    ref: ReviewRef,
+    issue: IssueSnapshot,
+    requests: readonly ReviewRequest[],
+    items: readonly FeedbackItem[],
+  ): Promise<Set<string>> {
+    const issueKey = identity(ref);
+    const resolvedIDs = new Set<string>();
+    if (!items.length) return resolvedIDs;
+    // The caller fetched the issue already. Re-read ownership and associations
+    // before using that snapshot to settle any of the existing warnings.
+    const targets = await host.targets(sessionID, items[0].url);
+    const group = targets && relatedTargets(targets).get(issueKey);
+    if (!group) return resolvedIDs;
+    const current = group.targets.map((target) =>
+      requests.find((request) => belongs(request.url, [target])),
+    );
+    if (!current.every((request): request is ReviewRequest => request !== undefined)) {
+      return resolvedIDs;
+    }
+    const problems = issueProblems(issue, current, issueDisplayRef(ref));
+    const currentProblems = new Set(problems.map((problem) => problem.id));
+    const storageKey = `${prefix(sessionID)}${encodeURIComponent(issueKey)}`;
+    const stored = await read(storageKey);
+    if (stored) {
+      const nextProblems = problems.map((problem) => problem.id);
+      if (JSON.stringify(stored.problems ?? []) !== JSON.stringify(nextProblems)) {
+        await write(storageKey, { ...stored, problems: nextProblems });
+      }
+    }
+    for (const item of items) {
+      if (belongs(item.url, group.targets) && isIssueItemResolved(item, issue, currentProblems)) {
+        resolvedIDs.add(item.id);
+      }
+    }
+    return resolvedIDs;
+  }
+
   return {
+    reconcile,
     async prepare(
       sessionID: string,
       requests: readonly ReviewRequest[],

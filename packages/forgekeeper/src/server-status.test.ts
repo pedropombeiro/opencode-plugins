@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import type { InboxState } from './feedback-inbox';
 import type { GitHubPullRequest, GitLabMergeRequest, ReviewComment } from './forge';
 import { footerSegments } from './format';
 import { FETCH_INTERVAL, SETTLE_TIME } from './human-review-watch';
@@ -18,6 +19,29 @@ import {
 } from './server-harness';
 
 describe('PR/MR status', () => {
+  test('bulk acknowledgement removes only the selected IDs across sessions', async () => {
+    const item = { url: projectA, title: 'Review feedback', links: [projectA], at: 1 };
+    const inbox = {
+      paused: false,
+      items: [
+        { ...item, id: 'selected', sessionID: 'one', read: true },
+        { ...item, id: 'unread', sessionID: 'one' },
+        { ...item, id: 'other-session', sessionID: 'two', read: true },
+      ],
+    } satisfies InboxState;
+    const storage = new Map<string, unknown>([['feedback-inbox/%2Frepo', inbox]]);
+    const app = await harness({ storage, status: new StatusForge() });
+    try {
+      const remaining = ['unread', 'other-session'];
+      expect((await app.acknowledgeManyFeedback(['selected'])).items.map(({ id }) => id)).toEqual(
+        remaining,
+      );
+      expect((await app.feedback()).items.map(({ id }) => id)).toEqual(remaining);
+    } finally {
+      await app.cleanup();
+    }
+  });
+
   test("serves a shown session's status and publishes changes", async () => {
     const forge = new StatusForge();
     forge.set('group/a', '1', { title: 'Add things' });

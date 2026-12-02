@@ -81,6 +81,7 @@ interface ReviewHost {
   viewerID?: (url: string) => Promise<string | undefined>;
   fetch: (request: ReviewRequest) => Promise<FeedbackSnapshot | undefined>;
   reviewRequests: (request: ReviewRequest) => Promise<ReviewRequestHistory | undefined>;
+  hasReviewFeedback?: (url: string) => Promise<boolean>;
   interval: (request: ReviewRequest) => number;
   accepted: (url: string, snapshot: FeedbackSnapshot | undefined) => void;
   scan: (prefix: string) => Promise<{ key: string; value: unknown }[]>;
@@ -128,6 +129,10 @@ export function createReviewMonitoring(
         );
         return ref && rules.length > 0 && !rules.some((rule) => coversProject(rule, ref.project));
       });
+      const copilotReviewID =
+        !comments.identity && request.forge === 'github'
+          ? automatedReview(request)?.completed?.id
+          : undefined;
       await host.record({
         id: JSON.stringify([
           sessionID,
@@ -150,6 +155,7 @@ export function createReviewMonitoring(
         ...(comments.ids?.length ? { commentIDs: comments.ids } : {}),
         ...(comments.postedAt === undefined ? {} : { postedAt: comments.postedAt }),
         ...(comments.humanApprovalOnly ? { humanApprovalOnly: true } : {}),
+        ...(copilotReviewID ? { copilotReviewID } : {}),
         ...(settings.delivery.reviews === 'inbox' ? {} : { delivery: settings.delivery.reviews }),
         at: now(),
       });
@@ -553,9 +559,21 @@ export function createReviewMonitoring(
                   : undefined,
                 asksForReviews(request) ? requests?.check(sessionID, request) : undefined,
               ]);
+              if (
+                !asksForReviews(request) &&
+                human &&
+                traitsOf(request).feedback?.reviewRequests &&
+                (await host.hasReviewFeedback?.(request.url))
+              ) {
+                await host.reviewRequests(request).catch(() => {});
+              }
             },
           }
         : undefined,
+    invalidateFeedback(sessionID: string, request: ReviewRequest) {
+      human?.invalidate(sessionID, request);
+      publishedFeedback?.invalidate(sessionID, request);
+    },
     invalidate(sessionID: string, request: ReviewRequest) {
       human?.invalidate(sessionID, request);
       publishedFeedback?.invalidate(sessionID, request);

@@ -2,6 +2,12 @@ import type { MergeBlockerReason, ReadyToMergeMode } from './forge';
 import { parseReference, requestNoun } from './forges';
 import type { AutomationStatus } from './review-automation';
 
+export interface FeedbackProgress {
+  resolvedThreads: number;
+  totalThreads: number;
+  standaloneComments?: number;
+}
+
 export interface FeedbackItem {
   id: string;
   sessionID: string;
@@ -55,6 +61,15 @@ export interface FeedbackItem {
   automationAllowed?: boolean;
   // True when every comment in a review-feedback batch came from a human APPROVED review.
   humanApprovalOnly?: boolean;
+  // Exact GitHub Copilot review ID for automated Copilot review items.
+  copilotReviewID?: string;
+  // Issue identity and announced problem IDs for `issue-outdated` items.
+  issueKey?: string;
+  issueProblemIDs?: string[];
+  // Server-computed partial thread resolution progress for review feedback.
+  progress?: FeedbackProgress;
+  // Server-computed handoff state when every remaining unresolved comment awaits reviewer reply.
+  waitingForReviewer?: true;
   // Server-computed eligibility for Act / Retry in clients.
   canAct?: boolean;
 }
@@ -139,6 +154,20 @@ export const feedbackTime = (item: Pick<FeedbackItem, 'postedAt' | 'at' | 'kind'
     : `Latest comment: ${formatTime(item.postedAt)}`;
 };
 
+export function formatFeedbackProgress(progress: FeedbackProgress): string {
+  const threadWord = progress.totalThreads === 1 ? 'thread' : 'threads';
+  const base = `${progress.resolvedThreads} of ${progress.totalThreads} ${threadWord} resolved`;
+  if (!progress.standaloneComments) return base;
+  const commentWord = progress.standaloneComments === 1 ? 'comment' : 'comments';
+  return `${base} · ${progress.standaloneComments} ${commentWord}`;
+}
+
+export function sortFeedbackItems(items: readonly FeedbackItem[]): FeedbackItem[] {
+  return [...items].sort(
+    (a, b) => Number(Boolean(a.waitingForReviewer)) - Number(Boolean(b.waitingForReviewer)),
+  );
+}
+
 export const sessionItems = (state: InboxState, sessionID: string | undefined): FeedbackItem[] =>
   sessionID ? state.items.filter((item) => item.sessionID === sessionID) : [];
 
@@ -149,7 +178,9 @@ export function feedbackFooter(
   state: InboxState,
   sessionID: string | undefined,
 ): string | undefined {
-  const count = sessionItems(state, sessionID).filter((item) => !item.read).length;
+  const count = sessionItems(state, sessionID).filter(
+    (item) => !item.read && !item.waitingForReviewer,
+  ).length;
   if (count === 0) return undefined;
   return `📥 ${count}${state.paused ? ' (paused)' : ''}`;
 }
@@ -208,7 +239,7 @@ export function createFeedbackInbox(options: {
   read: () => Promise<InboxState | undefined>;
   initiallyPaused?: boolean;
   write: (state: InboxState) => Promise<void>;
-  changed: () => void;
+  changed: (state: InboxState) => void;
   notify?: (item: FeedbackItem) => Promise<void | 'passive'>;
   // Whether automatic delivery is on for the item's kind of update now. One
   // that isn't waits, undelivered, until it's on again.
@@ -233,7 +264,7 @@ export function createFeedbackInbox(options: {
       if (adding && previous.paused) throw new Error('Feedback monitoring is paused');
       const state = update(previous);
       await options.write(state);
-      options.changed();
+      options.changed(state);
       return state;
     });
   // Deliveries run outside the queue, because they can take a while, such as
@@ -314,7 +345,7 @@ export function createFeedbackInbox(options: {
         ].slice(0, 500),
       };
       await options.write(state);
-      options.changed();
+      options.changed(state);
     });
     return { recorded, delivery: added ? notify([added]) : Promise.resolve() };
   };
@@ -331,6 +362,18 @@ export function createFeedbackInbox(options: {
     },
     acknowledge: (id: string) =>
       change((state) => ({ ...state, items: state.items.filter((item) => item.id !== id) })),
+    acknowledgeMany: (ids: readonly string[]) =>
+      run(async () => {
+        const state = await read();
+        if (!ids.length) return state;
+        const remove = new Set(ids);
+        const items = state.items.filter((item) => !remove.has(item.id));
+        if (items.length === state.items.length) return state;
+        const next = { ...state, items };
+        await options.write(next);
+        options.changed(next);
+        return next;
+      }),
     automation: (id: string, automation: AutomationStatus) =>
       change((state) => ({
         ...state,
@@ -345,7 +388,7 @@ export function createFeedbackInbox(options: {
         if (items.length === state.items.length) return state;
         const next = { ...state, items };
         await options.write(next);
-        options.changed();
+        options.changed(next);
         return next;
       }),
     pause: (paused: boolean) => change((state) => ({ ...state, paused })),

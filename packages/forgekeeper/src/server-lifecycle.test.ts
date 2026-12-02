@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import type { GitLabIssueSnapshot, IssueSnapshot } from './forge';
+import type { GitLabIssueSnapshot, IssueSnapshot, ReviewRef } from './forge';
+import { FETCH_INTERVAL } from './human-review-watch';
 import {
   child,
   harness,
@@ -1022,7 +1023,12 @@ describe('PR/MR status lifecycle', () => {
     await app.refresh();
     await settle();
     expect((await app.feedback()).items).toHaveLength(1);
-    forge.issues.set('group/a#9', { ...complete, status: 'In dev', assignees: [] });
+    forge.issues.set('group/a#9', {
+      ...complete,
+      status: 'In dev',
+      assignees: [],
+      milestone: undefined,
+    });
     forge.set('group/a', '1', { draft: true });
     await app.refresh();
     await settle();
@@ -1030,6 +1036,11 @@ describe('PR/MR status lifecycle', () => {
       expect.stringContaining('no assignee'),
       expect.stringContaining('expected "In review"'),
     ]);
+    // Once all problems on the issue are fixed, refresh auto-clears the outdated items.
+    forge.issues.set('group/a#9', { ...complete, status: 'In dev' });
+    await app.refresh();
+    await settle();
+    expect((await app.feedback()).items).toEqual([]);
     await app.cleanup();
   });
 
@@ -1059,6 +1070,112 @@ describe('PR/MR status lifecycle', () => {
   };
   const issueUpdates = async (app: Awaited<ReturnType<typeof harness>>) =>
     (await app.feedback()).items.filter((item) => item.kind === 'issue-outdated');
+
+  test('rediscovers merged targets after reload and backs off when the shared issue read fails', async () => {
+    let clock = 1_000_000;
+    const forge = new StatusForge();
+    const storage = new Map<string, unknown>();
+    const options = {
+      status: forge,
+      storage,
+      now: () => clock,
+      pluginOptions: { delivery: { lifecycle: 'inbox' } },
+    };
+    forge.set('group/a', '1');
+    forge.issues.set('group/a#9', completeIssue);
+    const app = await harness(options);
+    try {
+      await app.set({ target: projectA, issue_url: issueUrl });
+      await app.watch(['one'], 'one');
+      await settle();
+      forge.set('group/a', '1', { state: 'merged' });
+      await app.refresh();
+      await settle();
+      expect(await issueUpdates(app)).toHaveLength(1);
+    } finally {
+      await app.cleanup();
+    }
+
+    const issue = forge.issue.bind(forge);
+    let attempts = 0;
+    forge.issue = async (ref: ReviewRef) => {
+      attempts++;
+      if (attempts === 1) throw new Error('Issue lookup unavailable');
+      return issue(ref);
+    };
+    forge.failingLookups.add('group/a!1');
+    const reloaded = await harness(options);
+    try {
+      const recheck = async () => {
+        await reloaded.pauseFeedback(true);
+        await reloaded.pauseFeedback(false);
+        await settle();
+      };
+      clock += FETCH_INTERVAL;
+      await recheck();
+      expect(attempts).toBe(0);
+      expect(await issueUpdates(reloaded)).toHaveLength(1);
+
+      forge.failingLookups.clear();
+      await recheck();
+      expect(attempts).toBe(1);
+      expect(await issueUpdates(reloaded)).toHaveLength(1);
+
+      forge.issues.set('group/a#9', { ...completeIssue, open: false });
+      clock += FETCH_INTERVAL;
+      await recheck();
+      expect(attempts).toBe(1);
+      expect(await issueUpdates(reloaded)).toHaveLength(1);
+
+      clock += FETCH_INTERVAL;
+      await recheck();
+      expect(attempts).toBe(2);
+      expect(await issueUpdates(reloaded)).toEqual([]);
+    } finally {
+      await reloaded.cleanup();
+    }
+  });
+
+  test('settles terminal issue warnings using a snapshot just fetched by another session', async () => {
+    let clock = 1_000_000;
+    const forge = new StatusForge();
+    forge.set('group/a', '1');
+    forge.set('group/a', '2');
+    forge.set('group/a', '3');
+    forge.issues.set('group/a#9', { ...completeIssue, assignees: [] });
+    const app = await harness({ status: forge, now: () => clock });
+    try {
+      await app.set({ targets: [projectA, child], issue_url: issueUrl });
+      await app.set(
+        { target: 'https://gitlab.com/group/a/-/merge_requests/3', issue_url: issueUrl },
+        'two',
+      );
+      await app.watch(['one', 'two'], 'one');
+      await settle();
+      expect((await issueUpdates(app)).find((item) => item.sessionID === 'one')?.url).toBe(
+        projectA,
+      );
+
+      forge.set('group/a', '1', { state: 'merged' });
+      forge.set('group/a', '2', { state: 'closed' });
+      await app.refresh();
+      await settle();
+      expect((await issueUpdates(app)).some((item) => item.sessionID === 'one')).toBe(true);
+
+      clock += 120_000;
+      forge.issues.set('group/a#9', { ...completeIssue, open: false });
+      await app.refresh('two');
+      await settle();
+      const reads = forge.issueReads.length;
+      await app.pauseFeedback(true);
+      await app.pauseFeedback(false);
+      await settle();
+      expect(await issueUpdates(app)).toEqual([]);
+      expect(forge.issueReads).toHaveLength(reads);
+    } finally {
+      await app.cleanup();
+    }
+  });
 
   test.each([
     [projectA, child],
@@ -1128,12 +1245,15 @@ describe('PR/MR status lifecycle', () => {
       forge.set('group/a', '1', { draft: true });
       await app.refresh();
       await settle();
+      expect((await issueUpdates(app)).filter((item) => item.links[0] === otherUrl)).toHaveLength(
+        0,
+      );
       forge.issues.set('group/a#10', incomplete);
       forge.set('group/a', '1', { draft: false });
       await app.refresh();
       await settle();
       expect((await issueUpdates(app)).filter((item) => item.links[0] === otherUrl)).toHaveLength(
-        2,
+        1,
       );
     } finally {
       await app.cleanup();
@@ -1308,6 +1428,30 @@ describe('PR/MR status lifecycle', () => {
       ).toHaveLength(2);
     } finally {
       await closedApp.cleanup();
+    }
+
+    let clock = 1_000_000;
+    const postMergeForge = new StatusForge('github');
+    postMergeForge.setPR('acme/app', '41');
+    postMergeForge.issues.set('acme/platform#9', ghOpenIssue());
+    const postMergeApp = await harness({ status: postMergeForge, now: () => clock });
+    try {
+      await postMergeApp.set({ target: ghPr41, issue_url: ghIssueUrl });
+      await postMergeApp.watch(['one'], 'one');
+      await settle();
+      postMergeForge.setPR('acme/app', '41', { state: 'merged' });
+      await postMergeApp.refresh();
+      await settle();
+      expect(await issueUpdates(postMergeApp)).toHaveLength(1);
+      // Issue is closed after merge; advancing past FETCH_INTERVAL and unpausing triggers recheckOutdatedIssues.
+      postMergeForge.issues.set('acme/platform#9', ghClosedIssue());
+      clock += 120_000;
+      await postMergeApp.pauseFeedback(true);
+      await postMergeApp.pauseFeedback(false);
+      await settle();
+      expect(await issueUpdates(postMergeApp)).toEqual([]);
+    } finally {
+      await postMergeApp.cleanup();
     }
 
     const discoveredForge = new StatusForge('github');

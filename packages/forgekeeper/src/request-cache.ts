@@ -24,6 +24,7 @@ export function createRequestCache<T>(options: {
   classify?: (value: T) => FetchResult;
 }) {
   const entries = new Map<string, Entry<T>>();
+  const latest = new Map<string, T>();
   const health = new Map<string, FetchHealth>();
   const now = options.now ?? Date.now;
   const capacity = options.capacity ?? 1000;
@@ -31,6 +32,12 @@ export function createRequestCache<T>(options: {
     health.delete(key);
     health.set(key, value);
     if (health.size > capacity) health.delete(health.keys().next().value!);
+  };
+  const remember = (key: string, value: T) => {
+    latest.delete(key);
+    if (value === undefined) return;
+    latest.set(key, value);
+    if (latest.size > capacity) latest.delete(latest.keys().next().value!);
   };
   return {
     get(key: string, load: () => Promise<T>): Promise<T> {
@@ -46,6 +53,7 @@ export function createRequestCache<T>(options: {
             (value) => {
               entry.expires = now() + options.ttl(value);
               if (entries.get(key) === entry) {
+                remember(key, value);
                 const result = options.classify?.(value) ?? 'usable';
                 const previous = health.get(key)?.fetchedAt;
                 const fetchedAt = result === 'usable' ? now() : previous;
@@ -82,6 +90,7 @@ export function createRequestCache<T>(options: {
       }
       return entry.promise;
     },
+    peek: (key: string): T | undefined => latest.get(key),
     invalidate: (key: string) => {
       entries.delete(key);
       const previous = health.get(key);
