@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-session-finder-1.2.0...opencode-session-finder-1.2.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **forgekeeper,session-finder:** format RPC failure messages and surface TUI feedback errors ([383570e](https://github.com/pedropombeiro/opencode-plugins/commit/383570e7a4cf2ab12be35260825dd04a4138700c))
+
 ## [1.2.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-session-finder-1.1.1...opencode-session-finder-1.2.0) (2026-11-18)
 
 
