@@ -70,6 +70,8 @@ export interface AutomationRecord extends AutomationStatus {
   startedAt?: number;
   // The findings the turn's prompt holds; see `findingsDigest`.
   digest?: string;
+  // Downstream projects whose GitLab CI data the investigation prompt contains.
+  downstreamProjects?: string[];
   reviewedThreads?: {
     head: string;
     entries: { id: string; anchor?: string; digest: string }[];

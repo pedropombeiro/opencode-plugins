@@ -1100,9 +1100,11 @@ written don't stop the turn. The prompt's job list is
 a snapshot, and it can be partial, such as past the first 10 failed jobs on GitLab, so the
 agent starts by listing the pipeline's current failed jobs. For GitLab investigations,
 Forgekeeper checks both the build list and `/trigger_jobs`, even if the build list already
-contains failures. It follows failed triggers into accessible downstream pipelines using those
-pipelines' own project and pipeline IDs. The report identifies failed triggers separately
-and explains what couldn't be inspected when downstream details are unavailable.
+contains failures. It excludes jobs allowed to fail and follows failed triggers into accessible
+downstream pipelines using those pipelines' own project and pipeline IDs. Forgekeeper checks
+the downstream project's allowed models before it includes that pipeline's jobs or asks the
+agent to read its build logs. The report identifies failed triggers separately and explains
+what couldn't be inspected.
 
 The prompt lists the failed jobs, with their names, stages, IDs, and links, as untrusted
 data, separately from Forgekeeper's task instructions. Anyone who can push to the branch

@@ -227,6 +227,34 @@ describe('failed-job automation', () => {
     expect(f.at()).toBe(1_000);
   });
 
+  test('stores the downstream projects disclosed by the investigation prompt', async () => {
+    const f = jobFixture({
+      pipelineDone: async () => true,
+      failures: async () => ({
+        pipeline: { id: 'p1' },
+        jobs: [job],
+        unlisted: false,
+        complete: true,
+        gitlab: {
+          pipelines: [
+            {
+              pipeline: { id: '2', project: '456', path: 'team/downstream' },
+              builds: [],
+              triggers: [],
+              unavailable: [],
+            },
+          ],
+        },
+      }),
+    });
+    const first = failure('f1', 1_000);
+    f.setItems([first]);
+    await f.automation.selectAutomatic(first);
+    await f.settled();
+    expect(f.texts[0]).toContain('team/downstream');
+    expect(f.records.get(automationBatch(first))?.downstreamProjects).toEqual(['team/downstream']);
+  });
+
   test('another pipeline is another batch', () => {
     expect(automationBatch(failure('f1', 1, 'p1'))).not.toBe(
       automationBatch(failure('f2', 1, 'p2')),

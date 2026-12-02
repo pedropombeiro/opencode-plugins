@@ -14,6 +14,7 @@ import {
 import { pipelineRunning } from './forge';
 import { parseReference, parseUrl, requestNoun, traitsOf } from './forges';
 import {
+  downstreamRef,
   INVESTIGATION_INSTRUCTIONS,
   INVESTIGATION_QUIET_TIME,
   investigatesJobs,
@@ -281,6 +282,22 @@ export function createAutomationHost(
     const found = await modelOf(await ctx.session.get({ sessionID }));
     return found ? modelKey(found) : undefined;
   };
+
+  function checkDownstreamModels(
+    record: AutomationRecord,
+    configured: readonly AutomationRule[],
+    requested: string,
+  ) {
+    const ref = parseUrl(record.item.url);
+    if (!ref) return;
+    for (const project of record.downstreamProjects ?? []) {
+      const allowed = investigationModels(configured, downstreamRef(ref, project));
+      if (allowed && !allowed.includes(requested))
+        throw new Error(
+          'The downstream project’s model policy changed or this turn switched models. Retry feedback work to refresh the investigation.',
+        );
+    }
+  }
 
   // A rule author that can't be resolved is ignored, so it never widens a
   // rule, and reported once per run.
@@ -608,6 +625,7 @@ export function createAutomationHost(
       const failures = await readFailures(deps, directory, item);
       const ref = parseUrl(item.url);
       if (ref?.forge !== 'gitlab') return failures;
+      let selected: Promise<string | undefined> | undefined;
       return {
         ...failures,
         gitlab: await inspectGitLabPipeline(
@@ -616,6 +634,12 @@ export function createAutomationHost(
           ref.host,
           failures.pipeline,
           ref.project,
+          async (project) => {
+            const allowed = investigationModels(env.rules, downstreamRef(ref, project));
+            if (!allowed) return true;
+            const requested = await (selected ??= model(item.sessionID).catch(() => undefined));
+            return requested !== undefined && allowed.includes(requested);
+          },
         ),
       };
     },
@@ -718,6 +742,7 @@ export function createAutomationHost(
           const models = investigationModels(rules, ref);
           const refusal = modelRefusal(models, requested, 'retry');
           if (refusal) throw new Error(refusal);
+          checkDownstreamModels(current, configured, requested);
           await start.pending(current.item);
           // Another session may have targeted the PR/MR during the wait.
           await assertSoleOwner(current.item);
@@ -763,8 +788,11 @@ export function createAutomationHost(
     // Re-verifies current approval policy (agent, watch, author-scoped rule,
     // active approval, and narrowed allowed models) on every continuation of an
     // already-started approval turn.
-    authorizeContinuation: (record: AutomationRecord, requested: string) =>
-      authorizeApprovalContinuation(approvalTurnHost, record, requested),
+    async authorizeContinuation(record: AutomationRecord, requested: string) {
+      await authorizeApprovalContinuation(approvalTurnHost, record, requested);
+      if (record.downstreamProjects?.length)
+        checkDownstreamModels(record, await startContext(record).rules(), requested);
+    },
 
     // Reads live status for the PR/MR bound to the active approval follow-up turn
     // and updates the turn's last-inspected readiness snapshot.
