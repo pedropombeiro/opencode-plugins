@@ -1,5 +1,22 @@
 # Changelog
 
+## [6.4.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.3.1...opencode-forgekeeper-6.4.0) (2026-12-02)
+
+
+### Features
+
+* **forgekeeper:** add inbox thread progress, reviewer handoff, and auto-cleanup ([#261](https://github.com/pedropombeiro/opencode-plugins/issues/261)) ([0b30f82](https://github.com/pedropombeiro/opencode-plugins/commit/0b30f82cb40b7dbc47c2129a9e617be01cfb4516))
+
+
+### Bug Fixes
+
+* **forgekeeper,session-finder:** format RPC failure messages and surface TUI feedback errors ([383570e](https://github.com/pedropombeiro/opencode-plugins/commit/383570e7a4cf2ab12be35260825dd04a4138700c))
+* **forgekeeper:** hide untrusted JSON payloads from visible automation prompts ([#269](https://github.com/pedropombeiro/opencode-plugins/issues/269)) ([5639146](https://github.com/pedropombeiro/opencode-plugins/commit/563914655126d03093701aa5235d6dd03f9f4256))
+* **forgekeeper:** include GitLab trigger jobs in pipeline triage ([#265](https://github.com/pedropombeiro/opencode-plugins/issues/265)) ([e7a1910](https://github.com/pedropombeiro/opencode-plugins/commit/e7a1910b921aba879d4c90317a9225bcf9d716fa))
+* **forgekeeper:** preserve feedback dialog selection after acknowledging ([3876336](https://github.com/pedropombeiro/opencode-plugins/commit/3876336e306a4d48e18f27f43a2f9871aa0e0ab9))
+* **forgekeeper:** raise summary token budget and preserve output-limit continuations ([#268](https://github.com/pedropombeiro/opencode-plugins/issues/268)) ([a5d2739](https://github.com/pedropombeiro/opencode-plugins/commit/a5d273943d9e99480f10dbe94ef5c488f36f19a0))
+* **forgekeeper:** show checked shell commands on linked denial ([#262](https://github.com/pedropombeiro/opencode-plugins/issues/262)) ([e44c603](https://github.com/pedropombeiro/opencode-plugins/commit/e44c603019f3a168a134bb7938aad343b1b03917))
+
 ## [6.3.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.3.0...opencode-forgekeeper-6.3.1) (2026-12-01)
 
 
