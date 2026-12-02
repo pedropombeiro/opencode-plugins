@@ -239,7 +239,7 @@ export function createFeedbackInbox(options: {
   read: () => Promise<InboxState | undefined>;
   initiallyPaused?: boolean;
   write: (state: InboxState) => Promise<void>;
-  changed: () => void;
+  changed: (state: InboxState) => void;
   notify?: (item: FeedbackItem) => Promise<void | 'passive'>;
   // Whether automatic delivery is on for the item's kind of update now. One
   // that isn't waits, undelivered, until it's on again.
@@ -264,7 +264,7 @@ export function createFeedbackInbox(options: {
       if (adding && previous.paused) throw new Error('Feedback monitoring is paused');
       const state = update(previous);
       await options.write(state);
-      options.changed();
+      options.changed(state);
       return state;
     });
   // Deliveries run outside the queue, because they can take a while, such as
@@ -345,7 +345,7 @@ export function createFeedbackInbox(options: {
         ].slice(0, 500),
       };
       await options.write(state);
-      options.changed();
+      options.changed(state);
     });
     return { recorded, delivery: added ? notify([added]) : Promise.resolve() };
   };
@@ -371,7 +371,7 @@ export function createFeedbackInbox(options: {
         if (items.length === state.items.length) return state;
         const next = { ...state, items };
         await options.write(next);
-        options.changed();
+        options.changed(next);
         return next;
       }),
     automation: (id: string, automation: AutomationStatus) =>
@@ -388,7 +388,7 @@ export function createFeedbackInbox(options: {
         if (items.length === state.items.length) return state;
         const next = { ...state, items };
         await options.write(next);
-        options.changed();
+        options.changed(next);
         return next;
       }),
     pause: (paused: boolean) => change((state) => ({ ...state, paused })),

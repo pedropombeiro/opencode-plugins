@@ -191,53 +191,38 @@ export function createIssueNotifications(
 
   async function reconcile(
     sessionID: string,
+    ref: ReviewRef,
+    issue: IssueSnapshot,
     requests: readonly ReviewRequest[],
     items: readonly FeedbackItem[],
   ): Promise<Set<string>> {
-    const outdated = items.filter(
-      (item) => item.kind === 'issue-outdated' && item.sessionID === sessionID,
-    );
+    const issueKey = identity(ref);
     const resolvedIDs = new Set<string>();
-    if (!outdated.length) return resolvedIDs;
-    const groups = relatedTargets(await host.storedTargets(sessionID));
-    const byIssue = new Map<string, FeedbackItem[]>();
-    for (const item of outdated) {
-      const issueKey = issueKeyOf(item);
-      if (!issueKey) continue;
-      const list = byIssue.get(issueKey) ?? [];
-      list.push(item);
-      byIssue.set(issueKey, list);
+    if (!items.length) return resolvedIDs;
+    // The caller fetched the issue already. Re-read ownership and associations
+    // before using that snapshot to settle any of the existing warnings.
+    const targets = await host.targets(sessionID, items[0].url);
+    const group = targets && relatedTargets(targets).get(issueKey);
+    if (!group) return resolvedIDs;
+    const current = group.targets.map((target) =>
+      requests.find((request) => belongs(request.url, [target])),
+    );
+    if (!current.every((request): request is ReviewRequest => request !== undefined)) {
+      return resolvedIDs;
     }
-    for (const [issueKey, groupItems] of byIssue) {
-      const group = groups.get(issueKey);
-      if (!group) continue;
-      const current = group.targets.map((ref) =>
-        requests.find((request) => belongs(request.url, [ref])),
-      );
-      if (!current.every((request): request is ReviewRequest => request !== undefined)) continue;
-      const issue = await readIssue(group.issue);
-      if (!issue) continue;
-      const issueRef = issueDisplayRef(group.issue);
-      const problems = issueProblems(issue, current, issueRef);
-      const currentProblems = new Set(problems.map((problem) => problem.id));
-      const targets = await host.targets(sessionID, groupItems[0].url);
-      const verified = targets && relatedTargets(targets).get(issueKey);
-      if (!targets || !verified) continue;
-      const storageKey = `${prefix(sessionID)}${encodeURIComponent(issueKey)}`;
-      const stored = await read(storageKey);
-      if (stored) {
-        const nextProblems = problems.map((problem) => problem.id);
-        if (JSON.stringify(stored.problems ?? []) !== JSON.stringify(nextProblems)) {
-          await write(storageKey, { ...stored, problems: nextProblems });
-        }
+    const problems = issueProblems(issue, current, issueDisplayRef(ref));
+    const currentProblems = new Set(problems.map((problem) => problem.id));
+    const storageKey = `${prefix(sessionID)}${encodeURIComponent(issueKey)}`;
+    const stored = await read(storageKey);
+    if (stored) {
+      const nextProblems = problems.map((problem) => problem.id);
+      if (JSON.stringify(stored.problems ?? []) !== JSON.stringify(nextProblems)) {
+        await write(storageKey, { ...stored, problems: nextProblems });
       }
-      for (const item of groupItems) {
-        if (
-          belongs(item.url, verified.targets) &&
-          isIssueItemResolved(item, issue, currentProblems)
-        ) {
-          resolvedIDs.add(item.id);
-        }
+    }
+    for (const item of items) {
+      if (belongs(item.url, group.targets) && isIssueItemResolved(item, issue, currentProblems)) {
+        resolvedIDs.add(item.id);
       }
     }
     return resolvedIDs;

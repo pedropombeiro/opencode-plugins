@@ -83,6 +83,17 @@ const prRequest = (overrides: Partial<GitHubPullRequest> = {}): GitHubPullReques
 });
 
 describe('feedbackProgress and isWaitingForReviewer', () => {
+  test('omits progress when any batch comment is outside the fetch window', () => {
+    const item = itemOf(['10', '20']);
+    const snapshot: FeedbackSnapshot = {
+      complete: true,
+      viewerID: 'viewer',
+      comments: [commentOf('20', { resolved: true })],
+    };
+    expect(feedbackProgress(item, snapshot)).toBeUndefined();
+    expect(resolvedFeedback(mrUrl, snapshot)(item)).toBe(false);
+  });
+
   test('tracks a 3-thread lifecycle through partial resolution, reviewer handoff, reply, and final resolution', () => {
     const item = itemOf(['10', '20', '30']);
     const c1 = commentOf('10', { username: 'alice', resolved: true });

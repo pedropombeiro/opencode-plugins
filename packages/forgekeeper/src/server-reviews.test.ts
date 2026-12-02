@@ -30,6 +30,62 @@ import {
 import { deferred } from './testing';
 
 describe('PR/MR status lifecycle', () => {
+  test('an inbox read cannot consume the reviewer handoff notification', async () => {
+    const started = deferred();
+    const history = deferred<ReviewRequestHistory>();
+    let handoff = false;
+    let historyUnavailable = true;
+    let release: (() => void) | undefined;
+    const { app, reader, forge } = await watchedFeedback({
+      pluginOptions: { delivery: { reviews: 'inbox' }, watch: { reviewRequests: false } },
+      reviewRequests: async () => {
+        if (historyUnavailable) throw new Error('Review request history unavailable');
+        if (handoff) {
+          started.resolve();
+          return history.promise;
+        }
+        return { complete: true, viewerID: 'me', newest: 0, requests: [] };
+      },
+    });
+    const inboxEvents = () => app.emitted.filter(({ name }) => name === 'feedbackChanged').length;
+    try {
+      await app.refresh();
+      await settle();
+      expect((await app.feedback()).items).toHaveLength(1);
+      expect((await app.feedback()).items[0]?.waitingForReviewer).toBeUndefined();
+
+      historyUnavailable = false;
+      handoff = true;
+      reader.advance(FETCH_INTERVAL);
+      forge.set('group/a', '1', { awaitingReviewers: ['alice'], reviewersComplete: true });
+      await app.refresh();
+      await started.promise;
+      await settle();
+      const before = inboxEvents();
+
+      // Queue a client read before history loads, then let it see the new
+      // history before the notification pass can take its own inbox snapshot.
+      release = app.holdNextGet('feedback-inbox/%2Frepo');
+      const reading = app.feedback();
+      history.resolve({
+        complete: true,
+        viewerID: 'me',
+        newest: 8,
+        requests: [],
+        outgoing: [{ order: 8, at: reader.now(), reviewers: ['alice'] }],
+      });
+      await settle();
+      release();
+      expect((await reading).items[0]?.waitingForReviewer).toBe(true);
+      await settle();
+      expect(inboxEvents()).toBe(before + 1);
+    } finally {
+      release?.();
+      history.resolve({ complete: true, viewerID: 'me', newest: 0, requests: [] });
+      await app.cleanup();
+    }
+  });
+
   test('ignores state-only Duo completions and respects the automated feedback option', async () => {
     const forge = new StatusForge();
     forge.set('group/a', '1', { duoReviewState: 'REVIEW_STARTED' });

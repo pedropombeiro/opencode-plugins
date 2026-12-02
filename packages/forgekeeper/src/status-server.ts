@@ -217,43 +217,35 @@ export async function setupStatus(
     freshRequest,
     mayAutomateApproval,
     revalidateApproval,
-    decorateInbox: rawDecorateInbox,
+    decorateInbox,
   } = approvalRevalidator;
 
-  const lastDecorated = new Map<string, string>();
+  const lastNotified = new Map<string, string>();
   const decorationSignature = (item: FeedbackItem) =>
     JSON.stringify({
       progress: item.progress ?? null,
       waitingForReviewer: item.waitingForReviewer ?? false,
     });
-  const syncDecorated = (state: InboxState, notifyIfChanged: boolean): InboxState => {
-    const decorated = rawDecorateInbox(state);
+  const notifyFeedbackChanged = (state: InboxState, inboxChanged = false) => {
+    if (closing || !host.feedbackChanged) return;
+    const decorated = decorateInbox(state);
     let changed = false;
-    const present = new Set<string>();
+    const signatures = new Map<string, string>();
     for (const item of decorated.items) {
-      present.add(item.id);
       const signature = decorationSignature(item);
-      const previous = lastDecorated.get(item.id);
+      signatures.set(item.id, signature);
+      const previous = lastNotified.get(item.id);
       if (
         previous !== signature &&
-        (previous !== undefined ||
-          item.waitingForReviewer ||
-          (item.progress !== undefined && item.progress.resolvedThreads > 0))
+        (previous !== undefined || item.waitingForReviewer || item.progress !== undefined)
       ) {
         changed = true;
       }
-      lastDecorated.set(item.id, signature);
     }
-    for (const id of [...lastDecorated.keys()]) {
-      if (!present.has(id)) lastDecorated.delete(id);
-    }
-    if (notifyIfChanged && changed && !closing) host.feedbackChanged?.();
-    return decorated;
-  };
-  const decorateInbox = (state: InboxState) => syncDecorated(state, false);
-  const notifyDecorationChanged = async (state?: InboxState) => {
-    if (closing) return;
-    syncDecorated(state ?? (await inbox.list()), true);
+    if (!inboxChanged && !changed) return;
+    lastNotified.clear();
+    for (const [id, signature] of signatures) lastNotified.set(id, signature);
+    host.feedbackChanged();
   };
 
   const inbox = createFeedbackInbox({
@@ -281,7 +273,7 @@ export async function setupStatus(
       if (closed) throw new Error('The plugin stopped');
       await ctx.storage.set(`feedback-inbox/${encodeURIComponent(directory)}`, state as never);
     },
-    changed: () => host.feedbackChanged?.(),
+    changed: (state) => notifyFeedbackChanged(state, true),
     now: deps.now,
     // An update reaches its session in the mode it was recorded in, so changing
     // the mode affects only later updates. Turning a kind's delivery off stops
@@ -369,11 +361,10 @@ export async function setupStatus(
   // snapshot doesn't list, such as one outside its window, isn't resolved.
   function clearResolved(url: string, snapshot: FeedbackSnapshot | undefined) {
     if (closing || !snapshot?.complete) return;
-    void (async () => {
-      const before = await inbox.list();
-      const after = await inbox.prune(resolvedFeedback(url, snapshot));
-      syncDecorated(after, after.items.length === before.items.length);
-    })().catch((error) => reportOnce('inbox', 'Could not clear resolved review updates', error));
+    void inbox
+      .prune(resolvedFeedback(url, snapshot))
+      .then((state) => notifyFeedbackChanged(state))
+      .catch((error) => reportOnce('inbox', 'Could not clear resolved review updates', error));
   }
 
   // Clears a session's updates for PRs/MRs that merged or closed, or that it no
@@ -385,15 +376,14 @@ export async function setupStatus(
     if (closing || sessionID === HOME || foreign.has(sessionID)) return;
     if (snapshot.loading || snapshot.fetchedAt === undefined || !snapshot.lookup) return;
     const closed = closedFeedback(snapshot.lookup);
-    void (async () => {
-      const before = await inbox.list();
-      const after = await inbox.prune(
+    void inbox
+      .prune(
         (item) =>
           item.sessionID === sessionID &&
           (!host.isTarget(sessionID, item.url) || closed(item) || settled(item)),
-      );
-      syncDecorated(after, after.items.length === before.items.length);
-    })().catch((error) => reportOnce('inbox', 'Could not clear stale review updates', error));
+      )
+      .then((state) => notifyFeedbackChanged(state))
+      .catch((error) => reportOnce('inbox', 'Could not clear stale review updates', error));
   }
 
   // Storage writes run one at a time, so a record's read and write can't
@@ -620,7 +610,12 @@ export async function setupStatus(
         const history = await (ref
           ? requestCache.get(requestKey(ref), () => readRequests(request, directory))
           : readRequests(request, directory));
-        if (history?.complete && !closing) void notifyDecorationChanged().catch(() => {});
+        if (!closing) {
+          void inbox
+            .list()
+            .then((state) => notifyFeedbackChanged(state))
+            .catch(() => {});
+        }
         return history;
       },
       hasReviewFeedback: async (url) =>
@@ -752,14 +747,15 @@ export async function setupStatus(
             !requests.length ||
             !requests.every(
               (request): request is ReviewRequest =>
-                request !== undefined && request.state === 'merged',
+                request?.state === 'merged' || request?.state === 'closed',
             )
           ) {
             continue;
           }
           const cacheKey = requestKey(group.issue);
           const bucket = byIssue.get(cacheKey) ?? { issueRef: group.issue, entries: [] };
-          bucket.entries.push({ sessionID, requests, items: groupItems });
+          const items = groupItems.filter((item) => belongsToTargets(item.url, group.targets));
+          bucket.entries.push({ sessionID, requests, items });
           byIssue.set(cacheKey, bucket);
         }
       }
@@ -769,7 +765,8 @@ export async function setupStatus(
       const now = deps.now ?? Date.now;
       for (const [cacheKey, bucket] of byIssue) {
         if (closing) break;
-        const lastAttempted = issueCache.inspect(cacheKey).attemptedAt ?? 0;
+        const health = issueCache.inspect(cacheKey);
+        const lastAttempted = health.attemptedAt ?? 0;
         const newestItemAt = Math.max(
           ...bucket.entries.flatMap((entry) => entry.items.map((item) => item.at)),
         );
@@ -778,26 +775,31 @@ export async function setupStatus(
           backoff?.nextAt ?? 0,
           Math.max(lastAttempted, newestItemAt) + FETCH_INTERVAL,
         );
-        if (now() < dueAt) continue;
-        issueCache.invalidate(cacheKey);
-        let issue: IssueSnapshot | undefined;
-        try {
-          issue = await loadIssue(bucket.issueRef);
-        } catch {
-          const failures = (backoff?.failures ?? 0) + 1;
-          const delay = Math.min(FETCH_INTERVAL * 2 ** Math.min(failures, 5), 30 * 60_000);
-          issueRecheckBackoff.set(cacheKey, { failures, nextAt: now() + delay });
-          continue;
+        // Another session may have refreshed this issue. The interval and
+        // backoff limit our network reads, not use of a shared snapshot.
+        if (!health.loading && now() >= dueAt) {
+          issueCache.invalidate(cacheKey);
+          try {
+            await loadIssue(bucket.issueRef);
+            issueRecheckBackoff.delete(cacheKey);
+          } catch {
+            const failures = (backoff?.failures ?? 0) + 1;
+            const delay = Math.min(FETCH_INTERVAL * 2 ** Math.min(failures, 5), 30 * 60_000);
+            issueRecheckBackoff.set(cacheKey, { failures, nextAt: now() + delay });
+          }
         }
-        issueRecheckBackoff.delete(cacheKey);
-        if (!issue) continue;
+        const issue = issueCache.peek(cacheKey);
+        const { fetchedAt } = issueCache.inspect(cacheKey);
+        if (!issue || fetchedAt === undefined) continue;
         for (const entry of bucket.entries) {
           if (closing) break;
           try {
             const resolved = await lifecycle.reconcileIssues(
               entry.sessionID,
+              bucket.issueRef,
+              issue,
               entry.requests,
-              entry.items,
+              entry.items.filter((item) => fetchedAt >= item.at),
             );
             if (resolved.size > 0) await inbox.prune((item) => resolved.has(item.id));
           } catch {
@@ -1399,7 +1401,7 @@ export async function setupStatus(
       for (const timer of feedbackEvents.values()) clearTimeout(timer);
       feedbackEvents.clear();
       issueRecheckBackoff.clear();
-      lastDecorated.clear();
+      lastNotified.clear();
       statusCache.clear();
       issueCache.clear();
       feedbackCache.clear();

@@ -114,7 +114,8 @@ export function feedbackProgress(
   let standaloneComments = 0;
   for (const id of ids) {
     const comment = byId.get(id);
-    if (!comment) continue;
+    // The fetch window may not include every comment in this batch.
+    if (!comment) return undefined;
     if (
       comment.resolvable !== false &&
       (comment.resolvable === true || comment.discussionID !== undefined || comment.resolved)
