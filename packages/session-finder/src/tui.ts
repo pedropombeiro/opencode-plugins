@@ -1,5 +1,6 @@
 import type { Plugin } from '@opencode/plugin/tui';
 import { createSignal } from 'solid-js';
+import { errorMessage } from '../../_shared/src/index.ts';
 import type { Result } from './db.ts';
 import {
   LIMIT,
@@ -36,7 +37,7 @@ export default {
     }
 
     function failed(error: unknown) {
-      const reason = error instanceof Error ? error.message : String(error);
+      const reason = errorMessage(error);
       toast({ title: 'Session search failed', message: reason, variant: 'error' });
     }
 

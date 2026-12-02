@@ -4,6 +4,7 @@ export {
   type AgentState,
   type AgentStateOptions,
 } from './tracker.ts';
+export { errorMessage } from './error.ts';
 export { exec, type ExecOptions, type ExecResult } from './exec.ts';
 export { createLocationFilter, eventSessionID } from './location.ts';
 export { createViewFilter, isSessionVisible } from './view.ts';

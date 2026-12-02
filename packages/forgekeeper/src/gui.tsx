@@ -18,6 +18,7 @@ import {
 } from '@opencode/plugin/gui';
 import { createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
 import { createStore } from 'solid-js/store';
+import { errorMessage } from '../../_shared/src/index.ts';
 import { automatedReview } from './automated-review-watch';
 import {
   clientID,
@@ -251,7 +252,7 @@ export default Plugin.define({
               } catch (error) {
                 failed.push({
                   sessionID,
-                  reason: error instanceof Error ? error.message : String(error),
+                  reason: errorMessage(error),
                 });
               } finally {
                 checked++;
@@ -301,7 +302,7 @@ export default Plugin.define({
         return result;
       } catch (error) {
         ctx.toast.show({
-          title: error instanceof Error ? error.message : String(error),
+          title: errorMessage(error),
           variant: 'error',
         });
         return undefined;
@@ -623,7 +624,7 @@ export default Plugin.define({
         await reload(directory);
       } catch (error) {
         ctx.toast.show({
-          title: error instanceof Error ? error.message : String(error),
+          title: errorMessage(error),
           variant: 'error',
         });
       }
@@ -780,7 +781,7 @@ export default Plugin.define({
           if (!controller.signal.aborted) setScan(result);
         } catch (err) {
           if (!controller.signal.aborted) {
-            setError(err instanceof Error ? err.message : String(err));
+            setError(errorMessage(err));
           }
         } finally {
           if (loadController === controller) setLoading(false);

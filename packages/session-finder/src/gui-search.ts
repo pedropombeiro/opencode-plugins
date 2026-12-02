@@ -1,3 +1,4 @@
+import { errorMessage } from '../../_shared/src/index.ts';
 import type { Result } from './db.ts';
 import { LIMIT, withTitleMatches } from './present.ts';
 import type { SearchRequest } from './rpc.ts';
@@ -53,10 +54,7 @@ export function createDesktopSearch(
         result: preview,
         titleCount: preview?.sessions.length ?? 0,
         searching: false,
-        error:
-          error && typeof error === 'object' && 'message' in error
-            ? String(error.message)
-            : String(error),
+        error: errorMessage(error),
       });
     } finally {
       if (active === request) cancel();

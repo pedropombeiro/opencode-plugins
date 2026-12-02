@@ -1,3 +1,4 @@
+import { errorMessage } from '../../_shared/src/index.ts';
 import type { ForgeKind } from './forge';
 import { requestNoun } from './forges';
 import { HEARTBEAT, HOME, type Input, type Output } from './rpc';
@@ -64,7 +65,7 @@ export function createStatusClient(options: StatusClientOptions) {
   // stays, marked stale. The CLI never looks PRs/MRs up itself, because it
   // can't know the session's targets.
   function unavailable(directory: string, error: unknown) {
-    const reason = error instanceof Error ? error.message : String(error);
+    const reason = errorMessage(error);
     const failure = {
       kind: 'request' as const,
       message: `${requestNoun(forges.get(directory))} status service unavailable: ${reason}`,

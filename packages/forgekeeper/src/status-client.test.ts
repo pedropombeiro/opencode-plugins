@@ -19,7 +19,7 @@ function harness() {
   const client = createStatusClient({
     clientID: 'cli',
     watch: async (directory, input) => {
-      if (failing) throw new Error('plugin reloading');
+      if (failing) throw { type: 'rpc.internal', message: 'plugin reloading' };
       watches.push({
         directory,
         keys: input.keys,

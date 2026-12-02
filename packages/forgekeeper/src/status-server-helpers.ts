@@ -58,9 +58,20 @@ export const requestKey = (ref: { forge: string; host: string; project: string; 
   JSON.stringify([ref.forge, ref.host, ref.project.toLowerCase(), ref.iid]);
 
 // Whether an error says the session doesn't exist, which ends its delivery.
-export const missingSession = (error: unknown) =>
-  (error as { _tag?: unknown } | null)?._tag === 'SessionNotFoundError' ||
-  /session not found/i.test(error instanceof Error ? error.message : String(error));
+export const missingSession = (error: unknown) => {
+  if ((error as { _tag?: unknown } | null)?._tag === 'SessionNotFoundError') return true;
+  let message: string | undefined;
+  if (typeof error === 'string') message = error;
+  else if (error instanceof Error) message = error.message;
+  else if (
+    error &&
+    typeof error === 'object' &&
+    'message' in error &&
+    typeof error.message === 'string'
+  )
+    message = error.message;
+  return message !== undefined && /session not found/i.test(message);
+};
 
 export async function scanAll(storage: Plugin.Context['storage'], prefix: string) {
   const entries: { key: string; value: unknown }[] = [];

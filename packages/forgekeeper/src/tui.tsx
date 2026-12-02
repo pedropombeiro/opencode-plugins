@@ -7,6 +7,7 @@
 import type { Plugin } from '@opencode/plugin/tui';
 import type { BoxRenderable } from '@opentui/core';
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
+import { errorMessage } from '../../_shared/src/index.ts';
 import { exec } from './exec';
 import {
   detailsMessage,
@@ -32,7 +33,12 @@ import {
 import { automatedReview } from './automated-review-watch';
 import { mapLimit } from './limit';
 import { showNotice } from './notice';
-import { clientID, connectStatus, loadFeedback as fetchFeedback } from './client-core';
+import {
+  clientID,
+  connectStatus,
+  createFeedbackLoader,
+  loadFeedback as fetchFeedback,
+} from './client-core';
 import { ForgeSessionRpc, HOME, type CleanupProgress, type EventData } from './rpc';
 import {
   cleanupReadyOf,
@@ -117,19 +123,30 @@ export default {
     const rpc = context.client.rpc(ForgeSessionRpc);
     const [feedback, setFeedback] = createSignal<InboxState>({ items: [], paused: false });
     const feedbackDirectory = () => currentPlace().directory;
-    let feedbackRequest = 0;
-    async function loadFeedback(directory = feedbackDirectory()) {
-      const request = ++feedbackRequest;
-      const state = await fetchFeedback(rpc, directory);
-      if (directory === feedbackDirectory() && request === feedbackRequest) setFeedback(state);
-      return state;
-    }
+    const reportedFeedbackErrors = new Map<string, string>();
+    const feedbackLoader = createFeedbackLoader({
+      load: (directory) => fetchFeedback(rpc, directory),
+      changed: (directory, state) => {
+        reportedFeedbackErrors.delete(directory);
+        if (directory === feedbackDirectory()) setFeedback(state);
+      },
+      failed: (directory, reason) => {
+        if (directory !== feedbackDirectory()) return;
+        if (reportedFeedbackErrors.get(directory) === reason) return;
+        reportedFeedbackErrors.set(directory, reason);
+        context.ui.toast.show({
+          message: `Could not load review feedback: ${reason}`,
+          variant: 'error',
+        });
+      },
+    });
+    const loadFeedback = (directory = feedbackDirectory()) => feedbackLoader.reload(directory);
 
     const [version, setVersion] = createSignal(0);
     const connection = connectStatus(rpc, {
       clientID: clientID(),
       onChange: () => setVersion((value) => value + 1),
-      heartbeat: () => void loadFeedback().catch(() => {}),
+      heartbeat: () => void loadFeedback(),
     });
     const client = connection.client;
 
@@ -588,7 +605,7 @@ export default {
               } catch (error) {
                 failed.push({
                   sessionID,
-                  reason: error instanceof Error ? error.message : String(error),
+                  reason: errorMessage(error),
                 });
               } finally {
                 checked++;
@@ -638,7 +655,7 @@ export default {
       } catch (error) {
         if (progressOpen) context.ui.dialog.clear();
         context.ui.toast.show({
-          message: error instanceof Error ? error.message : String(error),
+          message: errorMessage(error),
           variant: 'error',
         });
         return undefined;
@@ -805,7 +822,7 @@ export default {
     function showStatus(place = currentPlace()) {
       if (statusOff(place)) return;
       void refresh(place);
-      void loadFeedback(place.directory).catch(() => {});
+      void loadFeedback(place.directory);
       context.ui.dialog.set({ size: 'large', centered: true });
       context.ui.dialog.show(() => <StatusDialog place={place} />);
     }
@@ -813,12 +830,24 @@ export default {
     async function showFeedback() {
       const place = currentPlace();
       const directory = place.directory;
+      reportedFeedbackErrors.delete(directory);
       const state = await loadFeedback(directory);
+      if (!state) {
+        if (!reportedFeedbackErrors.has(directory)) {
+          context.ui.toast.show({
+            message: 'Could not load review feedback. Try again.',
+            variant: 'error',
+          });
+        }
+        return;
+      }
       const items = sessionItems(state, place.key || undefined);
       const triggerAct = async (id: string, retry = false) => {
         const item = items.find((entry) => entry.id === id);
         if (!item || !canActOnFeedback(item)) return;
-        if (retry) {
+        const needsRetry =
+          retry || item.automation?.state === 'completed' || item.automation?.state === 'failed';
+        if (needsRetry) {
           const confirmed = await context.ui.dialog.select({
             title: 'Retry may repeat earlier changes. Inspect the session first.',
             options: [
@@ -838,11 +867,12 @@ export default {
         });
         try {
           const updated = (await rpc.actOnFeedback(
-            { id, ...(retry ? { retry: true } : {}) },
+            { id, ...(needsRetry ? { retry: true } : {}) },
             { location: { directory } },
           )) as InboxState;
           const attempt = updated.items.find((entry) => entry.id === id)?.automation;
           if (attempt?.state === 'skipped' || attempt?.state === 'failed') {
+            if (directory === feedbackDirectory()) void loadFeedback(directory);
             context.ui.toast.show({
               message:
                 attempt.reason ?? 'Feedback work could not start. See the session for details.',
@@ -851,6 +881,7 @@ export default {
             return;
           }
           if (threadReview) {
+            if (directory === feedbackDirectory()) void loadFeedback(directory);
             if (!context.ui.tabs.enabled() || !context.ui.tabs.focus(item.sessionID)) {
               context.ui.router.navigate({ type: 'session', sessionID: item.sessionID });
             }
@@ -865,7 +896,7 @@ export default {
           });
         } catch (error) {
           context.ui.toast.show({
-            message: `Could not start feedback work: ${String(error)}`,
+            message: `Could not start feedback work: ${errorMessage(error)}`,
             variant: 'error',
           });
         }
@@ -880,15 +911,22 @@ export default {
           });
         } catch (error) {
           context.ui.toast.show({
-            message: `Could not summarize: ${error instanceof Error ? error.message : String(error)}`,
+            message: `Could not summarize: ${errorMessage(error)}`,
             variant: 'error',
           });
         }
       };
       const triggerAcknowledge = async (id: string) => {
-        await rpc.acknowledgeFeedback({ id }, { location: { directory } });
-        context.ui.dialog.clear();
-        void showFeedback();
+        try {
+          await rpc.acknowledgeFeedback({ id }, { location: { directory } });
+          context.ui.dialog.clear();
+          void showFeedback();
+        } catch (error) {
+          context.ui.toast.show({
+            message: `Could not acknowledge feedback: ${errorMessage(error)}`,
+            variant: 'error',
+          });
+        }
       };
       const inboxForge =
         forgeScope(items.map((item) => parseReference(item.url)?.ref.forge)) ?? sessionForge(place);
@@ -946,12 +984,19 @@ export default {
             title: 'Mark all as read',
             selection: 'none',
             onTrigger: async () => {
-              await rpc.markFeedbackRead(
-                { ids: items.map((item) => item.id) },
-                { location: { directory } },
-              );
-              context.ui.dialog.clear();
-              void showFeedback();
+              try {
+                await rpc.markFeedbackRead(
+                  { ids: items.map((item) => item.id) },
+                  { location: { directory } },
+                );
+                context.ui.dialog.clear();
+                void showFeedback();
+              } catch (error) {
+                context.ui.toast.show({
+                  message: `Could not mark feedback as read: ${errorMessage(error)}`,
+                  variant: 'error',
+                });
+              }
             },
           },
           {
@@ -959,9 +1004,16 @@ export default {
             title: state.paused ? 'Enable feedback inbox' : 'Pause monitoring',
             selection: 'none',
             onTrigger: async () => {
-              await rpc.pauseFeedback({ paused: !state.paused }, { location: { directory } });
-              context.ui.dialog.clear();
-              void showFeedback();
+              try {
+                await rpc.pauseFeedback({ paused: !state.paused }, { location: { directory } });
+                context.ui.dialog.clear();
+                void showFeedback();
+              } catch (error) {
+                context.ui.toast.show({
+                  message: `Could not update feedback monitoring: ${errorMessage(error)}`,
+                  variant: 'error',
+                });
+              }
             },
           },
         ],
@@ -1102,7 +1154,7 @@ export default {
           transitioning = true;
           if (progressOpen) context.ui.dialog.clear();
           context.ui.toast.show({
-            message: error instanceof Error ? error.message : String(error),
+            message: errorMessage(error),
             variant: 'error',
           });
           return;
@@ -1228,7 +1280,7 @@ export default {
         createEffect(() => {
           const directory = feedbackDirectory();
           setFeedback({ items: [], paused: false });
-          void loadFeedback(directory).catch(() => {});
+          void loadFeedback(directory);
         });
         context.keymap.layer(() => ({
           mode: 'global',
@@ -1297,7 +1349,7 @@ export default {
       }),
       rpc.events.on('feedbackChanged', (event) => {
         const { directory } = event.data as EventData<'feedbackChanged'>;
-        if (directory === feedbackDirectory()) void loadFeedback(directory).catch(() => {});
+        if (directory === feedbackDirectory()) void loadFeedback(directory);
       }),
       rpc.events.on('notice', (event) =>
         showNotice(event.data as EventData<'notice'>, {

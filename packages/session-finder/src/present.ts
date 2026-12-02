@@ -1,3 +1,4 @@
+import { errorMessage } from '../../_shared/src/index.ts';
 import type { Attempt, Result, Session } from './db.ts';
 
 export type Option = { title: string; value: string; description: string; category: string };
@@ -165,7 +166,7 @@ export async function summarize(
     });
     return { title: 'Summary requested', message: clip(session.title, 60), variant: 'success' };
   } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
+    const reason = errorMessage(error);
     return { message: `Could not request the summary: ${reason}`, variant: 'error' };
   }
 }

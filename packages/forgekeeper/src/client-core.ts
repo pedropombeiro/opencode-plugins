@@ -1,5 +1,6 @@
 // What the terminal and desktop parts share: the status client that leases
 // the shown sessions, its heartbeat, and the RPC events that reach it.
+import { errorMessage } from '../../_shared/src/index.ts';
 import type { InboxState } from './feedback-inbox';
 import { HEARTBEAT, type EventData, type Output } from './rpc';
 import { createStatusClient, type StatusClient } from './status-client';
@@ -85,7 +86,7 @@ export function createFeedbackLoader(options: {
 }) {
   const requests = new Map<string, number>();
   let generation = 0;
-  const reload = async (directory: string) => {
+  const reload = async (directory: string): Promise<InboxState | undefined> => {
     const request = (requests.get(directory) ?? 0) + 1;
     requests.set(directory, request);
     const current = generation;
@@ -93,9 +94,10 @@ export function createFeedbackLoader(options: {
     try {
       const state = await options.load(directory);
       if (latest()) options.changed(directory, state);
+      return state;
     } catch (error) {
-      if (latest())
-        options.failed(directory, error instanceof Error ? error.message : String(error));
+      if (latest()) options.failed(directory, errorMessage(error));
+      return undefined;
     }
   };
   return {

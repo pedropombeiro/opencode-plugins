@@ -115,16 +115,16 @@ describe('feedback loading', () => {
     const state = { items: [], paused: true };
     const loader = createFeedbackLoader({
       load: async () => {
-        if (++attempts === 1) throw new Error('offline');
+        if (++attempts === 1) throw { type: 'rpc.internal', message: 'offline' };
         return state;
       },
       changed: (_directory, value) => states.push(value),
       failed: (_directory, error) => errors.push(error),
     });
-    await loader.reload('/repo');
+    expect(await loader.reload('/repo')).toBeUndefined();
     expect(loader.has('/repo')).toBe(true);
     expect(errors).toEqual(['offline']);
-    await loader.refresh();
+    expect(await loader.refresh()).toEqual([state]);
     expect(states).toEqual([state]);
   });
 
