@@ -759,6 +759,7 @@ export async function harness(options: Options = {}) {
       deliver = true,
       messages?: unknown[],
       extraTools?: Record<string, unknown>,
+      requestOptions?: Record<string, unknown>,
     ) => {
       const transcript = transcripts.get(sessionID) ?? [];
       const next = transcript.find((message) => message.queued);
@@ -793,7 +794,7 @@ export async function harness(options: Options = {}) {
             : {}),
         } as Record<string, unknown>,
         model,
-        options: {} as Record<string, unknown>,
+        options: { ...requestOptions } as Record<string, unknown>,
       };
       await hook(event as never);
       return event;

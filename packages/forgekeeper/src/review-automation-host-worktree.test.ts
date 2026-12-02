@@ -743,22 +743,34 @@ describe('worktree automation', () => {
     await worktreeSummaries.relay(
       'one',
       'Forgekeeper: investigating failed jobs for !1',
-      'Worktree: /worktree',
+      `Worktree: /worktree\n${'x'.repeat(5_500)}`,
       true,
     );
     expect(synthetic).toHaveLength(1);
     const id = String(synthetic[0].id);
     ownerMessages.push(message('synthetic', id, 10));
-    const relayRequest = {
+    const cappedRelayRequest = {
       sessionID: 'one',
       messages: [{ role: 'user', content: [{ type: 'text', text: String(synthetic[0].text) }] }],
-      options: {},
+      options: { maxTokens: 4_096 },
       system: [],
       tools: { bash: {} },
     };
-    expect(await ownerSummaries.prepare(relayRequest)).toBe(true);
-    expect(Object.keys(relayRequest.tools)).toHaveLength(0);
-    expect(JSON.stringify(relayRequest.messages)).toContain('Worktree: /worktree');
+    expect(await ownerSummaries.prepare(cappedRelayRequest)).toBe(true);
+    expect(cappedRelayRequest.options.maxTokens).toBe(4_096);
+    expect(Object.keys(cappedRelayRequest.tools)).toHaveLength(0);
+    expect(JSON.stringify(cappedRelayRequest.messages)).toContain('Worktree: /worktree');
+
+    const roomyRelayRequest = {
+      sessionID: 'one',
+      messages: [{ role: 'user', content: [{ type: 'text', text: String(synthetic[0].text) }] }],
+      options: { maxTokens: 16_384 },
+      system: [],
+      tools: { bash: {} },
+    };
+    expect(await ownerSummaries.prepare(roomyRelayRequest)).toBe(true);
+    expect(roomyRelayRequest.options.maxTokens).toBeGreaterThan(8_000);
+    expect(roomyRelayRequest.options.maxTokens).toBeLessThanOrEqual(16_384);
 
     ownerMessages.push(message('user', 'u2', 20));
     const userRequest = {

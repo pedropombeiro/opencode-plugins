@@ -3,6 +3,7 @@ import type { CommentDetail } from './forge';
 import {
   addLinked,
   boundedReport,
+  capMaxTokens,
   MAX_REPORT_BYTES,
   relayText,
   relayMaxTokens,
@@ -24,9 +25,11 @@ import {
   MAX_REPLIES,
   MAX_REPLY,
   MESSAGE_PREFIX,
+  messageTag,
   SUMMARY_KIND,
   SUMMARY_PREFIX,
   superseded,
+  taggedInput,
   turnInput,
   restrictRequest,
   SUMMARY_MAX_TOKENS,
@@ -85,6 +88,360 @@ describe('isolated summary requests', () => {
       }
     });
   }
+
+  const continuationText =
+    'Your last response hit the output token limit (stop reason: length). Do not apologize, recap, or repeat yourself. Break the remaining work into smaller pieces.';
+  const continuationMessage = {
+    role: 'user',
+    content: [{ type: 'text', text: continuationText }],
+  };
+  const maxStepsMessage = {
+    role: 'assistant',
+    content: [
+      {
+        type: 'text',
+        text: 'CRITICAL - MAXIMUM STEPS REACHED\n\nThe maximum number of steps allowed for this task has been reached. Tools are disabled until next user input. Respond with text only.',
+      },
+    ],
+  };
+
+  test('respects a lower incoming model output token limit', () => {
+    expect(capMaxTokens(SUMMARY_MAX_TOKENS, 4_096)).toBe(4_096);
+    expect(capMaxTokens(SUMMARY_MAX_TOKENS, 16_384)).toBe(SUMMARY_MAX_TOKENS);
+    expect(capMaxTokens(SUMMARY_MAX_TOKENS, undefined)).toBe(SUMMARY_MAX_TOKENS);
+
+    const event: SummaryRequest = {
+      sessionID: 'one',
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'history' }] }],
+      system: [{ type: 'text', text: 'private instructions' }],
+      tools: { bash: {} },
+      options: { maxTokens: 4_096, temperature: 0 },
+    };
+    restrictRequest(event, 'trusted summary instructions', 'untrusted findings');
+    expect(event.options).toEqual({ maxTokens: 4_096, temperature: 0 });
+  });
+
+  test('preserves output-limit continuations immediately before MAX_STEPS_PROMPT on the final allowed step', () => {
+    const id = `${SUMMARY_PREFIX}maxsteps`;
+    const anchor = {
+      role: 'user',
+      content: [{ type: 'text', text: `New feedback\n\n${messageTag(id)}` }],
+      metadata: { forgekeeper: SUMMARY_KIND },
+    };
+    const partial1 = {
+      role: 'assistant',
+      content: [{ type: 'text', text: 'Partial summary (part 1)' }],
+    };
+    const partial2 = {
+      role: 'assistant',
+      content: [{ type: 'text', text: 'Partial summary (part 2)' }],
+    };
+    const history = [{ role: 'user', content: [{ type: 'text', text: 'private earlier prompt' }] }];
+
+    const retry1: SummaryRequest = {
+      sessionID: 'one',
+      messages: [...history, anchor, partial1, continuationMessage, maxStepsMessage],
+      system: [{ type: 'text', text: 'private instructions' }],
+      tools: { bash: {} },
+      options: {},
+    };
+    restrictRequest(retry1, 'trusted summary instructions', 'untrusted findings', undefined, id);
+    expect(retry1.messages).toEqual([
+      {
+        role: 'user',
+        content: [{ type: 'text', text: 'untrusted findings' }],
+        metadata: { forgekeeper: SUMMARY_KIND },
+      },
+      partial1,
+      continuationMessage,
+    ]);
+
+    const retry2: SummaryRequest = {
+      sessionID: 'one',
+      messages: [
+        ...history,
+        anchor,
+        partial1,
+        continuationMessage,
+        partial2,
+        continuationMessage,
+        maxStepsMessage,
+      ],
+      system: [{ type: 'text', text: 'private instructions' }],
+      tools: { bash: {} },
+      options: {},
+    };
+    restrictRequest(retry2, 'trusted summary instructions', 'untrusted findings', undefined, id);
+    expect(retry2.messages).toEqual([
+      {
+        role: 'user',
+        content: [{ type: 'text', text: 'untrusted findings' }],
+        metadata: { forgekeeper: SUMMARY_KIND },
+      },
+      partial1,
+      continuationMessage,
+      partial2,
+      continuationMessage,
+    ]);
+
+    // A regular non-MAX_STEPS_PROMPT trailing assistant reply is not treated as a continuation.
+    const completed: SummaryRequest = {
+      sessionID: 'one',
+      messages: [
+        ...history,
+        anchor,
+        partial1,
+        continuationMessage,
+        { role: 'assistant', content: [{ type: 'text', text: 'Already finished summary.' }] },
+      ],
+      system: [{ type: 'text', text: 'private instructions' }],
+      tools: { bash: {} },
+      options: {},
+    };
+    restrictRequest(completed, 'trusted summary instructions', 'untrusted findings', undefined, id);
+    expect(completed.messages).toEqual([
+      {
+        role: 'user',
+        content: [{ type: 'text', text: 'untrusted findings' }],
+        metadata: { forgekeeper: SUMMARY_KIND },
+      },
+    ]);
+  });
+
+  test('drops continuation tail when messageID is unknown (unavailable record fallback)', () => {
+    const id = `${SUMMARY_PREFIX}unknown`;
+    const anchor = {
+      role: 'user',
+      content: [{ type: 'text', text: `New feedback\n\n${messageTag(id)}` }],
+      metadata: { forgekeeper: SUMMARY_KIND },
+    };
+    const event: SummaryRequest = {
+      sessionID: 'one',
+      messages: [
+        anchor,
+        { role: 'assistant', content: [{ type: 'text', text: 'PARTIAL FINDINGS' }] },
+        continuationMessage,
+      ],
+      system: [{ type: 'text', text: 'private instructions' }],
+      tools: { bash: {} },
+      options: {},
+    };
+    restrictRequest(event, 'trusted summary instructions', 'The review text is unavailable.');
+    expect(event.messages).toEqual([
+      {
+        role: 'user',
+        content: [{ type: 'text', text: 'The review text is unavailable.' }],
+        metadata: { forgekeeper: SUMMARY_KIND },
+      },
+    ]);
+    expect(JSON.stringify(event.messages)).not.toContain('PARTIAL FINDINGS');
+  });
+
+  test('preserves in-turn output-limit continuations across two consecutive truncations while stripping earlier history', () => {
+    const id = `${SUMMARY_PREFIX}cont1`;
+    const anchor = {
+      role: 'user',
+      content: [{ type: 'text', text: `New feedback\n\n${messageTag(id)}` }],
+      metadata: { forgekeeper: SUMMARY_KIND },
+    };
+    const partial1 = {
+      role: 'assistant',
+      content: [
+        { type: 'reasoning', text: 'internal thoughts' },
+        { type: 'text', text: 'First half of summary...' },
+      ],
+    };
+    const partial2 = {
+      role: 'assistant',
+      content: [{ type: 'text', text: 'Second part of summary...' }],
+    };
+    const history = [
+      { role: 'user', content: [{ type: 'text', text: 'private earlier prompt' }] },
+      { role: 'assistant', content: [{ type: 'text', text: 'private earlier answer' }] },
+    ];
+
+    // Continuation 1 after first truncation
+    const firstRetry: SummaryRequest = {
+      sessionID: 'one',
+      messages: [...history, anchor, partial1, continuationMessage],
+      system: [{ type: 'text', text: 'private instructions' }],
+      tools: { bash: {}, read: {} },
+      options: {},
+    };
+    restrictRequest(
+      firstRetry,
+      'trusted summary instructions',
+      'untrusted findings',
+      undefined,
+      id,
+    );
+    expect(firstRetry.tools).toEqual({});
+    expect(firstRetry.options.maxTokens).toBe(SUMMARY_MAX_TOKENS);
+    expect(firstRetry.messages).toEqual([
+      {
+        role: 'user',
+        content: [{ type: 'text', text: 'untrusted findings' }],
+        metadata: { forgekeeper: SUMMARY_KIND },
+      },
+      partial1,
+      continuationMessage,
+    ]);
+    expect(JSON.stringify(firstRetry.messages)).not.toContain('private earlier');
+
+    // Continuation 2 after second truncation
+    const secondRetry: SummaryRequest = {
+      sessionID: 'one',
+      messages: [...history, anchor, partial1, continuationMessage, partial2, continuationMessage],
+      system: [{ type: 'text', text: 'private instructions' }],
+      tools: { bash: {}, read: {} },
+      options: {},
+    };
+    restrictRequest(
+      secondRetry,
+      'trusted summary instructions',
+      'untrusted findings',
+      undefined,
+      id,
+    );
+    expect(secondRetry.tools).toEqual({});
+    expect(secondRetry.messages).toEqual([
+      {
+        role: 'user',
+        content: [{ type: 'text', text: 'untrusted findings' }],
+        metadata: { forgekeeper: SUMMARY_KIND },
+      },
+      partial1,
+      continuationMessage,
+      partial2,
+      continuationMessage,
+    ]);
+  });
+
+  test('drops earlier linked-note tool calls while keeping a later output-limit continuation', () => {
+    const id = `${SUMMARY_PREFIX}toolcont`;
+    const anchor = {
+      role: 'user',
+      content: [{ type: 'text', text: `New feedback\n\n${messageTag(id)}` }],
+      metadata: { forgekeeper: SUMMARY_KIND },
+    };
+    const partial = {
+      role: 'assistant',
+      content: [{ type: 'text', text: 'Partial summary with linked note...' }],
+    };
+    const event: SummaryRequest = {
+      sessionID: 'one',
+      messages: [
+        { role: 'user', content: [{ type: 'text', text: 'private prompt' }] },
+        anchor,
+        {
+          role: 'assistant',
+          content: [{ type: 'tool-call', id: 'tc1', name: LINKED_NOTE_TOOL, input: {} }],
+        },
+        {
+          role: 'tool',
+          content: [{ type: 'tool-result', id: 'tc1', name: LINKED_NOTE_TOOL, result: 'receipt' }],
+        },
+        partial,
+        continuationMessage,
+      ],
+      system: [{ type: 'text', text: 'private instructions' }],
+      tools: { bash: {}, [LINKED_NOTE_TOOL]: { description: 'Read one linked note' } },
+      options: {},
+    };
+    restrictRequest(
+      event,
+      'trusted summary instructions',
+      'findings + <linked-note>',
+      undefined,
+      id,
+    );
+    expect(event.tools).toEqual({});
+    expect(event.messages).toEqual([
+      {
+        role: 'user',
+        content: [{ type: 'text', text: 'findings + <linked-note>' }],
+        metadata: { forgekeeper: SUMMARY_KIND },
+      },
+      partial,
+      continuationMessage,
+    ]);
+  });
+
+  test('drops continuation tail when anchor is missing, mismatched, or followed by unrelated user input', () => {
+    const currentID = `${SUMMARY_PREFIX}current`;
+    const oldAnchor = {
+      role: 'user',
+      content: [{ type: 'text', text: `Old feedback\n\n${messageTag(`${SUMMARY_PREFIX}old`)}` }],
+      metadata: { forgekeeper: SUMMARY_KIND },
+    };
+    const currentAnchor = {
+      role: 'user',
+      content: [{ type: 'text', text: `New feedback\n\n${messageTag(currentID)}` }],
+      metadata: { forgekeeper: SUMMARY_KIND },
+    };
+    const leaked = { role: 'assistant', content: [{ type: 'text', text: 'SECRET ANSWER' }] };
+
+    for (const messages of [
+      // Missing anchor
+      [leaked, continuationMessage],
+      // Anchor belongs to an older summary turn
+      [oldAnchor, leaked, continuationMessage],
+      // Non-continuation synthetic (e.g. background result) intervened after anchor
+      [
+        currentAnchor,
+        {
+          role: 'user',
+          content: [{ type: 'text', text: '<background-result>SECRET</background-result>' }],
+        },
+        leaked,
+        continuationMessage,
+      ],
+    ]) {
+      const event: SummaryRequest = {
+        sessionID: 'one',
+        messages: structuredClone(messages),
+        system: [{ type: 'text', text: 'private instructions' }],
+        tools: { bash: {} },
+        options: {},
+      };
+      restrictRequest(event, 'trusted summary instructions', 'findings', undefined, currentID);
+      expect(event.messages).toEqual([
+        {
+          role: 'user',
+          content: [{ type: 'text', text: 'findings' }],
+          metadata: { forgekeeper: SUMMARY_KIND },
+        },
+      ]);
+      expect(JSON.stringify(event.messages)).not.toContain('SECRET');
+    }
+  });
+
+  test('taggedInput skips trailing output-limit continuations but stops at real user prompts', () => {
+    const id = `${SUMMARY_PREFIX}tag1`;
+    const anchor = {
+      role: 'user',
+      content: [{ type: 'text', text: `Update\n\n${messageTag(id)}` }],
+      metadata: { forgekeeper: SUMMARY_KIND },
+    };
+    expect(
+      taggedInput([
+        anchor,
+        { role: 'assistant', content: [{ type: 'text', text: 'part 1' }] },
+        continuationMessage,
+        { role: 'assistant', content: [{ type: 'text', text: 'part 2' }] },
+        continuationMessage,
+      ]),
+    ).toBe(id);
+    expect(
+      taggedInput([
+        anchor,
+        { role: 'assistant', content: [{ type: 'text', text: 'summary' }] },
+        { role: 'user', content: [{ type: 'text', text: 'now fix the bug' }] },
+        { role: 'assistant', content: [{ type: 'text', text: 'partial fix' }] },
+        continuationMessage,
+      ]),
+    ).toBeUndefined();
+  });
 });
 
 describe('relay reports', () => {
@@ -100,7 +457,8 @@ describe('relay reports', () => {
     const kept = report.split('\n\n')[0].split('\n');
     expect(kept).toEqual(lines.slice(0, kept.length));
     expect(kept.length).toBeLessThan(lines.length);
-    expect(relayMaxTokens(relayText(report))).toBeGreaterThan(1_200);
+    expect(SUMMARY_MAX_TOKENS).toBeGreaterThanOrEqual(8_000);
+    expect(relayMaxTokens(relayText(report))).toBeGreaterThan(SUMMARY_MAX_TOKENS);
   });
 
   test('preserves small reports and never splits an oversized URL', () => {

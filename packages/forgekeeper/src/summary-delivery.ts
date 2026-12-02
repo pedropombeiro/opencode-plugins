@@ -16,6 +16,7 @@ import { createKeyedQueue } from './keyed-queue';
 import { REPLIES_UNAVAILABLE } from './review-request-watch';
 import {
   addLinked,
+  capMaxTokens,
   findingsText,
   LIFECYCLE_SYSTEM,
   lifecycleText,
@@ -402,6 +403,7 @@ export function createSummaryDelivery(
             break;
         }
       }
+      const incomingMaxTokens = event.options.maxTokens;
       restrictRequest(
         event,
         system,
@@ -409,9 +411,10 @@ export function createSummaryDelivery(
           ? UNAVAILABLE_TEXT
           : [record.findings, linked?.text ?? ''].filter(Boolean).join('\n\n'),
         tool ? { name: LINKED_NOTE_TOOL, value: tool } : undefined,
+        record === 'failed' ? undefined : record.messageID,
       );
       if (record !== 'failed' && record.system === 'relay')
-        event.options.maxTokens = relayMaxTokens(record.findings);
+        event.options.maxTokens = capMaxTokens(relayMaxTokens(record.findings), incomingMaxTokens);
       requesting.set(event.sessionID, record === 'failed' ? undefined : record.messageID);
       return true;
     },
