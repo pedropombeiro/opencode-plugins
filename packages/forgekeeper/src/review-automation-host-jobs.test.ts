@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { Plugin } from '@opencode/plugin';
-import { INVESTIGATION_QUIET_TIME } from './job-investigation';
+import type { Exec } from './exec';
+import { INVESTIGATION_QUIET_TIME, investigationPrompt } from './job-investigation';
 import type { AutomationRule } from './options';
 import { automationReviewers, type AutomationRecord } from './review-automation';
 import { createAutomationHost, type AutomationDependencies } from './review-automation-host';
@@ -15,6 +16,7 @@ describe('failed-job checks', () => {
   function jobHost(
     overrides: {
       agent?: string;
+      exec?: Exec;
       viewer?: string;
       checkout?: string;
       now?: () => number;
@@ -55,6 +57,7 @@ describe('failed-job checks', () => {
       },
     };
     const deps = {
+      exec: overrides.exec,
       forges: {
         forHost: () => ({ findByNumber: async () => structuredClone(request) }),
         repository: async () => ({
@@ -406,6 +409,7 @@ describe('failed-job checks', () => {
       jobs: [{ id: 'j1', name: 'rspec', stage: 'test' }],
       unlisted: false,
       complete: true,
+      gitlab: { unavailable: 'GitLab did not provide a usable REST pipeline ID.' },
     });
     // A pipeline with more failed jobs than the forge listed says so.
     f.request.pipeline = { ...f.request.pipeline, failedJobsComplete: false };
@@ -416,6 +420,70 @@ describe('failed-job checks', () => {
     f.request.pipeline = { ...f.request.pipeline, status: 'SUCCESS', failedJobs: [] };
     expect(await f.host.pipelineDone(failure)).toBe(true);
     await expect(f.host.failures(failure)).rejects.toThrow('no longer has failed jobs');
+    f.close();
+  });
+
+  test('investigates a failed build and a failed cross-project trigger in the same pipeline', async () => {
+    const requests: string[] = [];
+    const root = 'projects/fork%2Fproject/pipelines/123';
+    const child = 'projects/456/pipelines/789';
+    const responses = new Map([
+      [`${root}/jobs?scope=failed`, [{ id: 10, name: 'unit-tests', status: 'failed' }]],
+      [
+        `${root}/trigger_jobs?scope=failed`,
+        [
+          {
+            id: 11,
+            name: 'deploy-trigger',
+            status: 'failed',
+            downstream_pipeline: { project_id: 456, id: 789 },
+          },
+          { id: 12, name: 'missing-trigger', status: 'failed', downstream_pipeline: null },
+        ],
+      ],
+      [`${child}/jobs?scope=failed`, [{ id: 13, name: 'deploy-tests', status: 'failed' }]],
+      [`${child}/trigger_jobs?scope=failed`, []],
+    ]);
+    const f = jobHost({
+      exec: async (file, args, cwd) => {
+        const endpoint = args.at(-1)!;
+        requests.push(endpoint);
+        expect(file).toBe('glab');
+        expect(args.slice(0, -1)).toEqual(['api', '--hostname', 'gitlab.com', '--paginate']);
+        expect(cwd).toBe('/repo');
+        expect(responses.has(endpoint)).toBe(true);
+        return { code: 0, stderr: '', stdout: JSON.stringify(responses.get(endpoint)) };
+      },
+    });
+    const id = 'gid://gitlab/Ci::Pipeline/123';
+    Object.assign(f.request.pipeline, {
+      id,
+      url: 'https://gitlab.com/fork/project/-/pipelines/123',
+    });
+    const failures = await f.host.failures({ ...failure, pipeline: id });
+    expect(requests).toEqual([...responses.keys()]);
+    expect(failures.gitlab).toMatchObject({
+      pipelines: [
+        {
+          pipeline: { project: 'fork/project', id: '123' },
+          builds: [{ id: 10, name: 'unit-tests' }],
+          triggers: [
+            { id: 11, name: 'deploy-trigger', downstream: { project: '456', id: '789' } },
+            { id: 12, name: 'missing-trigger', unavailable: expect.stringContaining('downstream') },
+          ],
+        },
+        {
+          pipeline: { project: '456', id: '789' },
+          builds: [{ id: 13, name: 'deploy-tests' }],
+          triggers: [],
+        },
+      ],
+    });
+    const prompt = investigationPrompt(url, failures);
+    for (const name of ['unit-tests', 'deploy-trigger', 'deploy-tests', 'missing-trigger']) {
+      expect(prompt).toContain(name);
+    }
+    expect(requests.some((endpoint) => endpoint.includes('/jobs/11/trace'))).toBe(false);
     f.close();
   });
 });

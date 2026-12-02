@@ -214,6 +214,7 @@ describe('failed-job automation', () => {
       'listed only some of the failed jobs',
     );
     expect(INVESTIGATION_INSTRUCTIONS).toContain('First list the pipeline’s current failed jobs');
+    expect(INVESTIGATION_INSTRUCTIONS).toContain('Never request a build trace for a trigger job');
   });
 
   test('starts without waiting out the quiet time once the pipeline finishes', async () => {

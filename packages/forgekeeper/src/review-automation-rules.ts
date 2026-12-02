@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { GitLabFailureInventory } from './adapters/gitlab/pipeline-investigation';
 import type { AutomationEnvironments, ExecutionSource } from './automation-environment';
 import { isApproval, isMergeBlocked, type FeedbackItem, type InboxState } from './feedback-inbox';
 import type {
@@ -274,6 +275,7 @@ export function modelRefusal(
 export interface PipelineFailures {
   pipeline: { id: string; url?: string };
   jobs: FailedJob[];
+  gitlab?: GitLabFailureInventory;
   // Whether the pipeline failed without a job Forgekeeper could read.
   unlisted: boolean;
   // False when the pipeline has more failed jobs than `jobs` lists.

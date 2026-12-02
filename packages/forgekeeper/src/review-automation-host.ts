@@ -2,6 +2,7 @@
 // which findings are verified, whether the checkout matches, and how a
 // coding turn ended.
 import type { Plugin } from '@opencode/plugin';
+import { inspectGitLabPipeline } from './adapters/gitlab/pipeline-investigation';
 import { environmentProvider, type StartContext } from './automation-environment';
 import {
   isApproval,
@@ -603,7 +604,21 @@ export function createAutomationHost(
     approvals,
     unblock,
     watchesApproval: env.watchesApprovalItem,
-    failures: (item) => readFailures(deps, directory, item),
+    async failures(item) {
+      const failures = await readFailures(deps, directory, item);
+      const ref = parseUrl(item.url);
+      if (ref?.forge !== 'gitlab') return failures;
+      return {
+        ...failures,
+        gitlab: await inspectGitLabPipeline(
+          deps.exec,
+          directory,
+          ref.host,
+          failures.pipeline,
+          ref.project,
+        ),
+      };
+    },
     pipelineDone,
     model,
     validate,
