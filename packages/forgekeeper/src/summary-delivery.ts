@@ -45,6 +45,7 @@ import {
   type LinkedState,
   type SummaryRequest,
 } from './review-summary';
+import { compactedTurn, pruneTurns, recordedTurn } from './turn-record';
 
 const SUMMARY_STORE = 'status/summaries/';
 
@@ -169,10 +170,36 @@ export function createSummaryDelivery(
       host.write(() => ctx.storage.remove(summaryKey(sessionID, messageID)));
     }
     const input = turnInput(messages);
+    if (input?.type === 'user') await retireCompacted(sessionID, messages, pending);
     if (!pending.size) summaries.delete(sessionID);
-    if (!input) return pending.size ? 'failed' : undefined;
-    if (input.type === 'user') return undefined;
-    return (await readRecord(sessionID, input.id)) ?? 'failed';
+    if (input?.type === 'user') return undefined;
+    if (input) return (await readRecord(sessionID, input.id)) ?? 'failed';
+    if (!pending.size) return undefined;
+    // A compaction removed the turn's input. The turn recorded when it
+    // began tells whether this is an ordinary turn, which a queued or
+    // finished summary must not take over, or a summary's.
+    const turn = await compactedTurn(ctx, sessionID, messages);
+    if (!turn) return 'failed';
+    if (!turn.forgekeeper) return undefined;
+    return (turn.id && (await readRecord(sessionID, turn.id))) || 'failed';
+  }
+
+  // A compaction can remove a summary's message before a user prompt follows
+  // it, which `superseded` then can't see. The turn recorded at that
+  // compaction names the summary, and a user prompt in the context after the
+  // compaction ends it.
+  async function retireCompacted(
+    sessionID: string,
+    messages: readonly { id: string; type: string }[],
+    pending: Set<string>,
+  ): Promise<void> {
+    const turn = await recordedTurn(ctx, sessionID);
+    const id = turn?.forgekeeper ? turn.id : undefined;
+    if (!id || !pending.has(id)) return;
+    if (messages.some((message) => message.id === id)) return;
+    if (!messages.some((message) => message.type === 'compaction')) return;
+    pending.delete(id);
+    host.write(() => ctx.storage.remove(summaryKey(sessionID, id)));
   }
 
   async function userInput(sessionID: string): Promise<boolean> {
@@ -429,6 +456,7 @@ export function createSummaryDelivery(
         await ctx.storage.remove(key);
         summaries.get(record.sessionID)?.delete(record.messageID);
       }
+      await pruneTurns(ctx, at);
     },
   };
 }

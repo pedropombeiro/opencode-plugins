@@ -447,8 +447,11 @@ replacement message, the request fails rather than keeping any of the session's 
 As backstops, Forgekeeper refuses every tool execution other than the linked-note tool,
 which checks its own calls and asks for no permissions, and every permission request,
 while the session's latest model request was one of these, and treats a step it can't classify as
-one, such as when the session's context can't be read, or when a compaction left no
-input in it. The turn ends at the next user prompt. A later turn that another plugin starts
+one, such as when the session's context can't be read. A compaction can remove the turn's
+input from the context, so before each compaction Forgekeeper records whether that input is
+one of its messages. After the compaction, the record tells an ordinary turn, including
+steps that background results or reminders start, from a summary's. Without a record from
+the current turn, the step counts as a summary's. The turn ends at the next user prompt. A later turn that another plugin starts
 without a user prompt also runs without tools. The summary is the only part that stays in
 the session's history.
 

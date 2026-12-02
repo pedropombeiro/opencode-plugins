@@ -567,6 +567,28 @@ describe('session targets', () => {
     await app.cleanup();
   });
 
+  test('keeps tools for an ordinary turn compacted while status is off and a summary record remains', async () => {
+    const storage = new Map<string, unknown>([
+      ['status/summaries/one/msg_forgekeeper_summary_abc', { findings: 'secret review text' }],
+    ]);
+    const transcripts = new Map<string, Transcript>([
+      ['one', [{ type: 'user', id: 'msg_user_work', time: { created: 500 } }]],
+    ]);
+    const app = await harness({ storage, transcripts, pluginOptions: { status: false } });
+    const work = new ProviderMessage({ role: 'user', content: [{ type: 'text', text: 'work' }] });
+    await app.compact();
+    transcripts.set('one', [{ type: 'compaction', id: 'msg_compacted', time: { created: 1_000 } }]);
+    const request = await app.request('one', false, [work]);
+    expect(Object.keys(request.tools)).toEqual(['read', 'bash']);
+    expect(await app.toolCall()).toBeUndefined();
+    // Without a recorded turn, the step may be a summary.
+    storage.delete('status/turns/one');
+    const unknown = await app.request('one', false, [work]);
+    expect(unknown.tools).toEqual({});
+    expect(textOf(unknown)).toContain('The review text is unavailable');
+    await app.cleanup();
+  });
+
   test("never blocks the model request when the session can't be read", async () => {
     const app = await harness({ failingSession: true });
     expect(await app.context()).toBe('');
