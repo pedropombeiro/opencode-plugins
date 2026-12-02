@@ -58,8 +58,7 @@ export async function compactedTurn(
   // still show: the turn started with another message, such as a background
   // result or a reminder.
   if (idle !== undefined && compacted <= idle) return { forgekeeper: false };
-  const record = (await ctx.storage.get(turnKey(sessionID)).catch(() => undefined)) as
-    TurnRecord | undefined;
+  const record = await recordedTurn(ctx, sessionID);
   // A record from before the session was last idle names an earlier turn.
   if (!record || (idle !== undefined && record.at <= idle)) return undefined;
   return record.id === undefined
@@ -123,6 +122,6 @@ export async function pruneTurns(
   now: number,
 ): Promise<void> {
   for (const { key, value } of await scan(TURN_STORE)) {
-    if (now - (value as unknown as TurnRecord).at >= TURN_RETENTION) await ctx.storage.remove(key);
+    if (now - (value as TurnRecord).at >= TURN_RETENTION) await ctx.storage.remove(key);
   }
 }
