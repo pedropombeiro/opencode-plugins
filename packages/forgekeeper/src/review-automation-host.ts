@@ -841,9 +841,11 @@ export function createAutomationHost(
     // Injects stored automation data into the session's outgoing requests once
     // the turn has started: replaces a linked session's placeholder with its
     // full task, and appends a direct session's untrusted JSON payload to its
-    // prompt message so the JSON stays out of the visible transcript. When a
-    // compaction removed the prompt message, the active attempt's data goes
-    // first instead.
+    // prompt message so the JSON stays out of the visible transcript. A text
+    // compaction keeps a recent prompt only as text in its checkpoint, so a
+    // direct session's payload also follows a message that holds its
+    // prompt's visible text. When a compaction removed the prompt message,
+    // the active attempt's data goes first instead.
     async substitutePrompt(
       event: { sessionID: string; messages: unknown[] },
       current?: AutomationRecord,
@@ -869,7 +871,14 @@ export function createAutomationHost(
         if (typeof message.id === 'string' && preparationBatch(message.id)) return message.id;
         return undefined;
       };
+      const textOf = (parts: Array<{ text?: unknown }>) =>
+        parts.map((part) => (typeof part?.text === 'string' ? part.text : '')).join('\n');
       let restored = false;
+      const injected = new Set<string>();
+      // User messages without a prompt's message ID, such as a text
+      // compaction's checkpoint, which keeps recent prompts only as text.
+      const unmatched: Array<{ parts: Array<{ type?: unknown; text?: unknown }>; text: string }> =
+        [];
       for (const message of event.messages as Array<{
         id?: unknown;
         role?: unknown;
@@ -877,9 +886,7 @@ export function createAutomationHost(
         metadata?: Record<string, unknown>;
       }>) {
         if (message?.role !== 'user' || !Array.isArray(message.content)) continue;
-        const text = (message.content as Array<{ text?: unknown }>)
-          .map((part) => (typeof part?.text === 'string' ? part.text : ''))
-          .join('\n');
+        const text = textOf(message.content as Array<{ text?: unknown }>);
         const placeholderID = placeholderMessageID(text);
         if (placeholderID) {
           const batch = preparationBatch(placeholderID);
@@ -891,18 +898,41 @@ export function createAutomationHost(
           if (record!.messageID === current?.messageID) restored = true;
           continue;
         }
+        const parts = message.content as Array<{ type?: unknown; text?: unknown }>;
         const messageID = directMessageID(message);
         const batch = messageID && preparationBatch(messageID);
-        if (!batch) continue;
+        if (!batch) {
+          unmatched.push({ parts, text });
+          continue;
+        }
         const record = messageID === current?.messageID ? current : await read(batch);
         const payload = record?.messageID === messageID ? directPayload(record) : undefined;
         if (!payload) continue;
-        const parts = message.content as Array<{ type?: unknown; text?: unknown }>;
-        const last = parts.at(-1);
-        if (last?.type !== 'text' || last.text !== payload) {
-          parts.push({ type: 'text', text: payload });
-        }
+        if (!text.includes(payload)) parts.push({ type: 'text', text: payload });
+        injected.add(messageID);
         if (record!.messageID === current?.messageID) restored = true;
+      }
+      // Finds each started attempt's prompt by its visible text, and adds
+      // its payload after the message that holds it, once per request.
+      const retained = unmatched.length
+        ? (await claims.records.withPayload(event.sessionID)).filter(
+            (record) =>
+              record.messageID !== undefined &&
+              !injected.has(record.messageID) &&
+              typeof record.promptText === 'string' &&
+              directPayload(record) !== undefined,
+          )
+        : [];
+      for (const { parts, text } of unmatched) {
+        const found = retained
+          .filter((record) => !injected.has(record.messageID!) && text.includes(record.promptText!))
+          .sort((a, b) => text.indexOf(a.promptText!) - text.indexOf(b.promptText!));
+        for (const record of found) {
+          const payload = directPayload(record)!;
+          if (!text.includes(payload)) parts.push({ type: 'text', text: payload });
+          injected.add(record.messageID!);
+          if (record.messageID === current?.messageID) restored = true;
+        }
       }
       const prompt = linkedTask(current) ?? directPayload(current);
       if (prompt && !restored)

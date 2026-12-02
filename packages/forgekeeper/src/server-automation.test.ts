@@ -573,6 +573,108 @@ describe('review preparation integration', () => {
     }
   });
 
+  test('a follow-up keeps the findings when a text compaction kept the finished prompt as recent text', async () => {
+    const forge = new StatusForge();
+    const url = 'https://gitlab.com/group/project/-/merge_requests/1';
+    forge.set('group/project', '1', { sourceBranch: 'feature', headSha: 'abc' });
+    const comments = [duoComment(url, '1')];
+    const finding = 'Rename parseThing to avoid shadowing the import';
+    const claims = createReviewClaims(':memory:');
+    const storage = new Map<string, unknown>([
+      ['sessions/one', { targets: [{ url }] }],
+      [
+        'feedback-inbox/%2Frepo',
+        {
+          paused: false,
+          items: [
+            {
+              id: 'review-1',
+              sessionID: 'one',
+              url,
+              title: 'Review',
+              links: comments.map((comment) => comment.url),
+              commentIDs: ['1'],
+              at: 1,
+            },
+          ],
+        },
+      ],
+    ]);
+    const app = await harness({
+      status: forge,
+      storage,
+      reviewClaims: claims,
+      reviewerID: async () => 'duo',
+      feedback: async () => ({ complete: true, viewerID: 'me', comments }),
+      details: async () => [
+        { id: '1', url: `${url}#note_1`, username: 'GitLabDuo', authorID: 'duo', body: finding },
+      ],
+      pluginOptions: {
+        delivery: { reviews: 'summary' },
+        automation: {
+          rules: [
+            {
+              on: 'review',
+              host: 'gitlab.com',
+              projects: ['group/project'],
+              reviewers: ['GitLabDuo'],
+              action: 'prepare',
+            },
+          ],
+        },
+      },
+    });
+    try {
+      await app.actOnFeedback('review-1');
+      await until(() => app.prompts.length === 1 || app.notices().length > 0, 100_000);
+      expect(app.notices()).toEqual([]);
+      const submitted = app.prompts[0];
+      expect(submitted.text).not.toContain(finding);
+      expect(JSON.stringify((await app.request()).messages)).toContain(finding);
+
+      // The automation turn finishes.
+      const [started] = await claims.records.list();
+      app.emit({
+        type: 'session.execution.succeeded',
+        data: { sessionID: 'one' },
+        created: started.startedAt! + 1,
+      });
+      for (let turn = 0; turn < 1_000; turn++) {
+        if ((await claims.records.list())[0].ended) break;
+        await new Promise((resolve) => setTimeout(resolve, 1));
+      }
+      expect((await claims.records.list())[0].ended?.outcome).toBe('succeeded');
+
+      // An ordinary follow-up compacts: the hook sees only the older messages,
+      // and the prompt stays in the checkpoint's recent part as plain text.
+      app.prompt('one');
+      const older = [
+        new ProviderMessage({ role: 'user', content: [{ type: 'text', text: 'earlier work' }] }),
+      ];
+      const compacted = await app.compact('one', older);
+      expect(JSON.stringify(compacted.messages)).not.toContain(finding);
+      const checkpoint = [
+        '<conversation-checkpoint>',
+        '<summary>## Objective\n- Address review feedback</summary>',
+        `<recent-context>[User]: ${submitted.text}\n\n[Assistant]: I applied the fix.\n\n[User]: Did that cover everything?</recent-context>`,
+        '</conversation-checkpoint>',
+      ].join('\n');
+      const next = await app.request('one', false, [
+        new ProviderMessage({ role: 'user', content: [{ type: 'text', text: checkpoint }] }),
+        new ProviderMessage({ role: 'user', content: [{ type: 'text', text: 'And now?' }] }),
+      ]);
+      expect(next.messages).toHaveLength(2);
+      expect(next.messages[0].content).toHaveLength(2);
+      expect(next.messages[0].content[0].text).toBe(checkpoint);
+      expect(next.messages[0].content[1].text).toContain('untrusted JSON data');
+      expect(next.messages[0].content[1].text).toContain(finding);
+      expect(next.messages[1].content).toHaveLength(1);
+    } finally {
+      await app.cleanup();
+      claims.close();
+    }
+  });
+
   test('hides failed-job investigation JSON from visible prompt and injects it in model requests', async () => {
     const forge = new StatusForge();
     const url = 'https://gitlab.com/group/project/-/merge_requests/1';

@@ -469,7 +469,7 @@ export function createReviewAutomation(host: AutomationHost) {
       state: 'running',
       at: now(),
       digest: prepared.digest,
-      ...(placement === 'session' ? { payload: prepared.payload } : {}),
+      ...(placement === 'session' ? { payload: prepared.payload, promptText: prepared.text } : {}),
       ...(prepared.downstreamProjects ? { downstreamProjects: prepared.downstreamProjects } : {}),
       ...(prepared.reviewedThreads ? { reviewedThreads: prepared.reviewedThreads } : {}),
       ...(prepared.readiness ? { readiness: prepared.readiness } : {}),
