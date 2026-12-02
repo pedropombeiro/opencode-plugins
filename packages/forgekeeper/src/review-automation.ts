@@ -6,6 +6,7 @@ import { isApproval, isMergeBlocked, type FeedbackItem } from './feedback-inbox'
 import { approversOf } from './forge';
 import { parseReference, requestNoun } from './forges';
 import {
+  downstreamProjects,
   failuresDigest,
   INVESTIGATION_QUIET_TIME,
   investigatesJobs,
@@ -100,6 +101,7 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 interface PreparedExecution {
   // Identifies the data the prompt holds; see `findingsDigest`.
   digest: string;
+  downstreamProjects?: string[];
   reviewedThreads?: AutomationRecord['reviewedThreads'];
   readiness?: string;
   text: string;
@@ -349,11 +351,12 @@ export function createReviewAutomation(host: AutomationHost) {
     );
     let prepared: Omit<PreparedExecution, 'placement'>;
     if (isJobFailure(record.item)) {
-      const failures = await host.failures(record.item);
       const models = await assertAllowedModel(record.item, rules);
+      const failures = await host.failures(record.item);
       prepared = {
         digest: failuresDigest(failures.jobs),
         text: investigationPrompt(record.item.url, failures),
+        downstreamProjects: downstreamProjects(failures.gitlab),
         ...(models ? { models } : {}),
       };
     } else if (isApproval(record.item)) {
@@ -456,6 +459,7 @@ export function createReviewAutomation(host: AutomationHost) {
       state: 'running',
       at: now(),
       digest: prepared.digest,
+      ...(prepared.downstreamProjects ? { downstreamProjects: prepared.downstreamProjects } : {}),
       ...(prepared.reviewedThreads ? { reviewedThreads: prepared.reviewedThreads } : {}),
       ...(prepared.readiness ? { readiness: prepared.readiness } : {}),
       ...(placement === 'environment' ? { placement } : {}),
@@ -561,6 +565,7 @@ export function createReviewAutomation(host: AutomationHost) {
         throw new Error("The execution environment wasn't prepared");
       const next: LinkedRecord = {
         ...stored,
+        ...(prepared.downstreamProjects ? { downstreamProjects: prepared.downstreamProjects } : {}),
         execution: {
           ...execution,
           stage: 'submitting',

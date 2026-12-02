@@ -1098,12 +1098,19 @@ batch: the request waits until no job has newly failed for four minutes, or the 
 finishes, and the session shows as busy meanwhile. Jobs that failed after the prompt was
 written don't stop the turn. The prompt's job list is
 a snapshot, and it can be partial, such as past the first 10 failed jobs on GitLab, so the
-agent starts by listing the pipeline's current failed jobs.
+agent starts by listing the pipeline's current failed jobs. For GitLab investigations,
+Forgekeeper checks both the build list and `/trigger_jobs`, even if the build list already
+contains failures. It excludes jobs allowed to fail and follows failed triggers into accessible
+downstream pipelines using those pipelines' own project and pipeline IDs. Forgekeeper checks
+the downstream project's allowed models before it includes that pipeline's jobs or asks the
+agent to read its build logs. The report identifies failed triggers separately and explains
+what couldn't be inspected.
 
 The prompt lists the failed jobs, with their names, stages, IDs, and links, as untrusted
 data, separately from Forgekeeper's task instructions. Anyone who can push to the branch
 controls what a job prints, so the instructions tell the agent to treat job output as
-data too. The agent reads the logs with the session's tools, such as `glab ci trace`, and
+data too. The agent reads build logs with the session's tools, such as `glab ci trace`. It
+doesn't request build logs for trigger jobs. The agent
 decides for each job whether it's flaky, already broken on the target branch, caused by
 the PR/MR, or an infrastructure problem. It must not edit files, commit, push, retry or
 cancel jobs, post comments, or change the PR/MR, though it can recommend a retry. These

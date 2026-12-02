@@ -214,6 +214,7 @@ describe('failed-job automation', () => {
       'listed only some of the failed jobs',
     );
     expect(INVESTIGATION_INSTRUCTIONS).toContain('First list the pipeline’s current failed jobs');
+    expect(INVESTIGATION_INSTRUCTIONS).toContain('Never request a build trace for a trigger job');
   });
 
   test('starts without waiting out the quiet time once the pipeline finishes', async () => {
@@ -224,6 +225,34 @@ describe('failed-job automation', () => {
     await f.settled();
     expect(f.records.get(automationBatch(first))?.state).toBe('completed');
     expect(f.at()).toBe(1_000);
+  });
+
+  test('stores the downstream projects disclosed by the investigation prompt', async () => {
+    const f = jobFixture({
+      pipelineDone: async () => true,
+      failures: async () => ({
+        pipeline: { id: 'p1' },
+        jobs: [job],
+        unlisted: false,
+        complete: true,
+        gitlab: {
+          pipelines: [
+            {
+              pipeline: { id: '2', project: '456', path: 'team/downstream' },
+              builds: [],
+              triggers: [],
+              unavailable: [],
+            },
+          ],
+        },
+      }),
+    });
+    const first = failure('f1', 1_000);
+    f.setItems([first]);
+    await f.automation.selectAutomatic(first);
+    await f.settled();
+    expect(f.texts[0]).toContain('team/downstream');
+    expect(f.records.get(automationBatch(first))?.downstreamProjects).toEqual(['team/downstream']);
   });
 
   test('another pipeline is another batch', () => {

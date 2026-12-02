@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { Plugin } from '@opencode/plugin';
-import { INVESTIGATION_QUIET_TIME } from './job-investigation';
+import type { Exec } from './exec';
+import { INVESTIGATION_QUIET_TIME, investigationPrompt } from './job-investigation';
 import type { AutomationRule } from './options';
 import { automationReviewers, type AutomationRecord } from './review-automation';
 import { createAutomationHost, type AutomationDependencies } from './review-automation-host';
@@ -15,6 +16,8 @@ describe('failed-job checks', () => {
   function jobHost(
     overrides: {
       agent?: string;
+      exec?: Exec;
+      model?: { providerID: string; id: string };
       viewer?: string;
       checkout?: string;
       now?: () => number;
@@ -55,6 +58,7 @@ describe('failed-job checks', () => {
       },
     };
     const deps = {
+      exec: overrides.exec,
       forges: {
         forHost: () => ({ findByNumber: async () => structuredClone(request) }),
         repository: async () => ({
@@ -83,6 +87,7 @@ describe('failed-job checks', () => {
       session: {
         get: async () => ({
           agent: overrides.agent ?? 'build',
+          model: overrides.model,
           time: {},
           location: { directory: '/repo' },
         }),
@@ -406,6 +411,7 @@ describe('failed-job checks', () => {
       jobs: [{ id: 'j1', name: 'rspec', stage: 'test' }],
       unlisted: false,
       complete: true,
+      gitlab: { unavailable: 'GitLab did not provide a usable REST pipeline ID.' },
     });
     // A pipeline with more failed jobs than the forge listed says so.
     f.request.pipeline = { ...f.request.pipeline, failedJobsComplete: false };
@@ -418,4 +424,144 @@ describe('failed-job checks', () => {
     await expect(f.host.failures(failure)).rejects.toThrow('no longer has failed jobs');
     f.close();
   });
+
+  test.each(['local', 'hosted'])(
+    'checks downstream model policy and ignores optional failures with the %s model',
+    async (providerID) => {
+      const requests: string[] = [];
+      const root = 'projects/fork%2Fproject/pipelines/123';
+      const child = 'projects/456/pipelines/789';
+      const responses = new Map<string, unknown>([
+        [
+          `${root}/jobs?scope=failed`,
+          [
+            { id: 10, name: 'unit-tests', status: 'failed' },
+            { id: 14, name: 'optional-build', status: 'failed', allow_failure: true },
+          ],
+        ],
+        [
+          `${root}/trigger_jobs?scope=failed`,
+          [
+            {
+              id: 11,
+              name: 'deploy-trigger',
+              status: 'failed',
+              downstream_pipeline: { project_id: 456, id: 789 },
+            },
+            { id: 12, name: 'missing-trigger', status: 'failed', downstream_pipeline: null },
+            {
+              id: 15,
+              name: 'optional-trigger',
+              status: 'failed',
+              allow_failure: true,
+              downstream_pipeline: { project_id: 555, id: 999 },
+            },
+          ],
+        ],
+        ['projects/456', { path_with_namespace: 'group/downstream' }],
+        [
+          `${child}/jobs?scope=failed`,
+          [
+            {
+              id: 13,
+              name: 'deploy-tests',
+              status: 'failed',
+              web_url: 'https://gitlab.com/group/downstream/-/jobs/13',
+            },
+          ],
+        ],
+        [`${child}/trigger_jobs?scope=failed`, []],
+      ]);
+      const f = jobHost({
+        model: { providerID, id: 'model' },
+        rules: [
+          {
+            on: 'job-failed',
+            host: 'gitlab.com',
+            projects: ['group/*'],
+            excludeProjects: ['group/project'],
+            action: 'investigate',
+            allowedModels: ['local/model'],
+          },
+        ],
+        exec: async (file, args, cwd) => {
+          const endpoint = args.at(-1)!;
+          requests.push(endpoint);
+          expect(file).toBe('glab');
+          expect(args.slice(0, -1)).toEqual(
+            endpoint === 'projects/456'
+              ? ['api', '--hostname', 'gitlab.com']
+              : ['api', '--hostname', 'gitlab.com', '--paginate'],
+          );
+          expect(cwd).toBe('/repo');
+          expect(responses.has(endpoint)).toBe(true);
+          return { code: 0, stderr: '', stdout: JSON.stringify(responses.get(endpoint)) };
+        },
+      });
+      const id = 'gid://gitlab/Ci::Pipeline/123';
+      Object.assign(f.request.pipeline, {
+        id,
+        url: 'https://gitlab.com/fork/project/-/pipelines/123',
+      });
+      const failures = await f.host.failures({ ...failure, pipeline: id });
+      const prompt = investigationPrompt(url, failures);
+      expect(prompt).not.toContain('optional-build');
+      expect(prompt).not.toContain('optional-trigger');
+      expect(requests.some((endpoint) => endpoint.includes('/jobs/11/trace'))).toBe(false);
+      if (providerID === 'hosted') {
+        expect(requests).toEqual([...responses.keys()].slice(0, 3));
+        expect(prompt).toContain('deploy-trigger');
+        expect(prompt).toContain('model policy does not allow');
+        expect(prompt).not.toContain('deploy-tests');
+        expect(prompt).not.toContain('/jobs/13');
+        f.close();
+        return;
+      }
+      expect(requests).toEqual([...responses.keys()]);
+      expect(failures.gitlab).toMatchObject({
+        pipelines: [
+          {
+            pipeline: { project: 'fork/project', id: '123' },
+            builds: [{ id: 10, name: 'unit-tests' }],
+            triggers: [
+              { id: 11, name: 'deploy-trigger', downstream: { project: '456', id: '789' } },
+              {
+                id: 12,
+                name: 'missing-trigger',
+                unavailable: expect.stringContaining('downstream'),
+              },
+            ],
+          },
+          {
+            pipeline: { project: '456', id: '789' },
+            builds: [{ id: 13, name: 'deploy-tests' }],
+            triggers: [],
+          },
+        ],
+      });
+      for (const name of ['unit-tests', 'deploy-trigger', 'deploy-tests', 'missing-trigger']) {
+        expect(prompt).toContain(name);
+      }
+      const running: AutomationRecord = {
+        batch: 'downstream-policy',
+        item: { ...failure, at: 0, pipeline: id },
+        messageID: preparationMessageID('downstream-policy', 1),
+        state: 'running',
+        attempt: 1,
+        at: 0,
+        manual: true,
+        downstreamProjects: ['group/downstream'],
+      };
+      await f.claims.records.save(running);
+      await expect(f.automation.authorizeStart(running, 'hosted/model')).rejects.toThrow(
+        'downstream project’s model policy',
+      );
+      const started = await f.automation.authorizeStart(running, 'local/model');
+      await f.automation.authorizeContinuation(started, 'local/model');
+      await expect(f.automation.authorizeContinuation(started, 'hosted/model')).rejects.toThrow(
+        'downstream project’s model policy',
+      );
+      f.close();
+    },
+  );
 });
