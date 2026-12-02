@@ -903,7 +903,7 @@ export async function setupStatus(
           delete event.tools.set_session_target;
         }
       }
-      // The linked session's turn can't go on without its task.
+      // The turn can't go on without its task data.
       await automationHost.substitutePrompt(event, started);
       return true;
     },
@@ -928,8 +928,9 @@ export async function setupStatus(
       tracked(automationHost.markApprovalReady(invocation)),
     resolveApprovalDiscussion: (invocation: ResolveDiscussionInvocation): Promise<string> =>
       tracked(automationHost.resolveApprovalDiscussion(invocation)),
-    // Keeps a linked session's task in its compaction, so the summary, and
-    // the requests after it, still have the findings to act on.
+    // Keeps automation task data (linked-session tasks and direct-session JSON
+    // payloads) in compaction requests, so the summary, and requests after it,
+    // still have the data to act on.
     async prepareCompaction(event: { sessionID: string; messages: unknown[] }) {
       const record = await automationHost.preparationFor(event.sessionID).catch(() => undefined);
       await automationHost.substitutePrompt(event, record);

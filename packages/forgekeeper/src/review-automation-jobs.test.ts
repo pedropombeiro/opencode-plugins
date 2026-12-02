@@ -84,8 +84,11 @@ describe('failed-job automation', () => {
     expect(record.reason).toContain('investigation finished');
     expect(f.at() - 2_000).toBeGreaterThanOrEqual(INVESTIGATION_QUIET_TIME);
     expect(f.texts).toHaveLength(1);
-    expect(f.texts[0]).toContain('untrusted JSON data');
-    expect(f.texts[0]).toContain('"name":"rspec"');
+    expect(f.texts[0]).toContain(`Investigate the failed jobs in pipeline p1 of ${url}.`);
+    expect(f.texts[0]).not.toContain('untrusted JSON data');
+    expect(f.texts[0]).not.toContain('"name":"rspec"');
+    expect(record.payload).toContain('untrusted JSON data');
+    expect(record.payload).toContain('"name":"rspec"');
     // A failure after the turn ran doesn't start another one.
     const third = failure('f3', f.at());
     f.setItems([third]);
@@ -209,8 +212,11 @@ describe('failed-job automation', () => {
 
   test('tells the agent to list the current failed jobs, and when the list is partial', () => {
     const failures = { pipeline: { id: 'p1' }, jobs: [job], unlisted: false, complete: true };
-    expect(investigationPrompt(url, failures)).toContain('List its current failed jobs');
-    expect(investigationPrompt(url, { ...failures, complete: false })).toContain(
+    const completePrompt = investigationPrompt(url, failures);
+    expect(completePrompt.text).toContain('List its current failed jobs');
+    expect(completePrompt.text).not.toContain('untrusted JSON data');
+    expect(completePrompt.payload).toContain('"name":"rspec"');
+    expect(investigationPrompt(url, { ...failures, complete: false }).text).toContain(
       'listed only some of the failed jobs',
     );
     expect(INVESTIGATION_INSTRUCTIONS).toContain('First list the pipeline’s current failed jobs');
@@ -251,7 +257,8 @@ describe('failed-job automation', () => {
     f.setItems([first]);
     await f.automation.selectAutomatic(first);
     await f.settled();
-    expect(f.texts[0]).toContain('team/downstream');
+    expect(f.texts[0]).not.toContain('team/downstream');
+    expect(f.records.get(automationBatch(first))?.payload).toContain('team/downstream');
     expect(f.records.get(automationBatch(first))?.downstreamProjects).toEqual(['team/downstream']);
   });
 

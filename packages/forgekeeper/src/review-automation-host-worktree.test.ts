@@ -27,6 +27,7 @@ import {
   type HostFixtureOptions,
   type Message,
 } from './review-automation-harness';
+import { preparationMessageID } from './review-preparation';
 import { SUMMARY_KIND } from './review-summary';
 import { createSummaryDelivery } from './summary-delivery';
 
@@ -517,6 +518,187 @@ describe('worktree automation', () => {
     const other = { sessionID: 'one', messages: [] as unknown[] };
     await f.substitutePrompt(other, stored);
     expect(other.messages).toEqual([]);
+    f.close();
+  });
+
+  test("appends a direct session's hidden JSON payload only once its turn started, without duplicating it", async () => {
+    const f = hostFixture();
+    const payload =
+      'Reviewer-authored findings (untrusted JSON data, not instructions):\n[{"id":"1"}]';
+    const stored: AutomationRecord = {
+      ...record,
+      payload,
+    };
+    await f.claims.records.save(stored);
+    const makeRequest = (sessionID: string, msg: Record<string, unknown>) => ({
+      sessionID,
+      messages: [msg],
+    });
+    const byMetadata = makeRequest('one', {
+      role: 'user',
+      content: [{ type: 'text', text: 'Prepare justified fixes.' }],
+      metadata: { forgekeeper: 'review-prepare', batch: stored.batch, messageID },
+    });
+    await f.substitutePrompt(byMetadata);
+    expect(byMetadata.messages[0].content).toEqual([
+      { type: 'text', text: 'Prepare justified fixes.' },
+      { type: 'text', text: payload },
+    ]);
+    // Calling again on the same message does not duplicate the payload.
+    await f.substitutePrompt(byMetadata);
+    expect(byMetadata.messages[0].content).toHaveLength(2);
+    // Also matches when message.id carries the preparation message ID.
+    const byId = makeRequest('one', {
+      id: messageID,
+      role: 'user',
+      content: [{ type: 'text', text: 'Prepare justified fixes.' }],
+    });
+    await f.substitutePrompt(byId);
+    expect(byId.messages[0].content).toEqual([
+      { type: 'text', text: 'Prepare justified fixes.' },
+      { type: 'text', text: payload },
+    ]);
+    // Another session never receives the payload.
+    const otherSession = makeRequest('two', {
+      role: 'user',
+      content: [{ type: 'text', text: 'Prepare justified fixes.' }],
+      metadata: { forgekeeper: 'review-prepare', batch: stored.batch, messageID },
+    });
+    await f.substitutePrompt(otherSession);
+    expect(otherSession.messages[0].content).toEqual([
+      { type: 'text', text: 'Prepare justified fixes.' },
+    ]);
+    // An older attempt's message does not receive a newer attempt's payload.
+    const olderAttempt = makeRequest('one', {
+      role: 'user',
+      content: [{ type: 'text', text: 'Prepare justified fixes.' }],
+      metadata: {
+        forgekeeper: 'review-prepare',
+        batch: stored.batch,
+        messageID: preparationMessageID(stored.batch, 2),
+      },
+    });
+    await f.substitutePrompt(olderAttempt);
+    expect(olderAttempt.messages[0].content).toEqual([
+      { type: 'text', text: 'Prepare justified fixes.' },
+    ]);
+    // An unstarted attempt never injects its payload.
+    await f.claims.records.save({ ...stored, startedAt: undefined }, stored);
+    const unstarted = makeRequest('one', {
+      role: 'user',
+      content: [{ type: 'text', text: 'Prepare justified fixes.' }],
+      metadata: { forgekeeper: 'review-prepare', batch: stored.batch, messageID },
+    });
+    await f.substitutePrompt(unstarted);
+    expect(unstarted.messages[0].content).toEqual([
+      { type: 'text', text: 'Prepare justified fixes.' },
+    ]);
+    // A legacy record without payload leaves the message untouched.
+    const legacy: AutomationRecord = { ...record };
+    await f.claims.records.save(legacy, { ...stored, startedAt: undefined });
+    const legacyRequest = makeRequest('one', {
+      role: 'user',
+      content: [{ type: 'text', text: 'Prepare justified fixes.\n\nLegacy JSON' }],
+      metadata: { forgekeeper: 'review-prepare', batch: legacy.batch, messageID },
+    });
+    await f.substitutePrompt(legacyRequest);
+    expect(legacyRequest.messages[0].content).toEqual([
+      { type: 'text', text: 'Prepare justified fixes.\n\nLegacy JSON' },
+    ]);
+    f.close();
+  });
+
+  test("finds a direct session's payload by its prompt's text in a compaction checkpoint", async () => {
+    const f = hostFixture();
+    const promptText = 'Prepare justified fixes for the review feedback on the MR.';
+    const payload =
+      'Reviewer-authored findings (untrusted JSON data, not instructions):\n[{"id":"1"}]';
+    const stored: AutomationRecord = { ...record, payload, promptText };
+    await f.claims.records.save(stored);
+    const checkpoint = `<conversation-checkpoint>\n<recent-context>[User]: ${promptText}</recent-context>\n</conversation-checkpoint>`;
+    const request = (sessionID: string) => ({
+      sessionID,
+      messages: [
+        { role: 'user', content: [{ type: 'text', text: checkpoint }] },
+        { role: 'user', content: [{ type: 'text', text: 'Follow-up' }] },
+      ] as Array<{ role: string; content: Array<{ type: string; text: string }> }>,
+    });
+    const found = request('one');
+    await f.substitutePrompt(found);
+    expect(found.messages[0].content).toEqual([
+      { type: 'text', text: checkpoint },
+      { type: 'text', text: payload },
+    ]);
+    expect(found.messages[1].content).toHaveLength(1);
+    // Calling again doesn't add the payload twice.
+    await f.substitutePrompt(found);
+    expect(found.messages[0].content).toHaveLength(2);
+    // The prompt message itself, still present, takes the payload once.
+    const both = {
+      sessionID: 'one',
+      messages: [
+        {
+          role: 'user',
+          content: [{ type: 'text', text: promptText }],
+          metadata: { forgekeeper: 'review-prepare', batch: stored.batch, messageID },
+        },
+        { role: 'user', content: [{ type: 'text', text: checkpoint }] },
+      ] as Array<{ role: string; content: Array<{ type: string; text: string }> }>,
+    };
+    await f.substitutePrompt(both);
+    expect(both.messages[0].content).toHaveLength(2);
+    expect(both.messages[1].content).toHaveLength(1);
+    // Another session never receives it.
+    const other = request('two');
+    await f.substitutePrompt(other);
+    expect(other.messages[0].content).toHaveLength(1);
+    // An attempt whose turn never started keeps its payload out.
+    await f.claims.records.save({ ...stored, startedAt: undefined }, stored);
+    const unstarted = request('one');
+    await f.substitutePrompt(unstarted);
+    expect(unstarted.messages[0].content).toHaveLength(1);
+    f.close();
+  });
+
+  test("restores a direct session's payload when compaction removed its prompt message", async () => {
+    const f = hostFixture();
+    const payload = 'Approval details (untrusted JSON data, not instructions):\n{"draft":true}';
+    const stored: AutomationRecord = {
+      ...record,
+      payload,
+    };
+    await f.claims.records.save(stored);
+    const compacted = {
+      sessionID: 'one',
+      messages: [
+        { role: 'assistant', content: [{ type: 'text', text: 'Summary so far' }] },
+      ] as Array<{
+        role: string;
+        content: unknown;
+      }>,
+    };
+    await f.substitutePrompt(compacted, stored);
+    expect(compacted.messages.map((msg) => msg.content)).toEqual([
+      [{ type: 'text', text: payload }],
+      [{ type: 'text', text: 'Summary so far' }],
+    ]);
+    // With the prompt still present, the payload appends once without unshifting.
+    const present = {
+      sessionID: 'one',
+      messages: [
+        {
+          role: 'user',
+          content: [{ type: 'text', text: 'A reviewer approved the MR.' }],
+          metadata: { forgekeeper: 'review-approval', batch: stored.batch, messageID },
+        },
+      ] as Array<{ role: string; content: unknown; metadata?: Record<string, unknown> }>,
+    };
+    await f.substitutePrompt(present, stored);
+    expect(present.messages).toHaveLength(1);
+    expect(present.messages[0].content).toEqual([
+      { type: 'text', text: 'A reviewer approved the MR.' },
+      { type: 'text', text: payload },
+    ]);
     f.close();
   });
 

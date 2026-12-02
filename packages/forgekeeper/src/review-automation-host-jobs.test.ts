@@ -505,15 +505,16 @@ describe('failed-job checks', () => {
       });
       const failures = await f.host.failures({ ...failure, pipeline: id });
       const prompt = investigationPrompt(url, failures);
-      expect(prompt).not.toContain('optional-build');
-      expect(prompt).not.toContain('optional-trigger');
+      expect(prompt.text).not.toContain('untrusted JSON data');
+      expect(prompt.payload).not.toContain('optional-build');
+      expect(prompt.payload).not.toContain('optional-trigger');
       expect(requests.some((endpoint) => endpoint.includes('/jobs/11/trace'))).toBe(false);
       if (providerID === 'hosted') {
         expect(requests).toEqual([...responses.keys()].slice(0, 3));
-        expect(prompt).toContain('deploy-trigger');
-        expect(prompt).toContain('model policy does not allow');
-        expect(prompt).not.toContain('deploy-tests');
-        expect(prompt).not.toContain('/jobs/13');
+        expect(prompt.payload).toContain('deploy-trigger');
+        expect(prompt.payload).toContain('model policy does not allow');
+        expect(prompt.payload).not.toContain('deploy-tests');
+        expect(prompt.payload).not.toContain('/jobs/13');
         f.close();
         return;
       }
@@ -540,7 +541,7 @@ describe('failed-job checks', () => {
         ],
       });
       for (const name of ['unit-tests', 'deploy-trigger', 'deploy-tests', 'missing-trigger']) {
-        expect(prompt).toContain(name);
+        expect(prompt.payload).toContain(name);
       }
       const running: AutomationRecord = {
         batch: 'downstream-policy',

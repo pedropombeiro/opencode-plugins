@@ -64,9 +64,12 @@ describe('approval automation', () => {
     await Promise.allSettled(f.automation.tasks());
     expect(submitted).toHaveLength(1);
     expect(submitted[0]).toContain(`A reviewer approved ${url}.`);
-    expect(submitted[0]).toContain('The MR is still a draft.');
-    expect(submitted[0]).not.toContain('1 unresolved thread remains.');
-    expect(f.records.get(automationBatch(entry))?.state).toBe('completed');
+    expect(submitted[0]).not.toContain('untrusted JSON data');
+    expect(submitted[0]).not.toContain('The MR is still a draft.');
+    const record = f.records.get(automationBatch(entry));
+    expect(record?.state).toBe('completed');
+    expect(record?.payload).toContain('The MR is still a draft.');
+    expect(record?.payload).not.toContain('1 unresolved thread remains.');
   });
 
   test('never starts a turn with tools for a human reviewer approval', async () => {

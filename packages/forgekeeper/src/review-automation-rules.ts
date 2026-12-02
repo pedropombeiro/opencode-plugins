@@ -70,6 +70,13 @@ export interface AutomationRecord extends AutomationStatus {
   startedAt?: number;
   // The findings the turn's prompt holds; see `findingsDigest`.
   digest?: string;
+  // The untrusted JSON data section for a direct session's turn, kept out of
+  // the stored prompt text and added to outgoing requests once the turn starts.
+  payload?: string;
+  // The visible text of that turn's prompt. A text compaction keeps a recent
+  // prompt only as this text, without its message ID, so a later request
+  // finds the payload by it.
+  promptText?: string;
   // Downstream projects whose GitLab CI data the investigation prompt contains.
   downstreamProjects?: string[];
   reviewedThreads?: {

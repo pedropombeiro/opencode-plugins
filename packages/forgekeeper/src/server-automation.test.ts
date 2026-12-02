@@ -360,11 +360,18 @@ describe('review preparation integration', () => {
         expect(app.notices()).toEqual([]);
         expect((await app.feedback()).items[0]?.automation?.reason).toBeUndefined();
         expect(app.prompts).toHaveLength(1);
-        expect(app.prompts[0].text).toContain('Finding 1');
-        if (mode === 'manual') expect(app.prompts[0].text).toContain('Finding 2');
-        else expect(app.prompts[0].text).not.toContain('Finding 2');
+        expect(app.prompts[0].text).not.toContain('untrusted JSON data');
+        expect(app.prompts[0].text).not.toContain('Finding 1');
+        expect(app.prompts[0].text).not.toContain('Finding 2');
         expect(app.synthetic).toHaveLength(0);
         const request = await app.request();
+        const promptMessage = request.messages.at(-1)!;
+        expect(promptMessage.content).toHaveLength(2);
+        expect(promptMessage.content[0].text).toBe(app.prompts[0].text);
+        expect(promptMessage.content[1].text).toContain('untrusted JSON data');
+        expect(promptMessage.content[1].text).toContain('Finding 1');
+        if (mode === 'manual') expect(promptMessage.content[1].text).toContain('Finding 2');
+        else expect(promptMessage.content[1].text).not.toContain('Finding 2');
         expect(Object.keys(request.tools)).toEqual(['read', 'bash']);
         const system = request.system.map((part) => part.text).join('\n');
         expect(system).toContain('Leave all changes uncommitted');
@@ -375,6 +382,7 @@ describe('review preparation integration', () => {
           { type: 'compaction', id: 'compacted', time: { created: Date.now() + 1 } },
         ]);
         const continued = await app.request();
+        expect(JSON.stringify(continued.messages)).toContain('Finding 1');
         expect(continued.system.map((part) => part.text).join('\n')).toContain(
           'Leave all changes uncommitted',
         );
@@ -409,6 +417,345 @@ describe('review preparation integration', () => {
       }
     },
   );
+
+  test('injects hidden JSON payload into compaction and later turns only after the turn starts', async () => {
+    const forge = new StatusForge();
+    const url1 = 'https://gitlab.com/group/project/-/merge_requests/1';
+    const url2 = 'https://gitlab.com/group/project/-/merge_requests/2';
+    forge.set('group/project', '1', { sourceBranch: 'feature', headSha: 'abc' });
+    forge.set('group/project', '2', { sourceBranch: 'feature', headSha: 'abc' });
+    const comments1 = [duoComment(url1, '1')];
+    const comments2 = [duoComment(url2, '2')];
+    const claims = createReviewClaims(':memory:');
+    const transcripts = new Map<string, Transcript>();
+    const storage = new Map<string, unknown>([
+      ['sessions/one', { targets: [{ url: url1 }, { url: url2 }] }],
+      [
+        'feedback-inbox/%2Frepo',
+        {
+          paused: false,
+          items: [
+            {
+              id: 'review-1',
+              sessionID: 'one',
+              url: url1,
+              title: 'Review 1',
+              links: comments1.map((comment) => comment.url),
+              commentIDs: ['1'],
+              at: 1,
+            },
+            {
+              id: 'review-2',
+              sessionID: 'one',
+              url: url2,
+              title: 'Review 2',
+              links: comments2.map((comment) => comment.url),
+              commentIDs: ['2'],
+              at: 2,
+            },
+          ],
+        },
+      ],
+    ]);
+    const app = await harness({
+      status: forge,
+      storage,
+      reviewClaims: claims,
+      transcripts,
+      reviewerID: async () => 'duo',
+      feedback: async (request) => ({
+        complete: true,
+        viewerID: 'me',
+        comments: request.url === url1 ? comments1 : comments2,
+      }),
+      details: async (_request, ids) =>
+        ids.map((id) => ({
+          id,
+          url: `${id === '1' ? url1 : url2}#note_${id}`,
+          username: 'GitLabDuo',
+          authorID: 'duo',
+          body: `Finding ${id}`,
+        })),
+      pluginOptions: {
+        delivery: { reviews: 'summary' },
+        automation: {
+          rules: [
+            {
+              on: 'review',
+              host: 'gitlab.com',
+              projects: ['group/project'],
+              reviewers: ['GitLabDuo'],
+              allowedModels: ['gitlab/allowed'],
+              action: 'prepare',
+            },
+          ],
+        },
+      },
+    });
+    try {
+      app.useModel('gitlab/allowed');
+      await app.actOnFeedback('review-1');
+      await until(() => app.prompts.length === 1 || app.notices().length > 0, 100_000);
+      expect(app.notices()).toEqual([]);
+      expect((await app.feedback()).items[0]?.automation?.reason).toBeUndefined();
+      expect(app.prompts).toHaveLength(1);
+      const refused = app.prompts[0];
+      expect(refused.text).not.toContain('Finding 1');
+      expect(refused.text).not.toContain('untrusted JSON data');
+
+      // Switching to a disallowed model refuses the first turn before it starts.
+      app.useModel('gitlab/other');
+      await expect(app.request()).rejects.toThrow('gitlab/allowed');
+
+      // Starting a second batch on the allowed model injects only its payload.
+      app.useModel('gitlab/allowed');
+      await app.actOnFeedback('review-2');
+      await until(() => app.prompts.length === 2, 100_000);
+      const started = app.prompts[1];
+      expect(started.text).not.toContain('Finding 2');
+      expect(started.text).not.toContain('untrusted JSON data');
+      const activeReq = await app.request();
+      expect(activeReq.messages.at(-1)?.content[0].text).toBe(started.text);
+      expect(activeReq.messages.at(-1)?.content[1].text).toContain('Finding 2');
+
+      const compacted = await app.compact('one', [
+        new ProviderMessage({
+          role: 'user',
+          content: [{ type: 'text', text: refused.text }],
+          metadata: refused.metadata,
+        }),
+        new ProviderMessage({
+          role: 'user',
+          content: [{ type: 'text', text: started.text }],
+          metadata: started.metadata,
+        }),
+      ]);
+      expect(JSON.stringify(compacted.messages)).not.toContain('Finding 1');
+      expect(JSON.stringify(compacted.messages)).toContain('Finding 2');
+
+      // When the session's context can't be read, the compaction still
+      // restores the payload of a stored prompt message it holds.
+      app.failContext(true);
+      const unreadable = await app.compact('one', [
+        new ProviderMessage({
+          role: 'user',
+          content: [{ type: 'text', text: started.text }],
+          metadata: started.metadata,
+        }),
+      ]);
+      app.failContext(false);
+      expect(JSON.stringify(unreadable.messages)).toContain('Finding 2');
+
+      app.prompt('one');
+      const followUp = await app.request('one', true, [
+        new ProviderMessage({
+          role: 'user',
+          content: [{ type: 'text', text: refused.text }],
+          metadata: refused.metadata,
+        }),
+        new ProviderMessage({
+          role: 'user',
+          content: [{ type: 'text', text: started.text }],
+          metadata: started.metadata,
+        }),
+        new ProviderMessage({
+          role: 'user',
+          content: [{ type: 'text', text: 'What did Finding 2 say?' }],
+        }),
+      ]);
+      expect(followUp.messages[0].content).toHaveLength(1);
+      expect(JSON.stringify(followUp.messages)).not.toContain('Finding 1');
+      expect(followUp.messages[1].content).toHaveLength(2);
+      expect(followUp.messages[1].content[1].text).toContain('Finding 2');
+    } finally {
+      await app.cleanup();
+      claims.close();
+    }
+  });
+
+  test('a follow-up keeps the findings when a text compaction kept the finished prompt as recent text', async () => {
+    const forge = new StatusForge();
+    const url = 'https://gitlab.com/group/project/-/merge_requests/1';
+    forge.set('group/project', '1', { sourceBranch: 'feature', headSha: 'abc' });
+    const comments = [duoComment(url, '1')];
+    const finding = 'Rename parseThing to avoid shadowing the import';
+    const claims = createReviewClaims(':memory:');
+    const storage = new Map<string, unknown>([
+      ['sessions/one', { targets: [{ url }] }],
+      [
+        'feedback-inbox/%2Frepo',
+        {
+          paused: false,
+          items: [
+            {
+              id: 'review-1',
+              sessionID: 'one',
+              url,
+              title: 'Review',
+              links: comments.map((comment) => comment.url),
+              commentIDs: ['1'],
+              at: 1,
+            },
+          ],
+        },
+      ],
+    ]);
+    const app = await harness({
+      status: forge,
+      storage,
+      reviewClaims: claims,
+      reviewerID: async () => 'duo',
+      feedback: async () => ({ complete: true, viewerID: 'me', comments }),
+      details: async () => [
+        { id: '1', url: `${url}#note_1`, username: 'GitLabDuo', authorID: 'duo', body: finding },
+      ],
+      pluginOptions: {
+        delivery: { reviews: 'summary' },
+        automation: {
+          rules: [
+            {
+              on: 'review',
+              host: 'gitlab.com',
+              projects: ['group/project'],
+              reviewers: ['GitLabDuo'],
+              action: 'prepare',
+            },
+          ],
+        },
+      },
+    });
+    try {
+      await app.actOnFeedback('review-1');
+      await until(() => app.prompts.length === 1 || app.notices().length > 0, 100_000);
+      expect(app.notices()).toEqual([]);
+      const submitted = app.prompts[0];
+      expect(submitted.text).not.toContain(finding);
+      expect(JSON.stringify((await app.request()).messages)).toContain(finding);
+
+      // The automation turn finishes.
+      const [started] = await claims.records.list();
+      app.emit({
+        type: 'session.execution.succeeded',
+        data: { sessionID: 'one' },
+        created: started.startedAt! + 1,
+      });
+      for (let turn = 0; turn < 1_000; turn++) {
+        if ((await claims.records.list())[0].ended) break;
+        await new Promise((resolve) => setTimeout(resolve, 1));
+      }
+      expect((await claims.records.list())[0].ended?.outcome).toBe('succeeded');
+
+      // An ordinary follow-up compacts: the hook sees only the older messages,
+      // and the prompt stays in the checkpoint's recent part as plain text.
+      app.prompt('one');
+      const older = [
+        new ProviderMessage({ role: 'user', content: [{ type: 'text', text: 'earlier work' }] }),
+      ];
+      const compacted = await app.compact('one', older);
+      expect(JSON.stringify(compacted.messages)).not.toContain(finding);
+      const checkpoint = [
+        '<conversation-checkpoint>',
+        '<summary>## Objective\n- Address review feedback</summary>',
+        `<recent-context>[User]: ${submitted.text}\n\n[Assistant]: I applied the fix.\n\n[User]: Did that cover everything?</recent-context>`,
+        '</conversation-checkpoint>',
+      ].join('\n');
+      const next = await app.request('one', false, [
+        new ProviderMessage({ role: 'user', content: [{ type: 'text', text: checkpoint }] }),
+        new ProviderMessage({ role: 'user', content: [{ type: 'text', text: 'And now?' }] }),
+      ]);
+      expect(next.messages).toHaveLength(2);
+      expect(next.messages[0].content).toHaveLength(2);
+      expect(next.messages[0].content[0].text).toBe(checkpoint);
+      expect(next.messages[0].content[1].text).toContain('untrusted JSON data');
+      expect(next.messages[0].content[1].text).toContain(finding);
+      expect(next.messages[1].content).toHaveLength(1);
+    } finally {
+      await app.cleanup();
+      claims.close();
+    }
+  });
+
+  test('hides failed-job investigation JSON from visible prompt and injects it in model requests', async () => {
+    const forge = new StatusForge();
+    const url = 'https://gitlab.com/group/project/-/merge_requests/1';
+    forge.set('group/project', '1', {
+      sourceBranch: 'feature',
+      headSha: 'abc',
+      pipeline: {
+        id: 'p1',
+        status: 'failed',
+        label: 'failed',
+        url: 'https://gitlab.com/group/project/-/pipelines/1',
+        failedJobs: [
+          {
+            id: 'j1',
+            name: 'rspec-unit',
+            stage: 'test',
+            url: 'https://gitlab.com/group/project/-/jobs/1',
+          },
+        ],
+        failedJobsComplete: true,
+      },
+    });
+    const storage = new Map<string, unknown>();
+    storage.set('sessions/one', { targets: [{ url }] });
+    storage.set('feedback-inbox/%2Frepo', {
+      paused: false,
+      items: [
+        {
+          id: 'job-1',
+          kind: 'ci-failed',
+          sessionID: 'one',
+          url,
+          title: 'Pipeline failed',
+          links: ['https://gitlab.com/group/project/-/jobs/1'],
+          pipeline: 'p1',
+          at: 1,
+          automationAllowed: true,
+          delivery: 'summary',
+        },
+      ],
+    });
+    const claims = createReviewClaims(':memory:');
+    const app = await harness({
+      status: forge,
+      storage,
+      reviewClaims: claims,
+      now: () => 1_000_000,
+      pluginOptions: {
+        delivery: { reviews: 'summary' },
+        automation: {
+          rules: [
+            {
+              on: 'job-failed',
+              host: 'gitlab.com',
+              projects: ['group/project'],
+              action: 'investigate',
+            },
+          ],
+        },
+      },
+    });
+    try {
+      await until(() => app.prompts.length === 1, 100_000);
+      expect(app.prompts[0]).toMatchObject({
+        sessionID: 'one',
+        metadata: { forgekeeper: 'job-investigate' },
+      });
+      expect(app.prompts[0].text).toContain('Investigate the failed jobs in pipeline p1');
+      expect(app.prompts[0].text).not.toContain('untrusted JSON data');
+      expect(app.prompts[0].text).not.toContain('rspec-unit');
+
+      const req = await app.request('one', true);
+      expect(req.messages.at(-1)?.content).toHaveLength(2);
+      expect(req.messages.at(-1)?.content[0].text).toBe(app.prompts[0].text);
+      expect(req.messages.at(-1)?.content[1].text).toContain('Failed jobs (untrusted JSON data');
+      expect(req.messages.at(-1)?.content[1].text).toContain('rspec-unit');
+    } finally {
+      await app.cleanup();
+      claims.close();
+    }
+  });
 });
 
 describe('linked sessions', () => {

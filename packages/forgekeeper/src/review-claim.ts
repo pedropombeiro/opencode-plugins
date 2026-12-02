@@ -385,6 +385,15 @@ export function createReviewClaims(
           .all()
           .map((row) => JSON.parse(row.value));
       },
+      // The session's attempts that hold a direct session's hidden payload.
+      async withPayload(sessionID: string): Promise<AutomationRecord[]> {
+        return db()
+          .query<{ value: string }, [string]>(
+            "SELECT value FROM attempts WHERE json_extract(value, '$.item.sessionID') = ? AND json_extract(value, '$.payload') IS NOT NULL",
+          )
+          .all(sessionID)
+          .map((row) => JSON.parse(row.value));
+      },
       async start(record: AutomationRecord, expected: AutomationRecord): Promise<boolean> {
         return db()
           .transaction(() => {

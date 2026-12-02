@@ -36,6 +36,24 @@ describe('session targets', () => {
     await app.cleanup();
   });
 
+  test('a failed prompt substitution leaves a request without automation untouched', async () => {
+    const app = await harness({ status: new StatusForge() });
+    // The part can't be read once, as when the substitution fails.
+    let reads = 0;
+    const unreadable = {
+      type: 'text',
+      get text(): string {
+        if (reads++ === 0) throw new Error('unreadable part');
+        return 'earlier work';
+      },
+    };
+    const messages = [new ProviderMessage({ role: 'user', content: [unreadable] })];
+    const event = await app.request('one', false, messages);
+    expect(event.messages).toEqual(messages);
+    expect(app.notices()).toEqual([]);
+    await app.cleanup();
+  });
+
   test('writes the instruction entry when the first prompt is admitted', async () => {
     const app = await harness();
     await app.admit();
