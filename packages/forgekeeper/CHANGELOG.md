@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.4.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.4.0...opencode-forgekeeper-6.4.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **forgekeeper:** keep ordinary turns ordinary after a compaction ([#271](https://github.com/pedropombeiro/opencode-plugins/issues/271)) ([f435280](https://github.com/pedropombeiro/opencode-plugins/commit/f435280da5b9e3bd6927e26882b512625d999182))
+
 ## [6.4.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.3.1...opencode-forgekeeper-6.4.0) (2026-12-02)
 
 
