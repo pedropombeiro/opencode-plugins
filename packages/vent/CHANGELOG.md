@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.3.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-vent-0.2.2...opencode-vent-0.3.0) (2026-12-01)
+
+
+### Features
+
+* add forge project URL to vent session metadata ([1577866](https://github.com/pedropombeiro/opencode-plugins/commit/157786652e7f6f1b55170d8b67213846c25175be))
+* also vent surprising facts that disprove assumptions ([0696e78](https://github.com/pedropombeiro/opencode-plugins/commit/0696e7856d8d52f640e3785304eb78fc70119a21))
+* keep the session ID on unrelated vents ([d6170a3](https://github.com/pedropombeiro/opencode-plugins/commit/d6170a371b353cd7f13c89540068026f435e4b32))
+* record repository metadata for yadm home-directory sessions ([ae483b1](https://github.com/pedropombeiro/opencode-plugins/commit/ae483b1d614a3e0396b2082a26521828e5969da0))
+* require reading issue comments when resolving vents ([d8013f5](https://github.com/pedropombeiro/opencode-plugins/commit/d8013f5194b0cd58baeb6344a4316422caf44085))
+
 ## [0.2.2](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-vent-0.2.1...opencode-vent-0.2.2) (2026-11-30)
 
 
