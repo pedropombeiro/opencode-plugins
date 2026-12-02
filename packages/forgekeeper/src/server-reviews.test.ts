@@ -451,13 +451,23 @@ describe('PR/MR status lifecycle', () => {
       }),
     ];
     for (const pluginOptions of [summaryMode.pluginOptions, { status: false }]) {
-      const app = await harness({ status: new StatusForge(), pluginOptions });
+      const transcripts = new Map<string, Transcript>();
+      const app = await harness({ status: new StatusForge(), pluginOptions, transcripts });
       app.prompt();
       const request = await app.request('one', true, quoted);
       expect(Object.keys(request.tools)).toEqual(['read', 'bash']);
       expect(textOf(request)).toContain('Review this transcript');
       expect(await app.toolCall()).toBeUndefined();
       expect(await app.permission()).toBe('allow');
+      // The same turn compacts, and the request still holds the quoted tag.
+      await app.compact();
+      transcripts.set('one', [
+        { type: 'compaction', id: 'msg_compacted', time: { created: 1_000 } },
+      ]);
+      const compacted = await app.request('one', false, quoted);
+      expect(Object.keys(compacted.tools)).toEqual(['read', 'bash']);
+      expect(textOf(compacted)).toContain('Review this transcript');
+      expect(await app.toolCall()).toBeUndefined();
       await app.cleanup();
     }
   });
@@ -801,6 +811,7 @@ describe('PR/MR status lifecycle', () => {
       expect(
         [...reloaded.storage.keys()].filter((key) => key.startsWith('status/summaries/')),
       ).toEqual([]);
+      expect(reloaded.storage.has('status/turns/one')).toBe(false);
       await reloaded.cleanup();
     });
 

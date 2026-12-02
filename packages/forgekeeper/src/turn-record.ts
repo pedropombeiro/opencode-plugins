@@ -106,9 +106,23 @@ export async function recordedTurn(
     TurnRecord | undefined;
 }
 
-export async function pruneTurns(ctx: Plugin.Context, now: number): Promise<void> {
-  const { entries } = await ctx.storage.scan({ prefix: TURN_STORE });
-  for (const { key, value } of entries) {
+// Removes the record once the summary it names is retired, unless a later
+// compaction already replaced it.
+export async function forgetTurn(
+  ctx: Plugin.Context,
+  sessionID: string,
+  messageID: string,
+): Promise<void> {
+  const record = await recordedTurn(ctx, sessionID);
+  if (record?.id === messageID) await ctx.storage.remove(turnKey(sessionID));
+}
+
+export async function pruneTurns(
+  ctx: Plugin.Context,
+  scan: (prefix: string) => Promise<{ key: string; value: unknown }[]>,
+  now: number,
+): Promise<void> {
+  for (const { key, value } of await scan(TURN_STORE)) {
     if (now - (value as unknown as TurnRecord).at >= TURN_RETENTION) await ctx.storage.remove(key);
   }
 }

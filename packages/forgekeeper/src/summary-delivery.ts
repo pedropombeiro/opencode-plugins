@@ -45,7 +45,7 @@ import {
   type LinkedState,
   type SummaryRequest,
 } from './review-summary';
-import { compactedTurn, pruneTurns, recordedTurn } from './turn-record';
+import { compactedTurn, forgetTurn, pruneTurns, recordedTurn } from './turn-record';
 
 const SUMMARY_STORE = 'status/summaries/';
 
@@ -199,12 +199,20 @@ export function createSummaryDelivery(
     if (messages.some((message) => message.id === id)) return;
     if (!messages.some((message) => message.type === 'compaction')) return;
     pending.delete(id);
-    host.write(() => ctx.storage.remove(summaryKey(sessionID, id)));
+    host.write(async () => {
+      await ctx.storage.remove(summaryKey(sessionID, id));
+      await forgetTurn(ctx, sessionID, id);
+    });
   }
 
+  // Whether a user prompt started the current turn, including one that a
+  // compaction removed from the context, whose request can still quote a tag.
   async function userInput(sessionID: string): Promise<boolean> {
     try {
-      return turnInput(await ctx.session.context({ sessionID }))?.type === 'user';
+      const messages = await ctx.session.context({ sessionID });
+      const input = turnInput(messages);
+      if (input) return input.type === 'user';
+      return (await compactedTurn(ctx, sessionID, messages))?.forgekeeper === false;
     } catch {
       return false;
     }
@@ -456,7 +464,7 @@ export function createSummaryDelivery(
         await ctx.storage.remove(key);
         summaries.get(record.sessionID)?.delete(record.messageID);
       }
-      await pruneTurns(ctx, at);
+      await pruneTurns(ctx, host.scan, at);
     },
   };
 }
