@@ -1007,7 +1007,10 @@ describe('PR/MR status lifecycle', () => {
     const forge = new StatusForge();
     forge.set('group/a', '1');
     forge.issues.set('group/a#9', { ...complete, status: 'In dev', milestone: undefined });
-    const app = await harness({ status: forge });
+    const app = await harness({
+      status: forge,
+      pluginOptions: { delivery: { lifecycle: 'resume' } },
+    });
     await app.set({ target: projectA, issue_url: issueUrl });
     await app.watch(['one'], 'one');
     await settle();
@@ -1020,6 +1023,8 @@ describe('PR/MR status lifecycle', () => {
     });
     expect(item.details?.join('\n')).toContain('the status is "In dev", expected "In review"');
     expect(item.details?.join('\n')).toContain('no milestone');
+    expect(app.passive[0].text).toContain('wait for their approval before editing');
+    expect(app.passive[0].text).not.toContain('no milestone');
     await app.refresh();
     await settle();
     expect((await app.feedback()).items).toHaveLength(1);
@@ -1993,7 +1998,9 @@ describe('PR/MR status lifecycle', () => {
     expect(app.synthetic).toHaveLength(1);
     expect(app.passive[0].id?.startsWith('msg_fkresume_')).toBe(true);
     expect(app.passive[0].resume).toBe(true);
-    expect(app.passive[0].text).toContain('!1 merged into');
+    expect(app.passive[0].text).toContain('Merged');
+    expect(app.passive[0].text).toContain(projectA);
+    expect(app.passive[0].text).not.toContain('merged into');
     expect(app.passive[0].text).not.toContain('without tools');
     await app.cleanup();
   });

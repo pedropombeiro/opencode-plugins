@@ -1,5 +1,5 @@
 import type { Plugin } from '@opencode/plugin';
-import type { FeedbackItem } from './feedback-inbox';
+import { ISSUE_EDIT_APPROVAL, type FeedbackItem } from './feedback-inbox';
 import type { IssueSnapshot, ReviewRef, ReviewRequest } from './forge';
 import { parseReference, parseUrl, traits, type ForgeCatalog } from './forges';
 import { issueProblems } from './issue-watch';
@@ -178,7 +178,7 @@ export function createIssueNotifications(
           ...fresh.map(({ text }) =>
             issue.forge === 'github' ? `${text}.` : `${issueRef}: ${text}.`,
           ),
-          'Tell the user what you would change in the issue, and wait for their approval before editing it.',
+          ISSUE_EDIT_APPROVAL,
         ],
         ...(mode === 'inbox' ? {} : { delivery: mode }),
         at: allMerged && merge ? merge.at : now(),

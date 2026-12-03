@@ -334,16 +334,15 @@ an update does:
   doesn't mark an item read. Pausing monitoring or switching a source to `inbox` hides its
   updates from future digests. Notices already queued before upgrading can still produce
   one tool-free reply each when the session wakes.
-- `resume` queues a message with the update's title, time, and links, and starts an ordinary
-  turn with the session's tools and instructions, such as to act on a merge or a failed
-  pipeline. The message holds no comment text or job details, but its title can name a failed job
-  from the PR/MR's CI config, so use it only for your own PRs/MRs, with instructions that say
-  what to do with such an update.
+- `resume` starts an ordinary turn with the session's tools and instructions. The queued
+  message gives the event type (such as `CI failed`), time, and links. It omits the inbox
+  title, comment text, and job details. Set session instructions for how to handle these
+  updates. For an outdated issue, the agent must propose changes and wait for your approval.
 - `summary` queues a message that starts a summary turn, described below.
   A turn that ends marks the session unread. Updates without comments, such as Copilot reviews,
   appear in the passive digest instead.
 
-Session messages contain the notification title, when the newest comment was written, and
+Summary messages contain the notification title, when the newest comment was written, and
 links, not review bodies or instructions to act. Updates without comments, such as Copilot
 reviews, show when Forgekeeper detected them instead. Times are absolute and local, with
 their time zone, such as `Oct 28, 2026 at 3:25 PM GMT+1`, so they stay accurate in the

@@ -414,13 +414,16 @@ export const RESUME_PREFIX = 'msg_fkresume_';
 const isResumeInput = (message: ContextMessage) =>
   message.type === 'synthetic' && message.id.startsWith(RESUME_PREFIX);
 
+const isOrdinaryInput = (message: ContextMessage) =>
+  message.type === 'user' || isResumeInput(message);
+export const isTurnInput = (message: ContextMessage) =>
+  isOrdinaryInput(message) || isForgekeeperInput(message);
+
 // The input of the current step: the newest user prompt or Forgekeeper
 // message. Other synthetic messages, such as reminders, don't start steps of
 // their own here, so they don't end a Forgekeeper step.
 export const turnInput = (messages: readonly ContextMessage[]) => {
-  const input = messages.findLast(
-    (message) => message.type === 'user' || isForgekeeperInput(message) || isResumeInput(message),
-  );
+  const input = messages.findLast(isTurnInput);
   return input && isResumeInput(input) ? { ...input, type: 'user' } : input;
 };
 
@@ -428,10 +431,7 @@ export const turnInput = (messages: readonly ContextMessage[]) => {
 // ends its turn. A message that hasn't been delivered yet isn't over.
 export function superseded(messages: readonly ContextMessage[], id: string): boolean {
   const index = messages.findIndex((message) => message.id === id);
-  return (
-    index >= 0 &&
-    messages.slice(index + 1).some((message) => message.type === 'user' || isResumeInput(message))
-  );
+  return index >= 0 && messages.slice(index + 1).some(isOrdinaryInput);
 }
 
 // A tag in every message Forgekeeper posts, naming its ID. The context hook

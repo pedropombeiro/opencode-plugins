@@ -8,6 +8,9 @@ export interface FeedbackProgress {
   standaloneComments?: number;
 }
 
+export const ISSUE_EDIT_APPROVAL =
+  'Tell the user what you would change in the issue, and wait for their approval before editing it.';
+
 export interface FeedbackItem {
   id: string;
   sessionID: string;
