@@ -1,5 +1,5 @@
 import type { ReviewRef } from './forge';
-import { parseReference, parseUrl, traits } from './forges';
+import { parseReference, parseUrl, shortReference, traits } from './forges';
 import type { TargetOutput } from './rpc';
 
 // One of a session's explicit targets, as set_session_target stores it.
@@ -188,9 +188,9 @@ export function includesRequest(targets: readonly Target[], url: string): boolea
 
 // The target's own reference, such as `!45` or `#12`.
 function mainReference(target: Target): string {
-  const { ref, issue } = parseTargetUrl(target.url);
-  const forge = traits(ref.forge);
-  return issue ? forge.issueReference(ref.iid) : forge.reference(ref.iid);
+  const reference = shortReference(target.url);
+  if (!reference) throw new Error(INVALID_URL);
+  return reference;
 }
 
 // A PR/MR's related issue: the explicit `issueUrl`, or else the issue in its
