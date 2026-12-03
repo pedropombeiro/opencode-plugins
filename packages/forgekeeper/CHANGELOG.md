@@ -1,5 +1,17 @@
 # Changelog
 
+## [6.6.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.5.0...opencode-forgekeeper-6.6.0) (2026-12-03)
+
+
+### Features
+
+* **forgekeeper:** lead resume notices with the PR/MR reference ([#281](https://github.com/pedropombeiro/opencode-plugins/issues/281)) ([c15b6eb](https://github.com/pedropombeiro/opencode-plugins/commit/c15b6eb2b79553924a8b4a645a2ba10e0eb79db9))
+
+
+### Bug Fixes
+
+* **forgekeeper:** refuse delivering to archived sessions ([#277](https://github.com/pedropombeiro/opencode-plugins/issues/277)) ([17b5af1](https://github.com/pedropombeiro/opencode-plugins/commit/17b5af1b0ab298142dc8c9e48ae9f953367cdb18))
+
 ## [6.5.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.4.1...opencode-forgekeeper-6.5.0) (2026-12-03)
 
 
