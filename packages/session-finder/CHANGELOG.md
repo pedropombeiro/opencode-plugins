@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-session-finder-1.2.1...opencode-session-finder-1.3.0) (2026-12-03)
+
+
+### Features
+
+* **session-finder:** offer session deep links in fallbacks ([#278](https://github.com/pedropombeiro/opencode-plugins/issues/278)) ([50a7be3](https://github.com/pedropombeiro/opencode-plugins/commit/50a7be376ed0ebace5c2726003b1f96e7c6b0a13))
+
 ## [1.2.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-session-finder-1.2.0...opencode-session-finder-1.2.1) (2026-12-02)
 
 
