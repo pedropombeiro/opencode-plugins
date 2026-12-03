@@ -341,8 +341,14 @@ export function createLocalEnvironment(input: {
       await admit(record);
     },
     async submit(record) {
+      // A prompt still runs in an archived session, which stays archived, so
+      // refuse rather than start a turn there.
+      const sessionID = prepared(record).sessionID;
+      const linked = await ctx.session.get({ sessionID });
+      if (linked.time?.archived !== undefined)
+        throw new Error("The linked session was archived, so Forgekeeper couldn't start its turn.");
       await ctx.session.prompt({
-        sessionID: prepared(record).sessionID,
+        sessionID,
         id: record.messageID,
         text: linkedPlaceholder(record),
         metadata: {

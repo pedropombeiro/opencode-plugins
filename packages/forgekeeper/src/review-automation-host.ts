@@ -652,6 +652,13 @@ export function createAutomationHost(
     claim: claims,
     notify,
     async submit(record, text) {
+      // A prompt still runs in an archived session, which stays archived, so
+      // refuse rather than start a turn there.
+      const owner = await ctx.session.get({ sessionID: record.item.sessionID });
+      if (owner.time?.archived !== undefined)
+        throw new Error(
+          "The session was archived, so Forgekeeper couldn't deliver the update there.",
+        );
       let forgekeeper: 'job-investigate' | 'review-approval' | 'review-unblock' | 'review-prepare' =
         'review-prepare';
       if (isJobFailure(record.item)) forgekeeper = 'job-investigate';
