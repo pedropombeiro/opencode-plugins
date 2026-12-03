@@ -2,7 +2,12 @@ import { describe, expect, test } from 'bun:test';
 import type { Plugin } from '@opencode/plugin';
 import { INVESTIGATION_QUIET_TIME } from './job-investigation';
 import { linkedMetadata, presenceKey } from './linked-session';
-import { extractTurnReport, formatUncommittedChanges } from './local-automation-environment';
+import {
+  createLocalEnvironment,
+  extractTurnReport,
+  formatUncommittedChanges,
+} from './local-automation-environment';
+import type { WorktreeDependencies } from './review-worktree';
 import type { AutomationRule } from './options';
 import { Ineligible, type AutomationRecord, type LinkedRecord } from './review-automation';
 import {
@@ -436,6 +441,50 @@ describe('worktree automation', () => {
     await f.claims.records.save(attempt);
     expect(await f.restorable()).toEqual([attempt]);
     f.close();
+  });
+
+  test('a delivery to an archived owner session fails instead of queueing in it', async () => {
+    const f = hostFixture();
+    (f.sessions.one as { time: { archived?: number } }).time.archived = 1;
+    await expect(f.host.submit(record, 'the findings')).rejects.toThrow(
+      "The session was archived, so Forgekeeper couldn't deliver the update there.",
+    );
+    f.close();
+  });
+
+  test('a linked session archived before its turn refuses the task instead of queueing in it', async () => {
+    const prompts: Array<Record<string, unknown>> = [];
+    const linked = { time: {} as { archived?: number } };
+    const ctx = {
+      location: { directory: '/repo' },
+      session: {
+        get: async () => ({ id: 'linked', time: linked.time, location: { directory: '/repo' } }),
+        prompt: async (input: Record<string, unknown>) => void prompts.push(input),
+      },
+    } as unknown as Plugin.Context;
+    const env = createLocalEnvironment({
+      ctx,
+      deps: {} as Pick<WorktreeDependencies, 'exec' | 'claims' | 'repository' | 'now'>,
+      signal: new AbortController().signal,
+      closing: () => false,
+      request: async () => undefined,
+      policy: async () => ({ agent: 'build', permissions: [] }),
+      exists: async () => true,
+      outcome: async () => 'pending',
+      startContext: () => {
+        throw new Error('Unused');
+      },
+      pushNotice: () => '',
+    });
+    const attempt = linkedAttempt();
+    await env.submit(attempt);
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toMatchObject({ sessionID: 'linked', resume: true });
+    linked.time.archived = 1;
+    await expect(env.submit(attempt)).rejects.toThrow(
+      "The linked session was archived, so Forgekeeper couldn't start its turn.",
+    );
+    expect(prompts).toHaveLength(1);
   });
 
   test("puts the task in place of the placeholder only in its linked session's started turn", async () => {
