@@ -43,7 +43,7 @@ Open the search with **`<leader>f`** (**Ctrl+X**, then **F**), from the command 
   existing order.
 - **Enter** focuses the session's tab, or switches to it for child sessions or when tabs are
   off. Sessions of other projects stay closed, and a toast shows the
-  `opencode --session <id>` command to reopen them.
+  `opencode://session/<id>` deep link or the `opencode --session <id>` command to reopen them.
 - **Ctrl+S** (**Summarize here**) queues a prompt in the current session that asks the agent to
   read the session's matches with `search_sessions` and summarize them.
 - When nothing matches, the list title lists the searches that ran.

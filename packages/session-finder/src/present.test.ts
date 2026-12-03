@@ -225,7 +225,7 @@ test('does not open a session of another project', () => {
   const { calls, ui } = terminal(true);
   for (const same_project of [false, null]) {
     expect(openSession(ui, session({ same_project }))?.message).toBe(
-      'Reopen it with: opencode --session ses_a',
+      'Reopen it via the opencode://session/ses_a deep link, or: opencode --session ses_a',
     );
   }
   expect(calls).toHaveLength(0);

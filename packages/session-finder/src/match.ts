@@ -36,7 +36,7 @@ export function rejectReason(
   if (!sameProject(source, target, resolvePath)) {
     return (
       `Session ${target.id} belongs to another project (${target.location.directory}). ` +
-      `Reopen it with \`opencode --session ${target.id}\`.`
+      `Open it via the \`opencode://session/${target.id}\` deep link, or run \`opencode --session ${target.id}\`.`
     );
   }
   return undefined;

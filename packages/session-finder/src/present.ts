@@ -125,7 +125,7 @@ export function openSession(ui: SessionUI, session: Session): Toast | undefined 
   if (session.same_project !== true) {
     return {
       title: 'Session belongs to another project',
-      message: `Reopen it with: opencode --session ${session.id}`,
+      message: `Reopen it via the opencode://session/${session.id} deep link, or: opencode --session ${session.id}`,
       variant: 'warning',
     };
   }
