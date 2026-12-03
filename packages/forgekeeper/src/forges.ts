@@ -112,6 +112,15 @@ export function parseReference(url: string): { ref: ReviewRef; issue: boolean } 
   return undefined;
 }
 
+// The short reference a web URL names, such as `!1` or `#10`, or undefined
+// when the URL names neither a PR/MR nor an issue.
+export function shortReference(url: string): string | undefined {
+  const parsed = parseReference(url);
+  if (!parsed) return undefined;
+  const forge = traits(parsed.ref.forge);
+  return parsed.issue ? forge.issueReference(parsed.ref.iid) : forge.reference(parsed.ref.iid);
+}
+
 // Hosts each forge serves, besides the hosts it recognizes by name.
 export type ForgeHosts = Record<ForgeKind, readonly string[]>;
 

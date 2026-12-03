@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { GitLabIssueSnapshot, IssueSnapshot, ReviewRef } from './forge';
+import type { FeedbackItem } from './feedback-inbox';
 import { FETCH_INTERVAL } from './human-review-watch';
 import {
   child,
@@ -11,6 +12,7 @@ import {
   watchedFeedback,
   watchedTargets,
 } from './server-harness';
+import { resumeLabel } from './summary-delivery';
 import { deferred } from './testing';
 
 describe('PR/MR status lifecycle', () => {
@@ -2003,6 +2005,56 @@ describe('PR/MR status lifecycle', () => {
     expect(app.passive[0].text).not.toContain('merged into');
     expect(app.passive[0].text).not.toContain('without tools');
     await app.cleanup();
+  });
+
+  test("leads a review feedback resume notice with the PR/MR's reference", async () => {
+    const storage = new Map<string, unknown>([
+      ['sessions/one', { targets: [{ url: projectA }] }],
+      [
+        'feedback-inbox/%2Frepo',
+        {
+          paused: false,
+          items: [
+            {
+              id: 'review',
+              sessionID: 'one',
+              url: projectA,
+              title: 'New review feedback on !1',
+              links: [`${projectA}#note_7`],
+              commentIDs: ['7'],
+              delivery: 'resume',
+              at: 0,
+            },
+          ],
+        },
+      ],
+    ]);
+    const forge = new StatusForge();
+    forge.set('group/a', '1');
+    const app = await harness({
+      storage,
+      status: forge,
+      pluginOptions: { delivery: { reviews: 'resume' } },
+    });
+    await settle();
+    expect(app.synthetic).toHaveLength(1);
+    expect(app.synthetic[0].resume).toBe(true);
+    expect(app.synthetic[0].text).toContain('New review feedback on !1');
+    await app.cleanup();
+  });
+
+  test('a resume notice whose URL names no PR/MR keeps its standalone phrase', () => {
+    const item = {
+      id: 'merged',
+      sessionID: 'one',
+      url: 'https://example.com/pull/1',
+      title: '!1 merged',
+      links: [],
+      at: 0,
+    } as FeedbackItem;
+    expect(resumeLabel({ ...item, kind: 'merged' }, undefined)).toBe('Merged');
+    expect(resumeLabel({ ...item, kind: undefined }, '!1')).toBe('New review feedback on !1');
+    expect(resumeLabel({ ...item, kind: 'merged' }, '!1')).toBe('!1 merged');
   });
 
   test('summarizes a lifecycle event recorded in inbox mode when asked to', async () => {
