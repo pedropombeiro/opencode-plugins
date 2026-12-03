@@ -1,0 +1,4 @@
+# `Noteable` is the name of GitLab's Action Cable channel and concern
+# (`Noteable::NotesChannel`); typos flags it as a misspelling of "notable".
+[default.extend-identifiers]
+Noteable = "Noteable"
