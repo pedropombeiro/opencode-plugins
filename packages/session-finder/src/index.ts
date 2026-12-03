@@ -123,7 +123,8 @@ export default {
           if (!action) {
             throw new Error(
               `No terminal showing this session opened ${target.id}. ` +
-                `Reopen it with \`opencode --session ${target.id}\`.`,
+                `Open it via the \`opencode://session/${target.id}\` deep link, ` +
+                `or run \`opencode --session ${target.id}\`.`,
             );
           }
           const title = target.title ? `"${target.title}" (${target.id})` : target.id;

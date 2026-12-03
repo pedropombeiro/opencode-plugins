@@ -31,9 +31,9 @@ export const SEARCH_DESCRIPTION = [
   '  and summarize the matches.',
   '- Show more matches: only when `total_sessions` is larger than shown. Search again with a',
   '  larger `limit`.',
-  'If `open_session` fails, show its error instead of retrying, and tell the user to reopen the',
-  'session with `opencode --session <id>`. For sessions of other projects, give that command',
-  'directly.',
+  'If `open_session` fails, show its error instead of retrying, and tell the user to open the',
+  'session with the `opencode://session/<id>` deep link or `opencode --session <id>`. For',
+  'sessions of other projects, give those directly.',
 ].join('\n');
 
 export const OPEN_DESCRIPTION =
