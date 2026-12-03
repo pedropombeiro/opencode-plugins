@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.5.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.4.1...opencode-forgekeeper-6.5.0) (2026-12-03)
+
+
+### Features
+
+* **forgekeeper:** add a resume delivery mode that starts an ordinary turn ([#275](https://github.com/pedropombeiro/opencode-plugins/issues/275)) ([7e8e1a2](https://github.com/pedropombeiro/opencode-plugins/commit/7e8e1a2717e6af1ae11525bef23d27a79255ea24))
+
 ## [6.4.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.4.0...opencode-forgekeeper-6.4.1) (2026-12-02)
 
 
