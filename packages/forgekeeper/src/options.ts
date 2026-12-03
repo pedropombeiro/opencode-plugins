@@ -36,7 +36,7 @@ export interface Watch {
 }
 
 // Passive feedback adds context to user prompts; summaries start their own turn.
-export type FeedbackDelivery = 'inbox' | 'passive' | 'summary';
+export type FeedbackDelivery = 'inbox' | 'passive' | 'summary' | 'resume';
 
 export interface Delivery {
   reviews: FeedbackDelivery;
@@ -133,7 +133,7 @@ const EXECUTIONS: readonly AutomationExecutionMode[] = ['session', 'environment'
 const PROJECT = /^[a-zA-Z0-9_.-]+(?:\/[a-zA-Z0-9_.-]+)+$/;
 // A rule's `projects` may also hold `*` (every project) or `group/*` (everything under a group).
 const PROJECT_PATTERN = /^(?:\*|(?:[a-zA-Z0-9_.-]+\/)+\*|[a-zA-Z0-9_.-]+(?:\/[a-zA-Z0-9_.-]+)+)$/;
-const DELIVERIES: readonly FeedbackDelivery[] = ['inbox', 'passive', 'summary'];
+const DELIVERIES: readonly FeedbackDelivery[] = ['inbox', 'passive', 'summary', 'resume'];
 const MODES: readonly ExecutionMode[] = ['notify', 'prepare'];
 const ACTIONS: Record<keyof LifecycleExecution, readonly ExecutionAction[]> = {
   parentMerged: ['retarget'],

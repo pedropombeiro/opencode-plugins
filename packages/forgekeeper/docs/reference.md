@@ -334,11 +334,15 @@ an update does:
   doesn't mark an item read. Pausing monitoring or switching a source to `inbox` hides its
   updates from future digests. Notices already queued before upgrading can still produce
   one tool-free reply each when the session wakes.
+- `resume` starts an ordinary turn with the session's tools and instructions. The queued
+  message gives the event type (such as `CI failed`), time, and links. It omits the inbox
+  title, comment text, and job details. Set session instructions for how to handle these
+  updates. For an outdated issue, the agent must propose changes and wait for your approval.
 - `summary` queues a message that starts a summary turn, described below.
   A turn that ends marks the session unread. Updates without comments, such as Copilot reviews,
   appear in the passive digest instead.
 
-Session messages contain the notification title, when the newest comment was written, and
+Summary messages contain the notification title, when the newest comment was written, and
 links, not review bodies or instructions to act. Updates without comments, such as Copilot
 reviews, show when Forgekeeper detected them instead. Times are absolute and local, with
 their time zone, such as `Oct 28, 2026 at 3:25 PM GMT+1`, so they stay accurate in the
@@ -1337,8 +1341,8 @@ Set options with the object form of the `plugins` entry in `opencode.json`:
 | `watch.reviewRequests`   | `true`                        | Watch for requests for your review, including repeated ones. See [Review requests](#review-requests).                                                                                                                                                                                                               |
 | `reviewBots`             | GitLab.com security reviewers | Bot accounts whose comments count as review feedback, by host, with exact usernames. See [Review bots](#review-notifications).                                                                                                                                                                                      |
 | `inbox`                  | `false`                       | Enable inbox monitoring for checkouts without a saved monitoring preference. Automation rules also enable it.                                                                                                                                                                                                       |
-| `delivery.reviews`       | `"inbox"`                     | What a review update does besides entering the inbox: `"inbox"`, `"passive"`, or `"summary"`. See [Summary turns](#summary-turns).                                                                                                                                                                                  |
-| `delivery.lifecycle`     | `"inbox"`                     | What a merge request update does besides entering the inbox: `"inbox"`, `"passive"`, or `"summary"`.                                                                                                                                                                                                                |
+| `delivery.reviews`       | `"inbox"`                     | What a review update does besides entering the inbox: `"inbox"`, `"passive"`, `"summary"`, or `"resume"`. See [Summary turns](#summary-turns).                                                                                                                                                                      |
+| `delivery.lifecycle`     | `"inbox"`                     | What a merge request update does besides entering the inbox: `"inbox"`, `"passive"`, `"summary"`, or `"resume"`.                                                                                                                                                                                                    |
 | `lifecycleExecution`     | `"notify"`                    | What Forgekeeper works out when a parent PR/MR merges, in `parentMerged`. See [Stacked PRs/MRs](#stacked-prsmrs).                                                                                                                                                                                                   |
 | `automation.rules`       | No rules                      | What starts an automatic turn: feedback from authorized reviewers, or failed jobs, and where it runs. See [Prepare fixes](#prepare-fixes-from-review-feedback), [Investigate failed jobs](#investigate-failed-jobs), and [Run automation in an execution environment](#run-automation-in-an-execution-environment). |
 | `automation.modelGroups` | No groups                     | Named lists of `provider/model` IDs that rules reference in `allowedModelGroup`. See [Allowed models](#allowed-models).                                                                                                                                                                                             |

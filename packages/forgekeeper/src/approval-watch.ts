@@ -17,7 +17,7 @@ export interface ApprovalEvent {
   approver: ReviewerApproval;
   title: string;
   details?: string[];
-  delivery?: 'passive' | 'summary';
+  delivery?: 'passive' | 'summary' | 'resume';
 }
 
 export interface ApprovalRecord {

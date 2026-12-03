@@ -9,7 +9,7 @@ import type { AutomationRecord, ExecutionOutcome, LinkedRecord } from './review-
 import { Ineligible } from './review-automation';
 import { isJobFailure } from './job-investigation';
 import { linkedMetadata, linkedPlaceholder, type DirectorySession } from './linked-session';
-import { isForgekeeperInput } from './review-summary';
+import { isTurnInput } from './review-summary';
 import { listWorktrees, shortStatus } from './git';
 import { parseReference, parseUrl, requestNoun } from './forges';
 import { PLUGIN_ID } from './plugin-id';
@@ -65,7 +65,7 @@ export function extractTurnReport(
   }
   let report: string | undefined;
   for (const message of slice) {
-    if (message.type === 'user' || isForgekeeperInput(message) || message.type === 'idle') break;
+    if (isTurnInput(message) || message.type === 'idle') break;
     if (message.type !== 'assistant') continue;
     const text = message.content
       .filter(

@@ -111,6 +111,27 @@ describe('review execution history', () => {
   });
 
   test.each(['user', 'synthetic'] as const)(
+    'a resume following a %s preparation history cannot claim its outcome',
+    async (type) => {
+      const start =
+        type === 'user' ? message('user', messageID, 1) : message('compaction', 'compact', 15);
+      const f = await fixture(
+        [
+          start,
+          message('synthetic', 'msg_fkresume_next', 20),
+          message('idle', 'idle', 30, { outcome: 'succeeded' }),
+        ],
+        30,
+      );
+      try {
+        expect(await f.make().host.outcome(claim)).toBe('unknown');
+      } finally {
+        f.claims.close();
+      }
+    },
+  );
+
+  test.each(['user', 'synthetic'] as const)(
     'a new %s step ends preparation instructions',
     async (type) => {
       const f = await fixture(

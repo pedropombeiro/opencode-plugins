@@ -8,6 +8,9 @@ export interface FeedbackProgress {
   standaloneComments?: number;
 }
 
+export const ISSUE_EDIT_APPROVAL =
+  'Tell the user what you would change in the issue, and wait for their approval before editing it.';
+
 export interface FeedbackItem {
   id: string;
   sessionID: string;
@@ -50,7 +53,7 @@ export interface FeedbackItem {
   details?: string[];
   // How the update reaches its session, as the mode was when it was recorded.
   // Absent in inbox mode, so the update never starts a turn later.
-  delivery?: 'passive' | 'summary';
+  delivery?: 'passive' | 'summary' | 'resume';
   // When Forgekeeper recorded the update.
   at: number;
   notifiedAt?: number;

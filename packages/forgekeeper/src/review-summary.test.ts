@@ -29,6 +29,7 @@ import {
   SUMMARY_KIND,
   SUMMARY_PREFIX,
   superseded,
+  RESUME_PREFIX,
   taggedInput,
   turnInput,
   restrictRequest,
@@ -556,6 +557,17 @@ describe('turnInput', () => {
     expect(superseded([user], summary.id)).toBe(false);
     expect(superseded([user, summary], summary.id)).toBe(false);
     expect(superseded([summary, user], summary.id)).toBe(true);
+  });
+});
+
+describe('resume messages', () => {
+  const summary = { type: 'synthetic', id: `${SUMMARY_PREFIX}a`, metadata: null };
+  const resume = { type: 'synthetic', id: `${RESUME_PREFIX}b`, metadata: null };
+
+  test('end an earlier summary and run as a user prompt', () => {
+    expect(isForgekeeperInput(resume)).toBe(false);
+    expect(turnInput([summary, resume])).toEqual({ ...resume, type: 'user' });
+    expect(superseded([summary, resume], summary.id)).toBe(true);
   });
 });
 

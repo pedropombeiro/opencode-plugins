@@ -80,7 +80,7 @@ import {
   preparationBatch,
   UNBLOCK_INSTRUCTIONS,
 } from './review-preparation';
-import { isForgekeeperInput } from './review-summary';
+import { isTurnInput } from './review-summary';
 import { includesRequest, type Target } from './target';
 
 export {
@@ -200,7 +200,7 @@ export async function transcriptOutcome(
   const index = messages.findIndex((message) => message.id === claim.messageID);
   if (index >= 0) {
     for (const message of messages.slice(index + 1)) {
-      if (message.type === 'user' || isForgekeeperInput(message)) return steered(message);
+      if (isTurnInput(message)) return steered(message);
       if (message.type === 'idle') return message.outcome === 'succeeded' ? 'completed' : 'failed';
     }
     const session = await ctx.session.get({ sessionID });
@@ -219,7 +219,7 @@ export async function transcriptOutcome(
   const ended = attempt!.ended;
   const input = messages.find(
     (message) =>
-      (message.type === 'user' || isForgekeeperInput(message)) &&
+      isTurnInput(message) &&
       message.time.created >= startedAt &&
       !(ended && message.time.created > ended.at),
   );
