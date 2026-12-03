@@ -12,7 +12,7 @@ import {
   type InboxState,
 } from './feedback-inbox';
 import type { CommentDetail, FeedbackTarget, LinkedNote } from './forge';
-import { parseReference, parseUrl, requestFullNoun, traitsOf } from './forges';
+import { parseReference, parseUrl, requestFullNoun, traits, traitsOf } from './forges';
 import { createKeyedQueue } from './keyed-queue';
 import { REPLIES_UNAVAILABLE } from './review-request-watch';
 import {
@@ -51,17 +51,37 @@ import { compactedTurn, forgetTurn, pruneTurns, recordedTurn } from './turn-reco
 
 const SUMMARY_STORE = 'status/summaries/';
 
+// What each event kind's resume notice says, after the PR/MR's reference.
 const resumeLabels: Record<NonNullable<FeedbackItem['kind']>, string> = {
-  conflict: 'Merge conflict detected',
-  merged: 'Merged',
+  conflict: 'merge conflict detected',
+  merged: 'merged',
   'ci-failed': 'CI failed',
-  'changes-requested': 'Changes requested',
-  'merge-blocked': 'Merge blocked',
-  'ready-to-merge': 'Ready to merge',
-  'issue-outdated': 'Related issue may be outdated',
-  'review-request': 'Review requested',
-  approval: 'Review approved',
+  'changes-requested': 'changes requested',
+  'merge-blocked': 'merge blocked',
+  'ready-to-merge': 'ready to merge',
+  'issue-outdated': 'related issue may be outdated',
+  'review-request': 'review requested',
+  approval: 'review approved',
 };
+
+// The short reference a web URL names, such as `!1` or `#10`.
+const shortRef = (url: string): string | undefined => {
+  const parsed = parseReference(url);
+  if (!parsed) return undefined;
+  const forge = traits(parsed.ref.forge);
+  return parsed.issue ? forge.issueReference(parsed.ref.iid) : forge.reference(parsed.ref.iid);
+};
+
+// A resume notice's label: the reference and what happened, such as `!1
+// merged`, so the developer can tell which PR/MR it names. Falls back to a
+// standalone phrase when the URL names neither a PR/MR nor an issue.
+function resumeLabel(item: FeedbackItem, ref: string | undefined): string {
+  if (!ref) {
+    const phrase = item.kind ? resumeLabels[item.kind] : 'New review feedback';
+    return phrase.charAt(0).toUpperCase() + phrase.slice(1);
+  }
+  return item.kind ? `${ref} ${resumeLabels[item.kind]}` : `New review feedback on ${ref}`;
+}
 
 function deliveryFooter(options: {
   event: boolean;
@@ -262,7 +282,7 @@ export function createSummaryDelivery(
     if (requested && !summary)
       throw new Error('This update has no comments that can be summarized');
     if (mode === 'resume') {
-      const label = item.kind ? resumeLabels[item.kind] : 'New review feedback';
+      const label = resumeLabel(item, shortRef(item.url));
       const state = await host.inbox();
       if (state.paused) throw new Error('Feedback monitoring is paused');
       if (!state.items.some((entry) => entry.id === item.id)) return false;

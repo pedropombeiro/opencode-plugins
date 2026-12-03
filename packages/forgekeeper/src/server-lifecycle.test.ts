@@ -1998,7 +1998,7 @@ describe('PR/MR status lifecycle', () => {
     expect(app.synthetic).toHaveLength(1);
     expect(app.passive[0].id?.startsWith('msg_fkresume_')).toBe(true);
     expect(app.passive[0].resume).toBe(true);
-    expect(app.passive[0].text).toContain('Merged');
+    expect(app.passive[0].text).toContain('!1 merged');
     expect(app.passive[0].text).toContain(projectA);
     expect(app.passive[0].text).not.toContain('merged into');
     expect(app.passive[0].text).not.toContain('without tools');

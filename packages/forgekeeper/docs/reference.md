@@ -93,11 +93,12 @@ the prefix becomes `[!456]`. Without `issue_url`, the server reads the PR/MR's s
 and takes the issue number from its name, so reviewing an MR from `321-fix-timeout` produces
 `[#321, !456]`.
 
-New sessions have no targets by default. Targets persist per session across plugin reloads. A forked session starts with the targets of
-the session it was forked from, as they are when Forgekeeper first updates the fork, and keeps
-them from then on. To clear all targets, call `set_session_target` with `target: "none"`
-or run `/forge-detach` without arguments. The former `target: "branch"` value is no longer
-accepted. Child sessions and untitled sessions are skipped for title updates.
+New sessions have no targets by default. Targets persist per session across plugin reloads.
+A forked session starts with the targets of the session it was forked from, as they are when
+Forgekeeper first updates the fork, and keeps them from then on. To clear all targets, call
+`set_session_target` with `target: "none"` or run `/forge-detach` without arguments. The former
+`target: "branch"` value is no longer accepted. Child sessions and
+untitled sessions are skipped for title updates.
 
 ### Several targets
 
@@ -147,8 +148,8 @@ Forgekeeper reconciles the title after target changes, title changes, and succes
 runs. When no targets remain, Forgekeeper removes the prefix it previously recorded. It
 preserves text you added, including your own bracketed prefixes.
 
-Forgekeeper keeps prefixed titles within 100 characters by shortening the text after the prefix, never the prefix
-itself, so the plugin can still find and replace its prefix later.
+Forgekeeper keeps prefixed titles within 100 characters by shortening the text after the prefix,
+never the prefix itself, so the plugin can still find and replace its prefix later.
 
 Forgekeeper uses these patterns to infer a related issue from a targeted PR/MR's source branch:
 
@@ -243,9 +244,10 @@ Plugins can turn it off without affecting the server part.
 ### Web app
 
 The OpenCode web app runs no terminal or desktop plugin parts, so it has no footer, panels,
-toasts, or `/forge-status`, `/forge-open`, `/forge-feedback`, and `/forge-cleanup`. Monitoring doesn't depend
-on them: the server watches [discovered sessions](#which-sessions-the-server-watches)
-without a client. To see updates in the web app, set `delivery.reviews` and
+toasts, or `/forge-status`, `/forge-open`, `/forge-feedback`, and `/forge-cleanup`. Monitoring
+doesn't depend on them: the server watches
+[discovered sessions](#which-sessions-the-server-watches) without a client. To see updates in the
+web app, set `delivery.reviews` and
 `delivery.lifecycle` to `summary`. With `passive`, ask the assistant which tracked requests
 have unread feedback. The web app doesn't show an unsolicited notice.
 
@@ -262,9 +264,10 @@ Failures and incomplete feedback are not retained for reuse. Each cache keeps at
 1,000 entries and is cleared when the plugin stops.
 
 Session timers, review baselines, and acknowledgements remain independent. Manual refresh
-invalidates the selected session's target caches and feedback fetch timestamps. Completed turns invalidate the checkout's caches
-before notifying watched sessions, so changes such as pushes can be observed. Caches are
-not shared between checkouts, whose CLI credentials and repository context may differ.
+invalidates the selected session's target caches and feedback fetch timestamps. Completed turns
+invalidate the checkout's caches before notifying watched sessions, so changes such as pushes
+can be observed. Caches are not shared between checkouts, whose CLI credentials and repository
+context may differ.
 
 ### Which sessions the server watches
 
@@ -335,9 +338,10 @@ an update does:
   updates from future digests. Notices already queued before upgrading can still produce
   one tool-free reply each when the session wakes.
 - `resume` starts an ordinary turn with the session's tools and instructions. The queued
-  message gives the event type (such as `CI failed`), time, and links. It omits the inbox
-  title, comment text, and job details. Set session instructions for how to handle these
-  updates. For an outdated issue, the agent must propose changes and wait for your approval.
+  message leads with the PR/MR's reference and the event type (such as `!1 CI failed`),
+  then the time and links. It omits the inbox title, comment text, and job details. Set
+  session instructions for how to handle these updates. For an outdated issue, the agent
+  must propose changes and wait for your approval.
 - `summary` queues a message that starts a summary turn, described below.
   A turn that ends marks the session unread. Updates without comments, such as Copilot reviews,
   appear in the passive digest instead.
@@ -356,12 +360,12 @@ retried every minute and after a reload, each on its own, so one that keeps fail
 hold the others back. Delivery doesn't hold up the inbox: `/forge-feedback`, pausing, and
 acknowledging work while a summary reads its comments, and an update in flight isn't sent
 again by a retry. An update acknowledged or cleared while its comments are read isn't
-posted, and one paused meanwhile waits until monitoring resumes. An update whose session was deleted, archived, or moved, or that no
-longer targets the PR/MR, is dropped, including when that changed while its comments were
-read. Switching `delivery.reviews` to `inbox` stops retries of review updates, and
-leaves them undelivered, so they go again once it's switched back. Merge request updates
-follow `delivery.lifecycle` the same way. A summary requested from `/forge-feedback` is a
-new request each time.
+posted, and one paused meanwhile waits until monitoring resumes. An update whose session was
+deleted, archived, or moved, or that no longer targets the PR/MR, is dropped, including when
+that changed while its comments were read. Switching `delivery.reviews` to `inbox` stops
+retries of review updates, and leaves them undelivered, so they go again once it's switched
+back. Merge request updates follow `delivery.lifecycle` the same way. A summary requested
+from `/forge-feedback` is a new request each time.
 
 ### Summary turns
 
@@ -455,9 +459,9 @@ one, such as when the session's context can't be read. A compaction can remove t
 input from the context, so before each compaction Forgekeeper records whether that input is
 one of its messages. After the compaction, the record tells an ordinary turn, including
 steps that background results or reminders start, from a summary's. Without a record from
-the current turn, the step counts as a summary's. The turn ends at the next user prompt. A later turn that another plugin starts
-without a user prompt also runs without tools. The summary is the only part that stays in
-the session's history.
+the current turn, the step counts as a summary's. The turn ends at the next user prompt. A later
+turn that another plugin starts without a user prompt also runs without tools. The summary is
+the only part that stays in the session's history.
 
 New checkouts start with status only unless `inbox: true` or automation rules enable feedback.
 In `/forge-feedback`, choose **Enable feedback inbox** to opt in for one checkout. A saved
@@ -515,9 +519,9 @@ removed target never triggers a notification.
 - **Duo reviews**: new unresolved inline findings from the GitLab Duo bot create inbox
   updates after the findings remain unchanged for four minutes. Forgekeeper does not need
   to observe the review running. Summary-only reviews, system notes, and resolved findings send
-  nothing; Duo approvals are reported through reviewer approvals above. Comment IDs persist independently of
-  human feedback, including an empty baseline when monitoring starts without findings.
-  Existing findings become the initial baseline; new findings posted while OpenCode is
+  nothing; Duo approvals are reported through reviewer approvals above. Comment IDs persist
+  independently of human feedback, including an empty baseline when monitoring starts without
+  findings. Existing findings become the initial baseline; new findings posted while OpenCode is
   offline are detected after monitoring resumes if a baseline was already stored.
   When available, `duoCreatedSession.id` groups findings by code-review workflow run.
   A linked workflow must be terminal before delivery, and the watcher refetches before
@@ -868,8 +872,8 @@ list them in the rule's [`authors`](#other-authors). Before queuing a batch, For
 checks that the session's checkout is on the PR/MR's source branch, at its head commit. A batch
 that fails these checks is skipped with the reason, and keeps its normal delivery, such as a
 summary. To run such a batch in a worktree instead, see
-[Run automation in an execution environment](#run-automation-in-an-execution-environment). **Act on feedback** works on
-any author's PR/MR.
+[Run automation in an execution environment](#run-automation-in-an-execution-environment). **Act on
+feedback** works on any author's PR/MR.
 
 ### Other authors
 
@@ -955,18 +959,19 @@ rule lists that reviewer's username or the GitHub approval includes body text.
 Automation works with inbox-only delivery and replaces automatic summary delivery for selected
 batches. A skipped batch, such as one without findings from authorized reviewers, keeps its
 normal delivery. So does an automatic attempt that ends before its coding turn starts, such as
-when a check fails after queuing. Once a turn starts, its update gets no summary. Enabling a rule does not start old inbox updates recorded without automation
-enabled. In `/forge-feedback`, each selected update shows its automation state and reason.
-If a reviewer has a rule on the host but none of their rules covered the project when the
-feedback arrived, the inbox item names the reviewer and project. Editing the rules later
-doesn't change that explanation.
+when a check fails after queuing. Once a turn starts, its update gets no summary. Enabling a rule
+does not start old inbox updates recorded without automation enabled. In `/forge-feedback`, each
+selected update shows its automation state and reason. If a reviewer has a rule on the host but
+none of their rules covered the project when the feedback arrived, the inbox item names the
+reviewer and project. Editing the rules later doesn't change that explanation.
 Press Ctrl+A to **Act on feedback** manually without an automatic rule, including on a skipped
 batch, or Ctrl+T to explicitly retry after inspecting the session. Manual action retains
 ownership and checkout checks. A skipped batch never ran, so once another session is the only
 one targeting the PR/MR, acting on the batch there moves it to that session. Automatic action
-still skips it. A batch that ran stays with its session until that session is deleted. Acknowledging an update cancels queued work; stop a running task
-through normal session cancellation. Forgekeeper still records a running task's outcome after
-its update is acknowledged.
+still skips it. A batch that ran stays with its session until that session is deleted.
+Acknowledging an update cancels queued work; stop a running task through normal session
+cancellation. Forgekeeper still records a running task's outcome after its update is
+acknowledged.
 
 Independent worktree instances share `automation.sqlite` under
 `$XDG_DATA_HOME/opencode/forgekeeper/review-claims`, or
@@ -1435,16 +1440,16 @@ OpenCode scopes plugin storage by plugin ID, so nothing stored under the former 
 
 - Sessions start without targets. Ask the agent to set their targets again.
 - A title that kept a single-reference prefix from before, such as `[!456] Review`, now looks
-  like a reference that you wrote and does not affect status. Setting a target adds a second prefix, such as
-  `[#12, !45] [!456] Review`. Remove the older prefix by hand. Older prefixes with two
-  references, such as `[#12, !45]`, are replaced automatically.
+  like a reference that you wrote and does not affect status. Setting a target adds a second
+  prefix, such as `[#12, !45] [!456] Review`. Remove the older prefix by hand. Older prefixes with
+  two references, such as `[#12, !45]`, are replaced automatically.
 - The first look at each PR/MR records a new review baseline, so comments posted before then
   aren't announced.
 - Callers of the RPC need the new ID, `opencode-forgekeeper`.
 
-With default options, the footer shows status once a session has a PR/MR target. Enable the inbox to collect updates,
-then set `delivery.reviews` to `summary` if you want automatic summaries. Set `status` to
-`false` to keep only titles.
+With default options, the footer shows status once a session has a PR/MR target. Enable the inbox
+to collect updates, then set `delivery.reviews` to `summary` if you want automatic summaries. Set
+`status` to `false` to keep only titles.
 
 If you set options for `opencode-forgekeeper` 2.x, also see
 [Upgrade from forgekeeper 2.x](#upgrade-from-forgekeeper-2x).
@@ -1490,9 +1495,9 @@ If you set options for `opencode-forgekeeper` 2.x, also see
   `src/adapters/gitlab/review-requests.ts` reads them from GitLab's activity notes.
 - `src/review-monitoring.ts` configures the review watchers, stores their state, and records
   review updates in the inbox.
-- `src/lifecycle-watch.ts` finds conflicts, failed jobs, requested changes, merges, and stack links between lookups, and
-  keeps each event until it reaches the inbox. `src/lifecycle-execution.ts` proposes retargets
-  of stacked PRs/MRs.
+- `src/lifecycle-watch.ts` finds conflicts, failed jobs, requested changes, merges, and stack
+  links between lookups, and keeps each event until it reaches the inbox.
+  `src/lifecycle-execution.ts` proposes retargets of stacked PRs/MRs.
 - `src/lifecycle-notifications.ts` formats lifecycle updates, checks retarget proposals, and
   connects lifecycle events to the inbox. `src/feedback-cleanup.ts` identifies resolved,
   closed, and settled updates for removal. `src/session-cleanup.ts` scans and archives idle
