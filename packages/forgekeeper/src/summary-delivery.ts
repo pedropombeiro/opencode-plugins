@@ -36,6 +36,7 @@ import {
   taggedInput,
   superseded,
   restrictRequest,
+  RESUME_PREFIX,
   SUMMARY_KIND,
   SUMMARY_PREFIX,
   summarySystem,
@@ -247,6 +248,27 @@ export function createSummaryDelivery(
     const summary = (mode === 'summary' && (!!event || asked || approved)) || !!review;
     if (requested && !summary)
       throw new Error('This update has no comments that can be summarized');
+    if (mode === 'resume') {
+      const state = await host.inbox();
+      if (state.paused) throw new Error('Feedback monitoring is paused');
+      if (!state.items.some((entry) => entry.id === item.id)) return false;
+      if (host.closing()) throw new Error('The plugin stopped');
+      await ctx.session.synthetic({
+        sessionID: item.sessionID,
+        id: `${RESUME_PREFIX}${hash}`,
+        text: [
+          item.title.replace(/\s+/g, ' ').slice(0, 200),
+          feedbackTime(item),
+          ...links,
+          'Forgekeeper detected this update. Read the linked page for details, and handle it as your instructions say.',
+        ].join('\n\n'),
+        description: item.title,
+        metadata: { forgekeeper: 'resume' },
+        delivery: 'queue',
+        resume: true,
+      });
+      return true;
+    }
     if (!summary) return 'passive';
     const messageID = `${SUMMARY_PREFIX}${hash}`;
     const described = `${item.title} (${feedbackTime(item)})`;

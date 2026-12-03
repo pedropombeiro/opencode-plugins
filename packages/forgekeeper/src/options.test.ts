@@ -342,7 +342,7 @@ describe('statusOptions', () => {
       [{ watch: ['lifecycle'] }, 'watch must be an object; using the defaults'],
       [
         { delivery: { reviews: 'summmary' } },
-        'delivery.reviews must be one of "inbox", "passive", "summary"; using "inbox"',
+        'delivery.reviews must be one of "inbox", "passive", "summary", "resume"; using "inbox"',
       ],
       [{ delivery: 'summary' }, 'delivery must be an object; using the defaults'],
       [{ hosts: 'gitlab.example.com' }, 'hosts must be a list of host names'],

@@ -76,7 +76,7 @@ export interface LifecycleEvent {
   policy?: EventPolicy;
   // How the event reaches its session, as the mode was when it happened.
   // Absent in inbox mode, so enabling summaries never starts turns for it.
-  delivery?: 'passive' | 'summary';
+  delivery?: 'passive' | 'summary' | 'resume';
   // The pipeline a `ci-failed` event is about, and the jobs that newly
   // failed in it, by `jobKey`.
   pipeline?: string;

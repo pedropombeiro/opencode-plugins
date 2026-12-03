@@ -1980,6 +1980,24 @@ describe('PR/MR status lifecycle', () => {
     await passiveApp.cleanup();
   });
 
+  test('resumes the session with an ordinary message when delivery is resume', async () => {
+    const forge = new StatusForge();
+    forge.set('group/a', '1');
+    const { app } = await watchedTargets([projectA], {
+      status: forge,
+      pluginOptions: { delivery: { lifecycle: 'resume' } },
+    });
+    forge.set('group/a', '1', { state: 'merged' });
+    await app.refresh();
+    await settle();
+    expect(app.synthetic).toHaveLength(1);
+    expect(app.passive[0].id?.startsWith('msg_fkresume_')).toBe(true);
+    expect(app.passive[0].resume).toBe(true);
+    expect(app.passive[0].text).toContain('!1 merged into');
+    expect(app.passive[0].text).not.toContain('without tools');
+    await app.cleanup();
+  });
+
   test('summarizes a lifecycle event recorded in inbox mode when asked to', async () => {
     const forge = new StatusForge();
     forge.set('group/a', '1');
