@@ -11,6 +11,8 @@ A session can track several PRs/MRs across repositories.
 
 Notification wording has changed since this capture.
 
+![Demo: asked to implement #263 and then review #284, the agent sets each as the session target on its own, the title and footer follow, and /forge-status opens the status dialog.](https://raw.githubusercontent.com/pedropombeiro/opencode-plugins/main/packages/forgekeeper/images/demo.gif)
+
 ## Installation
 
 Requires OpenCode 2.3 or later, plus an authenticated [`gh`](https://cli.github.com/) for GitHub
@@ -69,6 +71,8 @@ When all PRs/MRs for a session merge, or all tracked issues for an issue-only se
 Forgekeeper shows an inline reminder in the session and offers **Clean up session** in the
 status dialog and panel. Issue-only sessions check their issue status when opened, after a turn
 ends, when targets change, or on manual refresh.
+
+![Forgekeeper resumes an OpenCode session when a PR merges, then archives it with the cleanup command.](https://raw.githubusercontent.com/pedropombeiro/opencode-plugins/main/packages/forgekeeper/images/demo-merge.gif)
 
 In OpenCode Desktop, a pill above the composer shows the same status, and the commands
 above open side panels for the status and the inbox. Server notices appear as toasts and
@@ -148,12 +152,16 @@ turn uses the session's instructions and permissions, and leaves changes uncommi
 `/forge-feedback`, **Act on feedback** (Ctrl+A) starts the same turn on request, and **Retry
 feedback work** (Ctrl+T) retries one after you inspect it.
 
+![Forgekeeper resumes an OpenCode session to summarize review feedback, then prepares a fix after the user selects Act on feedback in the inbox.](https://raw.githubusercontent.com/pedropombeiro/opencode-plugins/main/packages/forgekeeper/images/demo-review.gif)
+
 A `job-failed` rule investigates failed jobs on matching projects instead. Once a pipeline's
 failures go quiet for four minutes, or the pipeline finishes, one turn reads the failed jobs'
 logs and reports each failure's cause and a recommended fix, without changing anything. It runs
 on PRs/MRs you wrote or review, or that an account in the rule's `authors` wrote, with the
 checkout at the head commit the pipeline tested. See
 [Investigate failed jobs](https://github.com/pedropombeiro/opencode-plugins/blob/main/packages/forgekeeper/docs/reference.md#investigate-failed-jobs).
+
+![Forgekeeper starts an investigation after a CI job fails. The agent reads the job log and recommends a fix without editing files.](https://raw.githubusercontent.com/pedropombeiro/opencode-plugins/main/packages/forgekeeper/images/demo-ci.gif)
 
 A session that tracks several PRs/MRs is on at most one of their branches. With
 `"execution": "environment"` on a rule, a batch whose checkout is elsewhere runs through the

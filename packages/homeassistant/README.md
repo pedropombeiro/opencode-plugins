@@ -2,6 +2,11 @@
 
 An [OpenCode](https://opencode.ai) plugin that sends agent status to [Home Assistant](https://www.home-assistant.io) via webhooks -- and optionally lets you respond to permission requests from HA.
 
+The bottom pane is a mock Home Assistant that logs each webhook and serves the polled entity, so a
+notification "tap" answers the question without touching the terminal interface.
+
+![Demo: a mock Home Assistant logs busy, waiting, and idle webhooks, and answering the question from its notification resumes the agent.](https://raw.githubusercontent.com/pedropombeiro/opencode-plugins/main/packages/homeassistant/images/demo.gif)
+
 Requires OpenCode 2.2 or later. For OpenCode 1, install the `opencode-v1` dist-tag
 (`npm install opencode-homeassistant@opencode-v1`).
 

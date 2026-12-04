@@ -3,6 +3,11 @@
 An [OpenCode](https://opencode.ai) CLI plugin that shows agent progress in your terminal tab using
 [OSC 9;4](https://iterm2.com/documentation-escape-codes.html) progress reporting.
 
+The recording terminal can't draw OSC 9;4 progress, so the bottom pane decodes the reports the plugin
+writes and draws them as a tab progress bar.
+
+![Demo: the decoded progress state moves from busy to waiting while the agent asks a question, back to busy, and clears when the agent finishes.](https://raw.githubusercontent.com/pedropombeiro/opencode-plugins/main/packages/terminal-progress/images/demo.gif)
+
 Requires OpenCode 2. For OpenCode 1, install the `opencode-v1` dist-tag
 (`npm install opencode-terminal-progress@opencode-v1`).
 

@@ -7,6 +7,8 @@ search with `search_sessions` and switch terminal sessions with `open_session`.
 The OpenCode session list matches titles only. This plugin reads the messages of every session
 in the local database.
 
+![Demo: the agent finds an earlier session with search_sessions, then the Search sessions dialog finds the same session and opens it.](https://raw.githubusercontent.com/pedropombeiro/opencode-plugins/main/packages/session-finder/images/demo.gif)
+
 Requires OpenCode 2.3 or later.
 
 ## Search from OpenCode Desktop

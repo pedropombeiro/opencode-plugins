@@ -4,6 +4,8 @@ An [OpenCode](https://opencode.ai) CLI plugin that sets a tmux window option
 (`@opencode-waiting`) when the agent is waiting for user input (permission prompt or question),
 and clears it when the agent resumes.
 
+![Demo: while the agent waits for an answer, the tmux status line flags its window; Prefix M-n jumps back to it, and answering clears the flag.](https://raw.githubusercontent.com/pedropombeiro/opencode-plugins/main/packages/tmux-indicator/images/demo.gif)
+
 Requires OpenCode 2. For OpenCode 1, install the `opencode-v1` dist-tag
 (`npm install opencode-tmux-indicator@opencode-v1`).
 

@@ -2,6 +2,8 @@
 
 An [OpenCode](https://opencode.ai) CLI plugin that toasts the current model's pricing whenever you switch models.
 
+![Demo: toasts show per-1M-token prices for two Vertex models, then GitLab Credits per call for a GitLab Duo model.](https://raw.githubusercontent.com/pedropombeiro/opencode-plugins/main/packages/model-prices/images/demo.gif)
+
 Requires OpenCode 2.
 
 ## How it works
