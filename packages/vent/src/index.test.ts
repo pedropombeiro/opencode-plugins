@@ -689,6 +689,79 @@ describe('resolve-vent skill registration', () => {
     expect(fileOnlySkill.content).not.toContain('gh issue close');
   });
 
+  test('requires a PR/MR for destinations with changeRequest.mode "required"', () => {
+    const options = resolveOptions({
+      destinations: {
+        gitlab: {
+          type: 'gitlab',
+          project: 'org/work-friction',
+          changeRequest: { mode: 'required' },
+        },
+        github: {
+          type: 'github',
+          repo: 'owner/agent-friction',
+          changeRequest: { mode: 'required', approval: 'auto' },
+        },
+        local: { type: 'file', path: '~/.agents/docs/vents.md', changeRequest: { mode: 'off' } },
+      },
+    });
+    expect(options.destinations.gitlab?.changeRequest).toEqual({
+      mode: 'required',
+      approval: 'ask',
+    });
+    expect(options.destinations.github?.changeRequest).toEqual({
+      mode: 'required',
+      approval: 'auto',
+    });
+    expect(options.destinations.local).not.toHaveProperty('changeRequest');
+
+    const skill = buildResolveVentSkill(options);
+    expect(skill.content).toContain(
+      '`org/work-friction`. Fixes must land through a PR/MR, opened after the user approves.',
+    );
+    expect(skill.content).toContain(
+      '`owner/agent-friction`. Fixes must land through a PR/MR, opened without asking.',
+    );
+    expect(skill.content).toContain(
+      '1. **Open a PR or MR.** For vent items in **gitlab**, **github**, a resolution',
+    );
+    expect(skill.content).toContain('Do not use a closing keyword such as `Closes`');
+    expect(skill.content).toContain('   - For **gitlab**: draft the branch name');
+    expect(skill.content).toContain(
+      '   - For **github**: push the branch, open the PR/MR, and post the',
+    );
+    expect(skill.content).toContain('`Fix proposed in <PR/MR URL>`');
+    expect(skill.content).toContain('append a `### Change request` subsection');
+    expect(skill.content).toContain(
+      '   1. For **gitlab**, **github**, when the resolution opened a PR/MR, wait until it merges',
+    );
+    expect(skill.content).toContain('merged PR/MR URL in the resolution');
+    expect(skill.content).toContain('Report which files are uncommitted outside a PR/MR.');
+
+    const allRequired = buildResolveVentSkill(
+      resolveOptions({
+        destinations: {
+          local: { type: 'file', path: '~/vents.md', changeRequest: { mode: 'required' } },
+        },
+      }),
+    );
+    expect(allRequired.content).toContain('1. **Open a PR or MR.** For every vent item,');
+    expect(allRequired.content).toContain(
+      'ask once with the `question` tool before\n     pushing the branch, opening the PR/MR, and posting the comment.',
+    );
+    expect(allRequired.content).toContain(
+      '   1. When the resolution opened a PR/MR, wait until it merges',
+    );
+    expect(allRequired.content).toContain('Report the merged PR/MR URL');
+    expect(allRequired.content).not.toContain('Do not commit unless the user asks.');
+
+    const none = buildResolveVentSkill(
+      resolveOptions({ destinations: { github: { type: 'github', repo: 'owner/repo' } } }),
+    );
+    expect(none.content).not.toContain('Open a PR or MR');
+    expect(none.content).not.toContain('PR/MR');
+  });
+
   test('explains how to detect and report missing GitHub Projects access', () => {
     const skill = buildResolveVentSkill(
       resolveOptions({

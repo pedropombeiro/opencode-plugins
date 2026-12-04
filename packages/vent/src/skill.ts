@@ -1,5 +1,5 @@
 import type { Skill } from '@opencode/plugin';
-import type { DestinationConfig, ResolvedVentOptions } from './options.ts';
+import type { ChangeRequestApproval, DestinationConfig, ResolvedVentOptions } from './options.ts';
 
 export const RESOLVE_VENT_SKILL_ID = 'resolve-vent';
 
@@ -7,7 +7,18 @@ function formatInlineCodes(items: readonly string[]): string {
   return items.map((item) => `\`${item}\``).join(', ');
 }
 
+function describeChangeRequestPolicy(config: DestinationConfig): string {
+  if (!config.changeRequest) return '';
+  return config.changeRequest.approval === 'auto'
+    ? ' Fixes must land through a PR/MR, opened without asking.'
+    : ' Fixes must land through a PR/MR, opened after the user approves.';
+}
+
 function describeDestinationTarget(name: string, config: DestinationConfig): string {
+  return `${describeDestinationLocation(name, config)}${describeChangeRequestPolicy(config)}`;
+}
+
+function describeDestinationLocation(name: string, config: DestinationConfig): string {
   if (config.type === 'gitlab') {
     const confidentiality = config.confidential ? 'confidential ' : '';
     const epic = config.epic ? `, under epic \`${config.epic}\`` : '';
@@ -89,6 +100,86 @@ function describeClosedDuplicateGuidance(
   return lines;
 }
 
+function changeRequestDestinationNames(
+  destinations: Record<string, DestinationConfig>,
+  approval?: ChangeRequestApproval,
+): string[] {
+  return Object.entries(destinations)
+    .filter(
+      ([, config]) =>
+        config.changeRequest && (!approval || config.changeRequest.approval === approval),
+    )
+    .map(([name]) => name);
+}
+
+function formatNames(names: readonly string[]): string {
+  return names.map((name) => `**${name}**`).join(', ');
+}
+
+function describeChangeRequestApproval(destinations: Record<string, DestinationConfig>): string[] {
+  const ask = changeRequestDestinationNames(destinations, 'ask');
+  const auto = changeRequestDestinationNames(destinations, 'auto');
+  const askLine = [
+    '   - Draft the branch name, commit message, PR/MR title and description, and',
+    '     the vent item comment, then ask once with the `question` tool before',
+    '     pushing the branch, opening the PR/MR, and posting the comment.',
+  ];
+  const autoLine = [
+    '   - Push the branch, open the PR/MR, and post the vent item comment without',
+    '     asking. The destination configuration (`changeRequest.approval: "auto"`)',
+    '     authorizes these steps only: still ask before merging, or before posting',
+    '     anywhere else.',
+  ];
+  if (auto.length === 0) return askLine;
+  if (ask.length === 0) return autoLine;
+  return [
+    `   - For ${formatNames(ask)}: draft the branch name, commit message, PR/MR title`,
+    '     and description, and the vent item comment, then ask once with the',
+    '     `question` tool before pushing the branch, opening the PR/MR, and posting',
+    '     the comment.',
+    `   - For ${formatNames(auto)}: push the branch, open the PR/MR, and post the`,
+    '     vent item comment without asking. The destination configuration',
+    '     (`changeRequest.approval: "auto"`) authorizes these steps only: still ask',
+    '     before merging, or before posting anywhere else.',
+  ];
+}
+
+function describeChangeRequestStep(destinations: Record<string, DestinationConfig>): string[] {
+  const names = changeRequestDestinationNames(destinations);
+  if (names.length === 0) return [];
+  const scope =
+    names.length === Object.keys(destinations).length
+      ? 'For every vent item'
+      : `For vent items in ${formatNames(names)}`;
+  return [
+    `1. **Open a PR or MR.** ${scope}, a resolution that changes files must land`,
+    '   through a GitHub pull request or GitLab merge request, so the fix is',
+    '   traceable from the item. Open it in the repository that owns the changed',
+    '   files, which is not necessarily the repository that holds the vent.',
+    '   Resolutions that change no files (cannot reproduce, duplicates, or intended',
+    '   behavior that needs no documentation change) need no PR/MR.',
+    '   - Create a branch from the default branch and commit the fix, following the',
+    '     repository’s commit conventions.',
+    '   - In the PR/MR description, summarize the root cause and the fix, and link',
+    '     the full vent item URL. Do not use a closing keyword such as `Closes`:',
+    '     the close-out step closes the item with a resolution label and comment.',
+    '   - Once the PR/MR is open, link it from the vent item, because a mention in',
+    '     the description does not create a cross-reference when the item is on',
+    '     another forge or host. Comment on a GitLab or GitHub item with',
+    '     `Fix proposed in <PR/MR URL>` and a one-line summary. For a Markdown file',
+    '     entry, append a `### Change request` subsection with the URL to the',
+    '     matching `## <title>` section.',
+    ...describeChangeRequestApproval(destinations),
+    '   - When `set_session_target` is available, add the PR/MR URL with',
+    '     `operation: "add"` and `issue_url` set to the vent item URL, so the',
+    '     session can resume when it merges.',
+    '   - If the changed files cannot land through a PR/MR (for example, the',
+    '     repository has no forge remote, or the user applies the change by hand),',
+    '     ask the user how to proceed with the `question` tool, and state the reason',
+    '     in the closing comment.',
+  ];
+}
+
 function describeCloseOutSteps(destinations: Record<string, DestinationConfig>): string[] {
   const entries = Object.entries(destinations);
   const issueDestinations = entries.filter(
@@ -99,10 +190,28 @@ function describeCloseOutSteps(destinations: Record<string, DestinationConfig>):
       entry[1].type === 'file',
   );
 
+  const changeRequestNames = changeRequestDestinationNames(destinations);
+  const everyDestinationRequiresChangeRequest = changeRequestNames.length === entries.length;
+  const changeRequestScope = everyDestinationRequiresChangeRequest
+    ? 'When'
+    : `For ${formatNames(changeRequestNames)}, when`;
+  const waitForMerge =
+    changeRequestNames.length > 0
+      ? [
+          `   1. ${changeRequestScope} the resolution opened a PR/MR, wait until it merges`,
+          '      before closing, and keep the item **In review** until then. Link the',
+          '      merged PR/MR URL in the resolution.',
+        ]
+      : [];
+  const reportUncommitted = everyDestinationRequiresChangeRequest
+    ? '   1. Report the merged PR/MR URL, or why the resolution needed none.'
+    : `   1. Report which files are uncommitted${changeRequestNames.length > 0 ? ' outside a PR/MR' : ''}. Do not commit unless the user asks.`;
+
   if (issueDestinations.length === 0 && fileDestinations.length > 0) {
     const paths = fileDestinations.map(([, config]) => `\`${config.path}\``).join(' or ');
     return [
       '1. **Close out after approval.** Once the fix is in place:',
+      ...waitForMerge,
       '   1. Draft a resolution summary stating the root cause, what changed, and the',
       '      changed file paths. If the failure could not be reproduced, state instead',
       '      what you tried, the OpenCode version and date, and what evidence would let',
@@ -111,7 +220,7 @@ function describeCloseOutSteps(destinations: Record<string, DestinationConfig>):
       `      subsection to the matching \`## <title>\` section in ${paths} or remove the`,
       '      resolved section from the log.',
       '   1. Apply the approved update to the Markdown log.',
-      '   1. Report which files are uncommitted. Do not commit unless the user asks.',
+      reportUncommitted,
     ];
   }
 
@@ -141,6 +250,7 @@ function describeCloseOutSteps(destinations: Record<string, DestinationConfig>):
 
   return [
     '1. **Close out after approval.** Once the fix is in place:',
+    ...waitForMerge,
     '   1. Draft a closing comment stating the root cause, what changed, and the',
     `      changed file paths. For ${formatOutcome('cannot-reproduce')}, state instead what you`,
     '      tried, the OpenCode version and date, and what evidence would let someone',
@@ -172,7 +282,7 @@ function describeCloseOutSteps(destinations: Record<string, DestinationConfig>):
           '      to the matching `## <title>` section or remove the resolved section.',
         ]
       : []),
-    '   1. Report which files are uncommitted. Do not commit unless the user asks.',
+    reportUncommitted,
   ];
 }
 
@@ -306,6 +416,7 @@ export function buildResolveVentSkill(options: ResolvedVentOptions): Skill.Info 
     '   before building it.',
     '1. **Review and verify the fix.** Follow the repository review flow and run the',
     '   tests or checks that cover the changed files.',
+    ...describeChangeRequestStep(options.destinations),
     '1. **Mark work in review.** When the fix or resolution is ready for the user',
     '   to review, use the same workflow to set the issue’s status to **In review**',
     '   or its configured equivalent, if available. Do this before asking for',

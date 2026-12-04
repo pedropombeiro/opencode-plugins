@@ -65,6 +65,7 @@ Then configure at least one destination in `~/.config/opencode/opencode.json`:
             "labels": ["agent-friction"],
             "reopenLabels": ["resolution::cannot-reproduce", "resolution::mitigated"],
             "resolutionLabelPrefix": "resolution::",
+            "changeRequest": { "mode": "required", "approval": "ask" },
           },
           "github": {
             "type": "github",
@@ -139,6 +140,35 @@ the destination sets `includeCheckoutMetadataOnUnrelated: true` to restore the c
 - **`file`**: reads and updates a local Markdown file (supporting leading `~/`). Appends a
   `### Occurrence (YYYY-MM-DD)` subsection to a matching `##` section, or appends a new `##`
   section.
+
+## Change requests
+
+Set `changeRequest` on a destination to make the `resolve-vent` skill land every fix for its items through a GitHub pull request or GitLab merge request, so each item links the change
+that resolved it. The PR/MR goes to the repository that owns the changed files, which need not be
+the repository that holds the vent. With it set, the skill:
+
+- Commits the fix on a branch and opens a PR/MR whose description links the vent item. It avoids
+  closing keywords such as `Closes`, so the item still gets a resolution label and closing comment.
+- Comments on the vent item with the PR/MR URL as soon as it opens, so the link exists even when
+  the forge can't cross-reference the item. For a Markdown file entry, it appends a
+  `### Change request` subsection instead.
+- Adds the PR/MR to the session targets when `set_session_target` is available, so the session can
+  resume when it merges.
+- Keeps the item **In review** until the PR/MR merges, then closes it with a comment linking the
+  merged PR/MR.
+- Skips the PR/MR for resolutions that change no files, such as duplicates or failures that could
+  not be reproduced.
+
+```jsonc
+"changeRequest": { "mode": "required", "approval": "auto" }
+```
+
+| Key        | Values                                       | Description                                                                                      |
+| ---------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `mode`     | `"off"` (default when omitted), `"required"` | Whether fixes must land through a PR/MR.                                                         |
+| `approval` | `"ask"` (default), `"auto"`                  | Whether the agent asks before pushing the branch, opening the PR/MR, and commenting on the item. |
+
+Merging and other external posts still need approval with either `approval` value.
 
 ## Closed matches
 

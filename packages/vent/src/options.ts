@@ -2,9 +2,24 @@ import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
+export type ChangeRequestApproval = 'ask' | 'auto';
+
+export interface ChangeRequestPolicy {
+  mode: 'required';
+  approval: ChangeRequestApproval;
+}
+
 interface DestinationBase {
   acceptsUnrelated?: boolean;
   includeCheckoutMetadataOnUnrelated?: boolean;
+  changeRequest?: ChangeRequestPolicy;
+}
+
+function parseChangeRequest(value: unknown): ChangeRequestPolicy | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const record = value as Record<string, unknown>;
+  if (record.mode !== 'required') return undefined;
+  return { mode: 'required', approval: record.approval === 'auto' ? 'auto' : 'ask' };
 }
 
 interface ClosedMatchOptions {
@@ -95,11 +110,13 @@ function parseDestination(raw: unknown): DestinationConfig | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
   const record = raw as Record<string, unknown>;
   const type = stringValue(record.type);
+  const changeRequest = parseChangeRequest(record.changeRequest);
   const base: DestinationBase = {
     ...(record.acceptsUnrelated === true ? { acceptsUnrelated: true } : {}),
     ...(record.includeCheckoutMetadataOnUnrelated === true
       ? { includeCheckoutMetadataOnUnrelated: true }
       : {}),
+    ...(changeRequest ? { changeRequest } : {}),
   };
   const reopenLabels = stringArray(record.reopenLabels);
   const resolutionLabelPrefix = stringValue(record.resolutionLabelPrefix);
