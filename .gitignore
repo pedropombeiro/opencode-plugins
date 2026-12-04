@@ -7,3 +7,4 @@ dist/
 coverage/
 .eslintcache
 .bun/
+.mise/demo/vhs-defaults.tape

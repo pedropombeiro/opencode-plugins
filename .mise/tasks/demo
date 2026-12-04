@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+#MISE description="Record README demo GIFs from the VHS tapes in packages/<package>/demo/"
+#USAGE arg "<package>" var=#true help="Packages to record, or <package>:<tape> for one tape (e.g. atuin-history, forgekeeper:review)"
+#USAGE complete "package" run="for t in packages/*/demo/*.tape; do p=${t#packages/}; p=${p%%/*}; n=${t##*/}; echo $p; echo $p:${n%.tape}; done | sort -u"
+set -euo pipefail
+# shellcheck disable=SC2154 # mise sets usage_* from the #USAGE lines
+read -ra pkgs <<<"${usage_package}"
+
+# Tapes source the user's shared VHS defaults through this gitignored link, since VHS doesn't
+# expand ~ or environment variables in Source paths.
+defaults="${XDG_CONFIG_HOME:-$HOME/.config}/vhs/defaults.tape"
+if [ ! -f "$defaults" ]; then
+  echo "VHS defaults not found: $defaults" >&2
+  exit 1
+fi
+ln -sf "$defaults" .mise/demo/vhs-defaults.tape
+
+for spec in "${pkgs[@]}"; do
+  name="${spec%%:*}"
+  if [ "$spec" = "$name" ]; then
+    tapes=("packages/$name/demo/"*.tape)
+  else
+    tapes=("packages/$name/demo/${spec#*:}.tape")
+  fi
+  for tape in "${tapes[@]}"; do
+    if [ ! -f "$tape" ]; then
+      echo "Tape not found: $tape" >&2
+      exit 1
+    fi
+  done
+  bun .mise/bundle.ts "packages/$name" "packages/$name/dist"
+  mkdir -p "packages/$name/images"
+  for tape in "${tapes[@]}"; do
+    vhs "$tape"
+  done
+done
