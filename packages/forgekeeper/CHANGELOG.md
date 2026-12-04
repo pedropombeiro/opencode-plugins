@@ -1,5 +1,17 @@
 # Changelog
 
+## [6.7.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.6.0...opencode-forgekeeper-6.7.0) (2026-12-04)
+
+
+### Features
+
+* **forgekeeper:** improve worktree reuse, auto-sweep, and cleanup UI ([15b13c8](https://github.com/pedropombeiro/opencode-plugins/commit/15b13c8697151942709e6acab395344c75ddbe60))
+
+
+### Bug Fixes
+
+* **forgekeeper:** release claims when archived sessions refuse prompts ([6479316](https://github.com/pedropombeiro/opencode-plugins/commit/64793165e997fa323498775164fa6e0e9d882e88))
+
 ## [6.6.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.5.0...opencode-forgekeeper-6.6.0) (2026-12-03)
 
 
