@@ -135,9 +135,10 @@ This adds the plugin to your `opencode.json`:
 ```
 
 The package has a server entrypoint, which sends webhooks, polls Home Assistant, and replies to
-permissions and questions directly when OpenCode exposes `ctx.session.form.reply`. On older
-OpenCode 2.2-2.4.4 releases, it falls back to the bundled CLI entrypoint (loaded automatically by
-OpenCode) to deliver question answers through a connected terminal interface.
+permissions directly. For questions, it also replies directly when OpenCode exposes
+`ctx.session.form.reply`. On older OpenCode 2.2-2.4.4 releases, question replies fall back to the
+bundled CLI entrypoint (loaded automatically by OpenCode), which requires a connected terminal
+interface.
 
 ## Configuration
 
