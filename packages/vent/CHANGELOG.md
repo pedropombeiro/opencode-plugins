@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-vent-0.3.0...opencode-vent-0.4.0) (2026-12-04)
+
+
+### Features
+
+* **vent:** require a PR/MR for vent resolutions ([e10b5c0](https://github.com/pedropombeiro/opencode-plugins/commit/e10b5c060c0ad719ba3e230b1ce7b8422de7ffe8))
+
 ## [0.3.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-vent-0.2.2...opencode-vent-0.3.0) (2026-12-01)
 
 
