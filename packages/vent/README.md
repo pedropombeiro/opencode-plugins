@@ -14,6 +14,8 @@ Requires OpenCode 2.4 or later.
 - Registers the `resolve-vent` skill through `ctx.skill.transform`, tailored to your configured
   destinations and resolution labels. If you already define a local `resolve-vent` skill on disk,
   your local definition takes precedence.
+- Optionally requires the `resolve-vent` skill to land each fix through a PR/MR and link it from
+  the vent item. See [Change requests](#change-requests).
 - Formats each entry with structured Markdown sections (`Friction`, `Context`,
   `Evidence / Reproduction`, `Suggested Improvement`) and a collapsible session metadata block
   (timestamp, category, working directory, repository remote, branch, and session ID).
@@ -143,9 +145,10 @@ the destination sets `includeCheckoutMetadataOnUnrelated: true` to restore the c
 
 ## Change requests
 
-Set `changeRequest` on a destination to make the `resolve-vent` skill land every fix for its items through a GitHub pull request or GitLab merge request, so each item links the change
-that resolved it. The PR/MR goes to the repository that owns the changed files, which need not be
-the repository that holds the vent. With it set, the skill:
+Set `changeRequest` on a destination to make the `resolve-vent` skill land every fix for its items
+through a GitHub pull request or GitLab merge request, so each item links the change that resolved
+it. The PR/MR goes to the repository that owns the changed files, which need not be the repository
+that holds the vent. With `mode` set to `"required"`, the skill:
 
 - Commits the fix on a branch and opens a PR/MR whose description links the vent item. It avoids
   closing keywords such as `Closes`, so the item still gets a resolution label and closing comment.
