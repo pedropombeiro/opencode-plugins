@@ -3,7 +3,14 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { OpenCodeEvent } from '../../_shared/src/index.ts';
-import { createDebugLog, createHomeAssistant, type Config } from './index.ts';
+import {
+  createDebugLog,
+  createFormReplier,
+  createHomeAssistant,
+  type Config,
+  type FormReplyMode,
+  type SessionFormReplyInput,
+} from './index.ts';
 
 const originalFetch = globalThis.fetch;
 
@@ -49,7 +56,10 @@ function formCreated(sessionID: string, id: string, type = 'string') {
   });
 }
 
-function createPlugin(config: Config = {}) {
+function createPlugin(
+  config: Config = {},
+  options: { formReplyMode?: FormReplyMode; formReplyError?: Error } = {},
+) {
   const webhooks: WebhookBody[] = [];
   const logs: Array<{ level: string; message: string }> = [];
   const permissionReplies: unknown[][] = [];
@@ -80,7 +90,9 @@ function createPlugin(config: Config = {}) {
     },
     replyForm: async (...args) => {
       formReplies.push(args);
+      if (options.formReplyError) throw options.formReplyError;
     },
+    formReplyMode: options.formReplyMode,
   });
   return { entity, formReplies, logs, permissionReplies, plugin, webhooks };
 }
@@ -171,6 +183,60 @@ describe('createHomeAssistant', () => {
     await plugin.dispose();
   });
 
+  test('logs direct form reply lifecycle and startup mode', async () => {
+    const { entity, formReplies, logs, plugin } = createPlugin(remote, { formReplyMode: 'direct' });
+
+    entity.state = 'question:frm_direct:0';
+    await plugin.handle(formCreated('ses_1', 'frm_direct'));
+    await waitFor(() => logs.some((entry) => entry.message === 'frm_direct: form reply sent'));
+
+    expect(formReplies).toEqual([['ses_1', 'frm_direct', { q0: 'Tea' }]]);
+    expect(logs).toContainEqual(
+      expect.objectContaining({
+        level: 'info',
+        message: expect.stringContaining('formReplies=direct'),
+      }),
+    );
+    await plugin.dispose();
+  });
+
+  test('logs direct form reply rejection errors', async () => {
+    const { entity, logs, plugin } = createPlugin(remote, {
+      formReplyMode: 'direct',
+      formReplyError: new Error('already settled'),
+    });
+
+    entity.state = 'question:frm_err:0';
+    await plugin.handle(formCreated('ses_1', 'frm_err'));
+    await waitFor(() =>
+      logs.some((entry) => entry.message === 'frm_err: form reply rejected: already settled'),
+    );
+
+    expect(logs).toContainEqual({
+      level: 'error',
+      message: 'frm_err: form reply rejected: already settled',
+    });
+    await plugin.dispose();
+  });
+
+  test('logs CLI relay mode for RPC fallback', async () => {
+    const { entity, logs, plugin } = createPlugin(remote, { formReplyMode: 'rpc' });
+
+    entity.state = 'question:frm_rpc:1';
+    await plugin.handle(formCreated('ses_1', 'frm_rpc'));
+    await waitFor(() =>
+      logs.some((entry) => entry.message === 'frm_rpc: reply relayed to the CLI'),
+    );
+
+    expect(logs).toContainEqual(
+      expect.objectContaining({
+        level: 'info',
+        message: expect.stringContaining('formReplies=rpc'),
+      }),
+    );
+    await plugin.dispose();
+  });
+
   test('does not sweep a session waiting on a permission prompt', async () => {
     jest.useFakeTimers();
     const { plugin, webhooks } = createPlugin();
@@ -209,6 +275,72 @@ describe('createHomeAssistant', () => {
 
     expect(webhooks.filter((body) => body.state === 'idle')).toEqual([]);
     await plugin.dispose();
+  });
+});
+
+describe('createFormReplier', () => {
+  test('uses session.form.reply directly without registering RPC when available', async () => {
+    const received: SessionFormReplyInput[] = [];
+    let rpcRegistrations = 0;
+    const form = {
+      tag: 'bound',
+      async reply(this: { tag: string }, input: SessionFormReplyInput) {
+        expect(this.tag).toBe('bound');
+        received.push(input);
+      },
+    };
+
+    const replier = await createFormReplier({ form }, async () => {
+      rpcRegistrations += 1;
+      return { events: { emit: async () => {} } };
+    });
+
+    expect(replier.mode).toBe('direct');
+    expect(rpcRegistrations).toBe(0);
+    await replier.reply('ses_1', 'frm_1', { q0: 'Tea' });
+    expect(received).toEqual([{ sessionID: 'ses_1', formID: 'frm_1', answer: { q0: 'Tea' } }]);
+  });
+
+  test('falls back to RPC when session.form is absent', async () => {
+    const emitted: Array<{ event: string; data: SessionFormReplyInput }> = [];
+    let rpcRegistrations = 0;
+
+    const replier = await createFormReplier({}, async () => {
+      rpcRegistrations += 1;
+      return {
+        events: {
+          emit: async (event, data) => {
+            emitted.push({ event, data });
+          },
+        },
+      };
+    });
+
+    expect(replier.mode).toBe('rpc');
+    expect(rpcRegistrations).toBe(1);
+    await replier.reply('ses_1', 'frm_2', { q0: ['Coffee'] });
+    expect(emitted).toEqual([
+      {
+        event: 'answer',
+        data: { sessionID: 'ses_1', formID: 'frm_2', answer: { q0: ['Coffee'] } },
+      },
+    ]);
+  });
+
+  test('falls back to RPC when session.form has no reply function', async () => {
+    const emitted: SessionFormReplyInput[] = [];
+
+    const replier = await createFormReplier({ form: {} }, async () => ({
+      events: {
+        emit: async (_event, data) => {
+          emitted.push(data);
+        },
+      },
+    }));
+
+    expect(replier.mode).toBe('rpc');
+    await replier.reply('ses_1', 'frm_3', { q0: 'Tea' });
+    expect(emitted).toEqual([{ sessionID: 'ses_1', formID: 'frm_3', answer: { q0: 'Tea' } }]);
   });
 });
 

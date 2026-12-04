@@ -134,9 +134,11 @@ This adds the plugin to your `opencode.json`:
 }
 ```
 
-The package has a server entrypoint, which sends webhooks and polls Home Assistant, and a CLI
-entrypoint, which OpenCode loads automatically. The CLI entrypoint only delivers question answers
-from Home Assistant, because OpenCode 2 lets only CLI plugins reply to questions.
+The package has a server entrypoint, which sends webhooks, polls Home Assistant, and replies to
+permissions directly. For questions, it also replies directly when OpenCode exposes
+`ctx.session.form.reply`. On older OpenCode 2.2-2.4.4 releases, question replies fall back to the
+bundled CLI entrypoint (loaded automatically by OpenCode), which requires a connected terminal
+interface.
 
 ## Configuration
 
@@ -182,7 +184,7 @@ The plugin writes nothing by default. To troubleshoot remote replies, enable the
 records its resolved version and remote reply settings:
 
 ```text
-started version=X.Y.Z, entity=input_text.opencode_permission_response, permissionTimeout=120s, remoteReplies=enabled
+started version=X.Y.Z, entity=input_text.opencode_permission_response, permissionTimeout=120s, remoteReplies=enabled, formReplies=direct
 ```
 
 Each poll then records when it starts, which response it matched, and why it gave up.
@@ -273,7 +275,7 @@ To enable this, add the following to your config:
 1. Plugin sends the `waiting` webhook (with `waiting.id` set to the permission ID or question request ID)
 2. Plugin starts polling `permissionResponseEntity` every 2 seconds
 3. HA automation shows an actionable notification; when the user taps an action, the automation sets the entity state (see formats below)
-4. Plugin reads the response, clears the entity, and replies to OpenCode. Question answers go through the plugin's CLI entrypoint, so they need a connected OpenCode terminal interface.
+4. Plugin reads the response, clears the entity, and replies to OpenCode. When OpenCode exposes `ctx.session.form.reply`, question answers are sent directly from the server plugin; on OpenCode 2.2-2.4.4 they fall back to the bundled CLI entrypoint, which requires a connected terminal interface.
 5. If the user answers locally in the TUI instead, the plugin receives a `permission.replied`, `form.replied`, or `form.cancelled` event and stops polling immediately
 
 Each pending request gets its own webhook and its own poll. When an agent asks for several permissions at once, you receive one notification per request and can answer them in any order. The session resumes only after every request has been answered, so make sure your automation includes the request ID in the response rather than assuming a single outstanding request.
