@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-session-finder-1.3.0...opencode-session-finder-1.4.0) (2026-12-04)
+
+
+### Features
+
+* **session-finder:** show project alert for cross-project sessions ([549dc64](https://github.com/pedropombeiro/opencode-plugins/commit/549dc64d820df206cf824779aeadafc10ab730cf))
+
 ## [1.3.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-session-finder-1.2.1...opencode-session-finder-1.3.0) (2026-12-03)
 
 
