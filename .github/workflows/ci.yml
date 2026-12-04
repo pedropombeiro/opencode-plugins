@@ -62,9 +62,22 @@ jobs:
 
       - name: Collect base branch coverage
         if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          git fetch --no-tags --depth=1 origin "${{ github.event.pull_request.base.sha }}"
-          git worktree add --detach "$RUNNER_TEMP/base" "${{ github.event.pull_request.base.sha }}"
+          # On pull_request, actions/checkout fetches refs/pull/<n>/merge with depth 1.
+          # Use its base parent rather than pull_request.base.sha, which lags behind
+          # the base branch when new commits land after the PR is opened.
+          mapfile -t parents < <(git cat-file -p HEAD | awk '/^parent / {print $2}')
+          if [ "${#parents[@]}" -eq 2 ] && [ "${parents[1]}" = "$PR_HEAD_SHA" ]; then
+            base_sha="${parents[0]}"
+          else
+            base_sha="$PR_BASE_SHA"
+          fi
+          git fetch --no-tags --depth=1 origin "$base_sha"
+          git worktree add --detach "$RUNNER_TEMP/base" "$base_sha"
           if [ ! -f "$RUNNER_TEMP/base/bunfig.toml" ]; then
             cp bunfig.toml "$RUNNER_TEMP/base/bunfig.toml"
           fi
