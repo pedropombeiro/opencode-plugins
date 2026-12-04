@@ -658,6 +658,12 @@ describe('resolve-vent skill registration', () => {
     expect(skill.path).toBe('skill://resolve-vent/SKILL.md' as Skill.Info['path']);
     expect(skill.description).toContain('`org/work-friction` GitLab issues/work items');
     expect(skill.description).toContain('`owner/agent-friction` GitHub issues');
+    expect(skill.description).toContain('prioritize');
+    expect(skill.description).toContain('implement');
+    expect(skill.description).toContain('batch-resolve');
+    expect(skill.description).toContain('mentions a vent destination');
+    expect(skill.content).toContain('**Skill-first gate.**');
+    expect(skill.content).toContain('reload `resolve-vent`');
     expect(skill.content).toContain('**gitlab** (GitLab `gitlab.com`)');
     expect(skill.content).toContain('**github** (GitHub `github.com`)');
     expect(skill.content).toContain(

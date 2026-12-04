@@ -290,7 +290,9 @@ export function buildResolveVentSkill(options: ResolvedVentOptions): Skill.Info 
   const examples = summarizeDestinationExamples(options.destinations);
   const description =
     `Resolve friction items recorded by the OpenCode \`vent\` tool${examples}. ` +
-    'Use when asked to address, fix, triage, or close a vent or friction item.';
+    'Use when asked to address, fix, triage, prioritize, implement, resolve, ' +
+    'batch-resolve, clear the backlog of, or close a vent or friction item, or when a ' +
+    'request mentions a vent destination.';
 
   const destinationLines = Object.entries(options.destinations).map(([name, config]) =>
     describeDestinationTarget(name, config),
@@ -310,6 +312,10 @@ export function buildResolveVentSkill(options: ResolvedVentOptions): Skill.Info 
     '',
     '## Workflow',
     '',
+    '1. **Skill-first gate.** Work a vent item only through this skill’s workflow. If you',
+    '   picked up a vent item after context compaction or a hand-off and this workflow is no',
+    '   longer fully in context, reload `resolve-vent` and restart from here before touching',
+    '   the issue again.',
     '1. **Set the target.** When resolving a GitLab issue/work item or GitHub issue and',
     '   `set_session_target` is available, call `set_session_target` with its full URL',
     '   before reading it.',
