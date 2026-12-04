@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-vent-0.4.0...opencode-vent-0.4.1) (2026-12-04)
+
+
+### Documentation
+
+* **vent:** list change request CLI prerequisites ([869be6c](https://github.com/pedropombeiro/opencode-plugins/commit/869be6ca927d71dbeb9cfe41a2b2e980d306f706))
+
 ## [0.4.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-vent-0.3.0...opencode-vent-0.4.0) (2026-12-04)
 
 
