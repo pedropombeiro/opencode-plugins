@@ -18,6 +18,30 @@ type AgentState = 'busy' | 'idle' | 'waiting' | 'error';
 type WebhookUrlEntry = string | string[];
 type LogLevel = 'debug' | 'info' | 'error';
 type FormAnswer = Record<string, string | string[]>;
+export type FormReplyMode = 'direct' | 'rpc';
+
+export type SessionFormReplyInput = {
+  sessionID: string;
+  formID: string;
+  answer: FormAnswer;
+};
+
+export interface SessionWithOptionalForm {
+  readonly form?: {
+    readonly reply?: (input: SessionFormReplyInput) => Promise<void>;
+  };
+}
+
+export interface FormRpcChannel {
+  events: {
+    emit: (event: 'answer', data: SessionFormReplyInput) => Promise<void>;
+  };
+}
+
+export interface FormReplier {
+  mode: FormReplyMode;
+  reply: (sessionID: string, formID: string, answer: FormAnswer) => Promise<void>;
+}
 
 export interface Config {
   webhookUrl?: string;
@@ -40,6 +64,7 @@ export interface HomeAssistantDeps {
     decision: 'once' | 'reject',
   ) => Promise<void>;
   replyForm: (sessionID: string, formID: string, answer: FormAnswer) => Promise<void>;
+  formReplyMode?: FormReplyMode;
 }
 
 interface WebhookPayload {
@@ -215,6 +240,7 @@ async function setHaEntity(
 
 export function createHomeAssistant(deps: HomeAssistantDeps) {
   const { config } = deps;
+  const formReplyMode = deps.formReplyMode ?? 'direct';
   const project = basename(deps.directory);
   const host = hostname();
   const sessions = new Map<string, SessionTimes>();
@@ -481,9 +507,18 @@ export function createHomeAssistant(deps: HomeAssistantDeps) {
     const answer = { [field.key]: field.type === 'multiselect' ? [option.value] : option.value };
     try {
       await deps.replyForm(sessionID, formID, answer);
-      await trace(`${formID}: reply relayed to the CLI`);
+      await trace(
+        formReplyMode === 'direct'
+          ? `${formID}: form reply sent`
+          : `${formID}: reply relayed to the CLI`,
+      );
     } catch (error) {
-      await report(`${formID}: reply could not be relayed`, error);
+      await report(
+        formReplyMode === 'direct'
+          ? `${formID}: form reply rejected`
+          : `${formID}: reply could not be relayed`,
+        error,
+      );
     }
   }
 
@@ -506,7 +541,7 @@ export function createHomeAssistant(deps: HomeAssistantDeps) {
     const entity = config.permissionResponseEntity ?? DEFAULT_RESPONSE_ENTITY;
     const timeout = config.permissionTimeout ?? DEFAULT_PERMISSION_TIMEOUT;
     const remote = ha ? 'enabled' : `disabled (${describeMissingHaConfig()})`;
-    return `started version=${pkg.version}, entity=${entity}, permissionTimeout=${timeout}s, remoteReplies=${remote}`;
+    return `started version=${pkg.version}, entity=${entity}, permissionTimeout=${timeout}s, remoteReplies=${remote}, formReplies=${formReplyMode}`;
   }
 
   const tracker = createAgentStateTracker({
@@ -600,19 +635,44 @@ export function createDebugLog(config: Config): HomeAssistantDeps['log'] {
   };
 }
 
+// OpenCode gained ctx.session.form.reply in anomalyco/opencode#67863; fall back to the
+// bundled CLI RPC relay on OpenCode 2.2-2.4.4 where ctx.session.form is absent.
+export async function createFormReplier(
+  session: SessionWithOptionalForm,
+  registerRpc: () => Promise<FormRpcChannel>,
+): Promise<FormReplier> {
+  const form = session.form;
+  if (typeof form?.reply === 'function') {
+    const reply = form.reply.bind(form);
+    return {
+      mode: 'direct',
+      reply: (sessionID, formID, answer) => reply({ sessionID, formID, answer }),
+    };
+  }
+
+  const rpc = await registerRpc();
+  return {
+    mode: 'rpc',
+    reply: (sessionID, formID, answer) => rpc.events.emit('answer', { sessionID, formID, answer }),
+  };
+}
+
 export default {
   id: 'opencode-homeassistant',
   async setup(ctx) {
     const config: Config = { ...loadConfig(), ...(ctx.options as Config) };
-    const rpc = await ctx.rpc.register(HomeAssistantRpc, {});
+    const formReplier = await createFormReplier(
+      ctx.session as Plugin.Context['session'] & SessionWithOptionalForm,
+      () => ctx.rpc.register(HomeAssistantRpc, {}),
+    );
     const homeAssistant = createHomeAssistant({
       directory: ctx.location.directory,
       config,
       log: createDebugLog(config),
       replyPermission: (sessionID, requestID, decision) =>
         ctx.permission.reply({ sessionID, requestID, decision }),
-      replyForm: (sessionID, formID, answer) =>
-        rpc.events.emit('answer', { sessionID, formID, answer }),
+      replyForm: formReplier.reply,
+      formReplyMode: formReplier.mode,
     });
 
     const owns = createLocationFilter(
