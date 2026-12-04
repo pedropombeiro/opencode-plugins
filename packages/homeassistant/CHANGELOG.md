@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-homeassistant-1.1.0...opencode-homeassistant-1.2.0) (2026-12-04)
+
+
+### Features
+
+* **homeassistant:** reply to forms directly via ctx.session.form ([#284](https://github.com/pedropombeiro/opencode-plugins/issues/284)) ([086ddad](https://github.com/pedropombeiro/opencode-plugins/commit/086ddadf98c56bc8ddd257e6d124c8feefcd7054))
+
 ## [1.1.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-homeassistant-1.0.2...opencode-homeassistant-1.1.0) (2026-10-27)
 
 
