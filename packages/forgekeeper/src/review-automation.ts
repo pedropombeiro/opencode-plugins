@@ -1,7 +1,7 @@
 // Acts on review feedback from authorized reviewers: one coding turn per
 // review batch, in the one session that targets the PR/MR. Each attempt is
 // stored, so a reload resumes or reconciles it instead of starting it again.
-import { environmentProvider, EnvironmentUncertain } from './automation-environment';
+import { environmentProvider, EnvironmentUncertain, PromptRefused } from './automation-environment';
 import { isApproval, isMergeBlocked, type FeedbackItem } from './feedback-inbox';
 import { approversOf } from './forge';
 import { parseReference, requestNoun } from './forges';
@@ -505,7 +505,7 @@ export function createReviewAutomation(host: AutomationHost) {
     admitting();
     await host.status(running.item, running);
     const submittedAt = now();
-    await host.submit(running, prepared.text);
+    if (!(await submitPrompt(running, () => host.submit(running, prepared.text)))) return undefined;
     const currentAfter = await host.read(running.batch);
     if (
       currentAfter &&
@@ -600,8 +600,21 @@ export function createReviewAutomation(host: AutomationHost) {
       return undefined;
     }
     admitting();
-    await providerOf(stored).submit(stored as LinkedRecord);
-    return stored;
+    if (await submitPrompt(stored, () => providerOf(stored).submit(stored as LinkedRecord)))
+      return stored;
+    return undefined;
+  }
+
+  async function submitPrompt(record: AutomationRecord, submit: () => Promise<void>) {
+    try {
+      await submit();
+      return true;
+    } catch (error) {
+      if (!(error instanceof PromptRefused)) throw error;
+      const ended = await transitionAttempt(record, 'failed', error.message, { release: true });
+      if (ended?.execution) await host.notify?.(ended, 'ended').catch(() => {});
+      return false;
+    }
   }
 
   // Records the outcome of a running attempt, from its transcript, and frees

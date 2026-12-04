@@ -3,7 +3,7 @@
 // coding turn ended.
 import type { Plugin } from '@opencode/plugin';
 import { inspectGitLabPipeline } from './adapters/gitlab/pipeline-investigation';
-import { environmentProvider, type StartContext } from './automation-environment';
+import { environmentProvider, PromptRefused, type StartContext } from './automation-environment';
 import {
   isApproval,
   isApprovalFollowUp,
@@ -656,7 +656,7 @@ export function createAutomationHost(
       // refuse rather than start a turn there.
       const owner = await ctx.session.get({ sessionID: record.item.sessionID });
       if (owner.time?.archived !== undefined)
-        throw new Error(
+        throw new PromptRefused(
           "The session was archived, so Forgekeeper couldn't deliver the update there.",
         );
       let forgekeeper: 'job-investigate' | 'review-approval' | 'review-unblock' | 'review-prepare' =

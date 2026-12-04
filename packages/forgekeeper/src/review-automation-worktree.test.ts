@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { EnvironmentUncertain } from './automation-environment';
+import { EnvironmentUncertain, PromptRefused } from './automation-environment';
 import type { FeedbackItem } from './feedback-inbox';
 import { automationBatch, Ineligible, type AutomationRecord } from './review-automation';
 import {
@@ -14,6 +14,25 @@ import {
 import { findingsDigest } from './review-preparation';
 
 describe('review automation in a worktree', () => {
+  test.each([
+    ['owner', fixture],
+    ['linked', worktreeFixture],
+  ] as const)(
+    'releases the claim when the %s session refuses the prompt before submission',
+    async (_placement, create) => {
+      const f = create({
+        submit: async () => {
+          throw new PromptRefused('Session archived');
+        },
+      });
+      expect(await f.automation.selectAutomatic(item)).toBe(true);
+      await f.settled();
+      expect(f.record()).toMatchObject({ state: 'failed', reason: 'Session archived' });
+      expect(f.claim()).toBeUndefined();
+      expect(f.redelivered).toEqual([item.id]);
+    },
+  );
+
   test('runs a batch whose checkout is elsewhere in a linked session, for its owner', async () => {
     const f = worktreeFixture();
     expect(await f.automation.selectAutomatic(item)).toBe(true);

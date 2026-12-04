@@ -15,6 +15,9 @@ export interface ExecutionSource {
 
 export class EnvironmentUncertain extends Error {}
 
+// A submission refused before sending a prompt can safely release its execution claim.
+export class PromptRefused extends Error {}
+
 export interface StartContext {
   pending: (item: FeedbackItem) => Promise<void>;
   rules: () => Promise<readonly AutomationRule[]>;

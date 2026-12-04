@@ -4,7 +4,7 @@ import type {
   ExecutionSource,
   StartContext,
 } from './automation-environment';
-import { EnvironmentUncertain } from './automation-environment';
+import { EnvironmentUncertain, PromptRefused } from './automation-environment';
 import type { AutomationRecord, ExecutionOutcome, LinkedRecord } from './review-automation';
 import { Ineligible } from './review-automation';
 import { isJobFailure } from './job-investigation';
@@ -346,7 +346,9 @@ export function createLocalEnvironment(input: {
       const sessionID = prepared(record).sessionID;
       const linked = await ctx.session.get({ sessionID });
       if (linked.time?.archived !== undefined)
-        throw new Error("The linked session was archived, so Forgekeeper couldn't start its turn.");
+        throw new PromptRefused(
+          "The linked session was archived, so Forgekeeper couldn't start its turn.",
+        );
       await ctx.session.prompt({
         sessionID,
         id: record.messageID,
