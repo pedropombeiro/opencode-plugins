@@ -1,0 +1,41 @@
+{
+  "name": "opencode-model-prices",
+  "version": "0.0.0",
+  "description": "OpenCode CLI plugin that toasts the current model's token pricing or GitLab Duo credit rate on switch",
+  "author": {
+    "name": "Pedro Pombeiro",
+    "email": "pedropombeiro@users.noreply.github.com"
+  },
+  "type": "module",
+  "exports": {
+    "./tui": {
+      "default": "./dist/tui.js"
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pedropombeiro/opencode-plugins.git",
+    "directory": "packages/model-prices"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "files": [
+    "dist",
+    "LICENSE"
+  ],
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "model",
+    "pricing",
+    "tokens",
+    "gitlab-duo",
+    "credits"
+  ],
+  "license": "MIT",
+  "peerDependencies": {
+    "@opencode/plugin": "^2.0.0",
+    "solid-js": ">=1.9.0"
+  }
+}

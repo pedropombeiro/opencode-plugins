@@ -24,6 +24,9 @@
     },
     "packages/vent": {
       "component": "opencode-vent"
+    },
+    "packages/model-prices": {
+      "component": "opencode-model-prices"
     }
   },
   "include-v-in-tag": false,

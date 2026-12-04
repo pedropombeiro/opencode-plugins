@@ -49,7 +49,7 @@
     },
     "packages/forgekeeper": {
       "name": "opencode-forgekeeper",
-      "version": "6.6.0",
+      "version": "6.7.0",
       "peerDependencies": {
         "@opencode/plugin": "^2.3.0",
         "@opentui/core": ">=0.7.0",
@@ -59,14 +59,22 @@
     },
     "packages/homeassistant": {
       "name": "opencode-homeassistant",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "peerDependencies": {
         "@opencode/plugin": "^2.2.0",
       },
     },
+    "packages/model-prices": {
+      "name": "opencode-model-prices",
+      "version": "0.0.0",
+      "peerDependencies": {
+        "@opencode/plugin": "^2.0.0",
+        "solid-js": ">=1.9.0",
+      },
+    },
     "packages/session-finder": {
       "name": "opencode-session-finder",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "peerDependencies": {
         "@opencode/plugin": "^2.3.0",
         "@opentui/core": ">=0.7.0",
@@ -903,6 +911,8 @@
     "opencode-forgekeeper": ["opencode-forgekeeper@workspace:packages/forgekeeper"],
 
     "opencode-homeassistant": ["opencode-homeassistant@workspace:packages/homeassistant"],
+
+    "opencode-model-prices": ["opencode-model-prices@workspace:packages/model-prices"],
 
     "opencode-session-finder": ["opencode-session-finder@workspace:packages/session-finder"],
 
