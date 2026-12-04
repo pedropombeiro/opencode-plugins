@@ -212,4 +212,216 @@ describe('createModelPricesPlugin', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  test('prefers model.id over model.modelID for alias variants', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'model-prices-alias-'));
+    const cachePath = join(dir, 'duo-credits.json');
+    try {
+      let effect: (() => void) | undefined;
+      const plugin = createModelPricesPlugin({
+        createRoot: ((fn: (dispose: () => void) => () => void) => fn(() => {})) as never,
+        createEffect: ((run: () => void) => {
+          effect = run;
+          run();
+        }) as never,
+        createStore: ({ signal } = {}) =>
+          createDuoCreditsStore({
+            cachePath,
+            signal,
+            fetchDocs: async () => undefined,
+          }),
+      });
+
+      let current = { providerID: 'google-vertex', modelID: 'claude-fable-5-2@default-fast' };
+      const toasts: Array<{
+        title?: string;
+        message: string;
+        variant?: string;
+        duration?: number;
+      }> = [];
+      const models = [
+        {
+          id: 'claude-fable-5-2@default',
+          providerID: 'google-vertex',
+          modelID: 'claude-fable-5-2@default',
+          name: 'Claude Fable 5.2',
+          cost: [{ input: 8, output: 40, cache: { read: 0.2, write: 10 } }],
+        },
+        {
+          id: 'claude-fable-5-2@default-fast',
+          providerID: 'google-vertex',
+          modelID: 'claude-fable-5-2@default',
+          name: 'Claude Fable 5.2 Fast',
+          cost: [{ input: 16, output: 80, cache: { read: 0.4, write: 20 } }],
+        },
+      ];
+
+      const cleanup = (await plugin.setup({
+        location: { directory: '/repo' },
+        ui: {
+          model: { current: () => current },
+          toast: { show: (toast: (typeof toasts)[number]) => toasts.push(toast) },
+        },
+        data: {
+          location: {
+            default: () => ({ directory: '/repo' }),
+            model: { list: () => models, sync: async () => {} },
+          },
+        },
+      } as unknown as Plugin.Context)) as () => void;
+
+      expect(toasts.at(-1)).toEqual({
+        title: 'Claude Fable 5.2 Fast · $/1M tokens',
+        message: 'input       $16\noutput      $80\ncache read  $0.4\ncache write $20',
+        variant: 'info',
+        duration: 5000,
+      });
+
+      current = { providerID: 'google-vertex', modelID: 'claude-fable-5-2@default' };
+      effect!();
+      expect(toasts.at(-1)).toEqual({
+        title: 'Claude Fable 5.2 · $/1M tokens',
+        message: 'input       $8\noutput      $40\ncache read  $0.2\ncache write $10',
+        variant: 'info',
+        duration: 5000,
+      });
+
+      cleanup();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('re-toasts pricing once model list syncs after missing initial lookup', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'model-prices-sync-'));
+    const cachePath = join(dir, 'duo-credits.json');
+    try {
+      let effect: (() => void) | undefined;
+      const plugin = createModelPricesPlugin({
+        createRoot: ((fn: (dispose: () => void) => () => void) => fn(() => {})) as never,
+        createEffect: ((run: () => void) => {
+          effect = run;
+          run();
+        }) as never,
+        createStore: ({ signal } = {}) =>
+          createDuoCreditsStore({
+            cachePath,
+            signal,
+            fetchDocs: async () => undefined,
+          }),
+      });
+
+      let current = { providerID: 'google-vertex', modelID: 'claude-opus-5-5@default' };
+      const toasts: Array<{
+        title?: string;
+        message: string;
+        variant?: string;
+        duration?: number;
+      }> = [];
+      let models:
+        | Array<{
+            id: string;
+            providerID: string;
+            modelID: string;
+            name: string;
+            cost?: Array<{
+              input: number;
+              output: number;
+              cache?: { read?: number; write?: number };
+            }>;
+          }>
+        | undefined;
+      let resolveSync!: () => void;
+      let syncCalls = 0;
+
+      const cleanup = (await plugin.setup({
+        location: { directory: '/repo' },
+        ui: {
+          model: { current: () => current },
+          toast: { show: (toast: (typeof toasts)[number]) => toasts.push(toast) },
+        },
+        data: {
+          location: {
+            default: () => ({ directory: '/repo' }),
+            model: {
+              list: () => models,
+              sync: () => {
+                syncCalls += 1;
+                return new Promise<void>((resolve) => {
+                  resolveSync = resolve;
+                });
+              },
+            },
+          },
+        },
+      } as unknown as Plugin.Context)) as () => void;
+
+      expect(toasts).toHaveLength(1);
+      expect(toasts[0]).toEqual({
+        title: 'google-vertex/claude-opus-5-5@default',
+        message: 'No pricing data available',
+        variant: 'info',
+        duration: 5000,
+      });
+      expect(syncCalls).toBe(1);
+
+      // Reactive update arrives before sync promise settles: shows price once.
+      models = [
+        {
+          id: 'claude-opus-5-5@default',
+          providerID: 'google-vertex',
+          modelID: 'claude-opus-5-5@default',
+          name: 'Claude Opus 5.5',
+          cost: [{ input: 4, output: 20, cache: { read: 0.2, write: 5 } }],
+        },
+      ];
+      effect!();
+      expect(toasts).toHaveLength(2);
+      expect(toasts[1]).toEqual({
+        title: 'Claude Opus 5.5 · $/1M tokens',
+        message: 'input       $4\noutput      $20\ncache read  $0.2\ncache write $5',
+        variant: 'info',
+        duration: 5000,
+      });
+
+      // Resolving sync afterward does not duplicate the toast.
+      resolveSync();
+      await Bun.sleep(10);
+      expect(toasts).toHaveLength(2);
+
+      // Subsequent reactive re-runs for a model with genuinely missing pricing do not re-toast or re-sync.
+      current = { providerID: 'claude-agent', modelID: 'opus' };
+      effect!();
+      expect(toasts).toHaveLength(3);
+      expect(syncCalls).toBe(2);
+      effect!();
+      expect(toasts).toHaveLength(3);
+      expect(syncCalls).toBe(2);
+
+      // When sync resolves with populated cost (even without an effect re-run), it updates the toast.
+      models = [
+        ...models,
+        {
+          id: 'opus',
+          providerID: 'claude-agent',
+          modelID: 'opus',
+          name: 'Opus 5.5',
+          cost: [{ input: 4, output: 20, cache: { read: 0.2, write: 5 } }],
+        },
+      ];
+      resolveSync();
+      await Bun.sleep(10);
+      expect(toasts).toHaveLength(4);
+      expect(toasts[3]).toEqual({
+        title: 'Opus 5.5 · $/1M tokens',
+        message: 'input       $4\noutput      $20\ncache read  $0.2\ncache write $5',
+        variant: 'info',
+        duration: 5000,
+      });
+
+      cleanup();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

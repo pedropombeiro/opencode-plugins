@@ -9,10 +9,44 @@ import type { Plugin } from '@opencode/plugin/tui';
 import { createEffect, createRoot } from 'solid-js';
 import { createDuoCreditsStore, formatDuoCreditsToast } from './duo-credits.ts';
 
+type ModelEntry = NonNullable<
+  ReturnType<Plugin.Context['data']['location']['model']['list']>
+>[number];
+type ModelCostEntry = NonNullable<ModelEntry['cost']>[number];
+
 export function formatPrice(value: number | undefined | null): string {
   if (value === undefined || value === null) return '$0';
   if (value >= 10) return `$${value.toFixed(0)}`;
   return `$${value.toFixed(2).replace(/\.?0+$/, '')}`;
+}
+
+function findModel(
+  models: readonly ModelEntry[] | undefined,
+  providerID: string,
+  modelID: string,
+): ModelEntry | undefined {
+  if (!models) return undefined;
+  return (
+    models.find((m) => m.providerID === providerID && m.id === modelID) ??
+    models.find((m) => m.providerID === providerID && m.modelID === modelID)
+  );
+}
+
+function formatCostToast(name: string, cost: ModelCostEntry): { title: string; message: string } {
+  const rows: Array<[string, number | undefined | null]> = [
+    ['input', cost.input],
+    ['output', cost.output],
+    ['cache read', cost.cache?.read],
+    ['cache write', cost.cache?.write],
+  ];
+  // One line per item; the toast text node renders "\n" as a line break.
+  const lines = rows
+    .filter(([label, value]) => !label.startsWith('cache') || Boolean(value))
+    .map(([label, value]) => `${label.padEnd(12)}${formatPrice(value)}`);
+  return {
+    title: `${name} · $/1M tokens`,
+    message: lines.join('\n'),
+  };
 }
 
 export interface ModelPricesDependencies {
@@ -30,6 +64,7 @@ export function createModelPricesPlugin(deps: ModelPricesDependencies = {}): Plu
     id: 'opencode-model-prices',
     setup(context) {
       let lastKey: string | undefined;
+      let lastShownMissing = false;
       let disposed = false;
       const controller = new AbortController();
       const duoCredits = createStore({ signal: controller.signal });
@@ -44,13 +79,25 @@ export function createModelPricesPlugin(deps: ModelPricesDependencies = {}): Plu
           const modelID = current?.modelID;
           if (!providerID || !modelID) return;
           const key = `${providerID}/${modelID}`;
-          if (key === lastKey) return;
-          lastKey = key;
 
           const location = context.location ?? context.data.location.default();
-          const model = context.data.location.model
-            .list(location)
-            ?.find((m) => m.providerID === providerID && m.modelID === modelID);
+          const model = findModel(context.data.location.model.list(location), providerID, modelID);
+
+          if (key === lastKey) {
+            if (!lastShownMissing) return;
+            const cost = model?.cost?.[0];
+            if (!cost) return;
+            lastShownMissing = false;
+            context.ui.toast.show({
+              ...formatCostToast(model.name ?? key, cost),
+              variant: 'info',
+              duration: 5000,
+            });
+            return;
+          }
+
+          lastKey = key;
+          lastShownMissing = false;
           const name = model?.name ?? key;
 
           if (providerID === 'gitlab') {
@@ -73,27 +120,43 @@ export function createModelPricesPlugin(deps: ModelPricesDependencies = {}): Plu
           }
 
           const cost = model?.cost?.[0];
-          let message: string;
-          let title = name;
           if (cost) {
-            const rows: Array<[string, number | undefined | null]> = [
-              ['input', cost.input],
-              ['output', cost.output],
-              ['cache read', cost.cache?.read],
-              ['cache write', cost.cache?.write],
-            ];
-            // One line per item; the toast text node renders "\n" as a line break.
-            const lines = rows
-              .filter(([label, value]) => !label.startsWith('cache') || Boolean(value))
-              .map(([label, value]) => `${label.padEnd(12)}${formatPrice(value)}`);
-            message = lines.join('\n');
-            title = `${name} · $/1M tokens`;
-          } else {
-            message = 'No pricing data available';
-            void context.data.location.model.sync(location);
+            context.ui.toast.show({
+              ...formatCostToast(name, cost),
+              variant: 'info',
+              duration: 5000,
+            });
+            return;
           }
 
-          context.ui.toast.show({ title, message, variant: 'info', duration: 5000 });
+          lastShownMissing = true;
+          context.ui.toast.show({
+            title: name,
+            message: 'No pricing data available',
+            variant: 'info',
+            duration: 5000,
+          });
+          void context.data.location.model
+            .sync(location)
+            .then(() => {
+              if (disposed || lastKey !== key || !lastShownMissing) return;
+              const synced = findModel(
+                context.data.location.model.list(location),
+                providerID,
+                modelID,
+              );
+              const syncedCost = synced?.cost?.[0];
+              if (!syncedCost) return;
+              lastShownMissing = false;
+              context.ui.toast.show({
+                ...formatCostToast(synced?.name ?? name, syncedCost),
+                variant: 'info',
+                duration: 5000,
+              });
+            })
+            .catch(() => {
+              // Model sync failures are non-fatal; the missing-pricing toast is already shown.
+            });
         });
         return () => {
           disposed = true;
