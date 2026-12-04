@@ -79,11 +79,22 @@ export function createLiveStatus(options: {
   };
 }
 
+const rpcUnavailable = (error: unknown) =>
+  typeof error === 'object' &&
+  error !== null &&
+  (error as { type?: unknown }).type === 'rpc.unavailable';
+
+const UNAVAILABLE_RETRIES = 10;
+const UNAVAILABLE_RETRY_DELAY = 1000;
+
 export function createFeedbackLoader(options: {
   load: (directory: string) => Promise<InboxState>;
   changed: (directory: string, state: InboxState) => void;
   failed: (directory: string, error: string) => void;
+  wait?: (ms: number) => Promise<void>;
 }) {
+  const wait =
+    options.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const requests = new Map<string, number>();
   let generation = 0;
   const reload = async (directory: string): Promise<InboxState | undefined> => {
@@ -91,13 +102,21 @@ export function createFeedbackLoader(options: {
     requests.set(directory, request);
     const current = generation;
     const latest = () => current === generation && requests.get(directory) === request;
-    try {
-      const state = await options.load(directory);
-      if (latest()) options.changed(directory, state);
-      return state;
-    } catch (error) {
-      if (latest()) options.failed(directory, errorMessage(error));
-      return undefined;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const state = await options.load(directory);
+        if (latest()) options.changed(directory, state);
+        return state;
+      } catch (error) {
+        // While OpenCode starts, the terminal part can call before the server part registers its
+        // RPC. Retry for a few seconds before reporting it.
+        if (rpcUnavailable(error) && attempt < UNAVAILABLE_RETRIES && latest()) {
+          await wait(UNAVAILABLE_RETRY_DELAY);
+          if (latest()) continue;
+        }
+        if (latest()) options.failed(directory, errorMessage(error));
+        return undefined;
+      }
     }
   };
   return {
