@@ -4,6 +4,8 @@ An [OpenCode](https://opencode.ai) plugin that exposes a `vent` tool and a `reso
 agents can record and resolve tooling, documentation, skill, permission, and workflow frictions
 encountered during routine work.
 
+![Demo: the agent finds no test setup, records the friction with the vent tool, and the entry appears in a local Markdown file.](https://raw.githubusercontent.com/pedropombeiro/opencode-plugins/main/packages/vent/images/demo.gif)
+
 Requires OpenCode 2.4 or later.
 
 ## How it works
@@ -35,6 +37,8 @@ Requires OpenCode 2.4 or later.
 - **GitHub destinations** require [`gh`](https://cli.github.com) on `$PATH`, authenticated with
   the target GitHub host.
 - **File destinations** write directly to the local filesystem and need no external CLI.
+- **[Change requests](#change-requests)** need `gh` or `glab` authenticated with the forge that
+  hosts the repository being fixed, for any destination type, including file destinations.
 
 ## Installation
 
