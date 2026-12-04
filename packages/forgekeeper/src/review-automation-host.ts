@@ -3,7 +3,7 @@
 // coding turn ended.
 import type { Plugin } from '@opencode/plugin';
 import { inspectGitLabPipeline } from './adapters/gitlab/pipeline-investigation';
-import { environmentProvider, type StartContext } from './automation-environment';
+import { environmentProvider, PromptRefused, type StartContext } from './automation-environment';
 import {
   isApproval,
   isApprovalFollowUp,
@@ -598,6 +598,10 @@ export function createAutomationHost(
     },
     finish: async (record, expected) => {
       if (env.closing()) throw new Error('The plugin stopped');
+      if (expected.state === 'running' && record.execution && record.startedAt !== undefined) {
+        const provider = environmentProvider(environments, record);
+        await provider.finalize?.(record).catch(() => {});
+      }
       return claims.records.finish(record, expected);
     },
     async status(item, record) {
@@ -656,7 +660,7 @@ export function createAutomationHost(
       // refuse rather than start a turn there.
       const owner = await ctx.session.get({ sessionID: record.item.sessionID });
       if (owner.time?.archived !== undefined)
-        throw new Error(
+        throw new PromptRefused(
           "The session was archived, so Forgekeeper couldn't deliver the update there.",
         );
       let forgekeeper: 'job-investigate' | 'review-approval' | 'review-unblock' | 'review-prepare' =
@@ -843,6 +847,39 @@ export function createAutomationHost(
     // when nothing in them would be lost. See `sweepWorktrees`.
     async sweep(): Promise<string[]> {
       return (await Promise.all(environments.providers.map((provider) => provider.sweep()))).flat();
+    },
+
+    // Inspects leftover Forgekeeper worktrees across providers for `/forge-cleanup`.
+    async inspectWorktrees() {
+      const results = await Promise.all(
+        environments.providers.map((provider) => provider.inspectWorktrees?.() ?? []),
+      );
+      return results.flat();
+    },
+
+    // Force-removes explicitly confirmed Forgekeeper worktrees across providers.
+    async removeWorktrees(directories: readonly string[]) {
+      const removed: string[] = [];
+      const archivedSessions: string[] = [];
+      const needsClientArchive: string[] = [];
+      const sessionDirectories: Record<string, string> = {};
+      const failed: Array<{ directory: string; reason: string }> = [];
+      for (const provider of environments.providers) {
+        if (!provider.removeWorktrees) continue;
+        const result = await provider.removeWorktrees(directories);
+        removed.push(...result.removed);
+        archivedSessions.push(...result.archivedSessions);
+        if (result.needsClientArchive) needsClientArchive.push(...result.needsClientArchive);
+        if (result.sessionDirectories) Object.assign(sessionDirectories, result.sessionDirectories);
+        failed.push(...result.failed);
+      }
+      return {
+        removed,
+        archivedSessions,
+        ...(needsClientArchive.length > 0 ? { needsClientArchive } : {}),
+        ...(Object.keys(sessionDirectories).length > 0 ? { sessionDirectories } : {}),
+        failed,
+      };
     },
 
     // Injects stored automation data into the session's outgoing requests once

@@ -55,15 +55,23 @@ import { mapLimit } from './limit';
 import { showNotice } from './notice';
 import { ForgeSessionRpc, type CleanupProgress, type EventData } from './rpc';
 import {
+  applySessionCleanupToScan,
+  applyWorktreeCleanupToScan,
   cleanupReadyOf,
   formatCleanupFailures,
   formatCleanupProgress,
   formatCleanupSubtitle,
+  formatWorktreeCleanupFailures,
+  formatWorktreeCleanupSubtitle,
+  formatWorktreeConfirmSummary,
   worktreeLabel,
+  worktreeNeedsForceConfirm,
   type CleanupCandidate,
   type CleanupProgressEvent,
   type CleanupResult,
   type CleanupScanResult,
+  type WorktreeCleanupCandidate,
+  type WorktreeCleanupResult,
 } from './session-cleanup';
 import type { Place } from './status-client';
 import type { Repository } from './git';
@@ -93,6 +101,8 @@ const CSS = `
 .fk-cleanup-title:hover { text-decoration: underline; }
 .fk-cleanup-meta { font-size: 12px; color: var(--v2-text-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fk-cleanup-footer { display: flex; align-items: center; gap: 8px; }
+.fk-cleanup-confirm { border: 1px solid var(--v2-border-border-muted); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 8px; }
+.fk-cleanup-confirm-actions { display: flex; gap: 6px; justify-content: flex-end; }
 `;
 
 const STATUS_TAB = 'status';
@@ -232,6 +242,7 @@ export default Plugin.define({
         const archived: string[] = [];
         const alreadyArchived: string[] = [];
         const failed: CleanupResult['failed'][number][] = [];
+        const sweptWorktrees: string[] = [];
         for (let i = 0; i < sessionIDs.length; i += 500) {
           const chunk = sessionIDs.slice(i, i + 500);
           const part = (await rpc().cleanupSessions(
@@ -241,6 +252,7 @@ export default Plugin.define({
           archived.push(...part.archived);
           alreadyArchived.push(...part.alreadyArchived);
           failed.push(...part.failed);
+          if (part.sweptWorktrees) sweptWorktrees.push(...part.sweptWorktrees);
           const pendingClientArchive = part.needsClientArchive ?? [];
           if (pendingClientArchive.length > 0) {
             let checked = 0;
@@ -273,10 +285,16 @@ export default Plugin.define({
               archived.push(...finalized.archived);
               alreadyArchived.push(...finalized.alreadyArchived);
               failed.push(...finalized.failed);
+              if (finalized.sweptWorktrees) sweptWorktrees.push(...finalized.sweptWorktrees);
             }
           }
         }
-        const result: CleanupResult = { archived, alreadyArchived, failed };
+        const result: CleanupResult = {
+          archived,
+          alreadyArchived,
+          failed,
+          ...(sweptWorktrees.length > 0 ? { sweptWorktrees: [...new Set(sweptWorktrees)] } : {}),
+        };
         closeCleanedTabs([...result.archived, ...result.alreadyArchived]);
         if (result.archived.length > 0) {
           const count = result.archived.length;
@@ -302,6 +320,53 @@ export default Plugin.define({
           });
         }
         return result;
+      } catch (error) {
+        ctx.toast.show({
+          title: errorMessage(error),
+          variant: 'error',
+        });
+        return undefined;
+      }
+    }
+
+    async function runWorktreeCleanup(
+      directory: string,
+      directories: string[],
+    ): Promise<WorktreeCleanupResult | undefined> {
+      try {
+        const result = (await rpc().cleanupWorktrees(
+          { directories, allowClientArchive: true },
+          at(directory),
+        )) as WorktreeCleanupResult;
+        const clientArchived: string[] = [];
+        if (result.needsClientArchive?.length) {
+          await mapLimit(result.needsClientArchive, 8, async (sessionID) => {
+            try {
+              await ctx.client.session.update({ sessionID, archived: true });
+              clientArchived.push(sessionID);
+            } catch {
+              // Best effort: the worktree itself is already removed.
+            }
+          });
+        }
+        const allArchivedSessions = [...result.archivedSessions, ...clientArchived];
+        closeCleanedTabs(allArchivedSessions);
+        if (result.removed.length > 0) {
+          const count = result.removed.length;
+          ctx.toast.show({
+            title:
+              count === 1
+                ? 'Removed 1 Forgekeeper worktree.'
+                : `Removed ${count} Forgekeeper worktrees.`,
+          });
+        }
+        if (result.failed.length > 0) {
+          ctx.toast.show({
+            title: formatWorktreeCleanupFailures(result.failed),
+            variant: 'error',
+          });
+        }
+        return { ...result, archivedSessions: allArchivedSessions };
       } catch (error) {
         ctx.toast.show({
           title: errorMessage(error),
@@ -779,6 +844,9 @@ export default Plugin.define({
     function CleanupDialog(props: { directory: string; close: () => void }) {
       const [loading, setLoading] = createSignal(true);
       const [cleaningID, setCleaningID] = createSignal<string | undefined>();
+      const [confirmWorktrees, setConfirmWorktrees] = createSignal<
+        WorktreeCleanupCandidate[] | undefined
+      >();
       const [error, setError] = createSignal<string | undefined>();
       const [progress, setProgress] = createSignal<CleanupProgressEvent | undefined>();
       const [scan, setScan] = createSignal<CleanupScanResult>({
@@ -824,6 +892,8 @@ export default Plugin.define({
       void load();
 
       const candidates = () => scan().candidates;
+      const worktrees = () => scan().worktrees ?? [];
+      const removableWorktrees = createMemo(() => worktrees().filter((item) => item.removable));
       const openTabIDs = createMemo(
         () =>
           new Set(
@@ -853,17 +923,53 @@ export default Plugin.define({
           const result = await runSessionCleanup(props.directory, ids, scanID, setProgress);
           const doneIDs = [...(result?.archived ?? []), ...(result?.alreadyArchived ?? [])];
           if (doneIDs.length) {
-            const archivedSet = new Set(doneIDs);
-            const remaining = candidates().filter(
-              (candidate) => !archivedSet.has(candidate.sessionID),
-            );
-            setScan((prev) => ({ ...prev, candidates: remaining }));
-            if (remaining.length === 0) props.close();
+            const next = applySessionCleanupToScan(scan(), doneIDs, result?.sweptWorktrees);
+            setScan(next);
+            if (next.candidates.length === 0 && (next.worktrees?.length ?? 0) === 0) props.close();
           }
         } finally {
           setCleaningID(undefined);
           setProgress(undefined);
         }
+      };
+
+      const executeWorktreeCleanup = async (
+        targets: readonly WorktreeCleanupCandidate[],
+        key: string,
+      ) => {
+        if (cleaningID()) return;
+        setConfirmWorktrees(undefined);
+        setCleaningID(key);
+        try {
+          const result = await runWorktreeCleanup(
+            props.directory,
+            targets.map((item) => item.directory),
+          );
+          if (result && (result.removed.length > 0 || result.archivedSessions.length > 0)) {
+            const next = applyWorktreeCleanupToScan(
+              scan(),
+              result.removed,
+              result.archivedSessions,
+            );
+            setScan(next);
+            if (next.candidates.length === 0 && (next.worktrees?.length ?? 0) === 0) props.close();
+          }
+        } finally {
+          setCleaningID(undefined);
+        }
+      };
+
+      const requestWorktreeCleanup = (
+        targets: readonly WorktreeCleanupCandidate[],
+        key: string,
+      ) => {
+        const removable = targets.filter((item) => item.removable);
+        if (removable.length === 0) return;
+        if (removable.some(worktreeNeedsForceConfirm)) {
+          setConfirmWorktrees(removable);
+          return;
+        }
+        void executeWorktreeCleanup(removable, key);
       };
 
       const forge = createMemo(() => forgeFor(props.directory));
@@ -873,7 +979,7 @@ export default Plugin.define({
       const fallbackMessage = () => {
         if (loading()) return formatCleanupProgress(progress(), 'scan', forge());
         if (scan().enabled) {
-          return `No sessions with all ${plural()} merged or tracked issues closed.`;
+          return `No sessions with all ${plural()} merged or tracked issues closed, and no leftover Forgekeeper worktrees.`;
         }
         return `${noun()} status is off. Enable options.status in opencode.json to use this command.`;
       };
@@ -913,10 +1019,35 @@ export default Plugin.define({
         );
       };
 
+      const renderWorktreeRow = (worktree: WorktreeCleanupCandidate) => {
+        const key = `worktree:${worktree.directory}`;
+        return (
+          <div class="fk-cleanup-row">
+            <div class="fk-cleanup-main">
+              <div class="fk-cleanup-title">{worktree.name}</div>
+              <div class="fk-cleanup-meta">{formatWorktreeCleanupSubtitle(worktree)}</div>
+            </div>
+            <ui.Button
+              size="small"
+              icon="trash"
+              busy={cleaningID() === key}
+              disabled={loading() || cleaningID() !== undefined || !worktree.removable}
+              onClick={() => requestWorktreeCleanup([worktree], key)}
+            >
+              Remove
+            </ui.Button>
+          </div>
+        );
+      };
+
       return (
         <ui.Dialog
-          title="Clean up finished sessions"
-          description={`Archive idle sessions whose ${plural()} have merged or tracked issues have closed, and close their open tabs.`}
+          title={
+            worktrees().length > 0
+              ? 'Clean up finished sessions & worktrees'
+              : 'Clean up finished sessions'
+          }
+          description={`Archive idle sessions whose ${plural()} have merged or tracked issues have closed, and remove leftover Forgekeeper worktrees.`}
           size="large"
           footer={
             <div class="fk-cleanup-footer">
@@ -925,10 +1056,24 @@ export default Plugin.define({
                 icon="refresh"
                 busy={loading()}
                 disabled={cleaningID() !== undefined}
-                onClick={() => void load()}
+                onClick={() => {
+                  setConfirmWorktrees(undefined);
+                  void load();
+                }}
               >
                 Refresh
               </ui.Button>
+              <Show when={removableWorktrees().length > 0}>
+                <ui.Button
+                  size="small"
+                  icon="trash"
+                  busy={cleaningID() === 'all-worktrees'}
+                  disabled={loading() || cleaningID() !== undefined}
+                  onClick={() => requestWorktreeCleanup(removableWorktrees(), 'all-worktrees')}
+                >
+                  {`Remove worktrees (${removableWorktrees().length})`}
+                </ui.Button>
+              </Show>
               <Show when={candidates().length > 0}>
                 <ui.Button
                   size="small"
@@ -943,7 +1088,9 @@ export default Plugin.define({
                     )
                   }
                 >
-                  {`Clean up all (${candidates().length})`}
+                  {worktrees().length > 0
+                    ? `Clean up sessions (${candidates().length})`
+                    : `Clean up all (${candidates().length})`}
                 </ui.Button>
               </Show>
             </div>
@@ -958,11 +1105,45 @@ export default Plugin.define({
                 {`Skipped ${scan().skippedErrors} session${scan().skippedErrors === 1 ? '' : 's'} whose target status could not be verified.`}
               </div>
             </Show>
+            <Show when={confirmWorktrees()}>
+              {(pending: () => WorktreeCleanupCandidate[]) => (
+                <div class="fk-cleanup-confirm">
+                  <div class="fk-warning">{formatWorktreeConfirmSummary(pending())}</div>
+                  <div class="fk-cleanup-confirm-actions">
+                    <ui.Button
+                      size="small"
+                      disabled={cleaningID() !== undefined}
+                      onClick={() => setConfirmWorktrees(undefined)}
+                    >
+                      Cancel
+                    </ui.Button>
+                    <ui.Button
+                      size="small"
+                      variant="contrast"
+                      icon="trash"
+                      disabled={cleaningID() !== undefined}
+                      onClick={() =>
+                        void executeWorktreeCleanup(
+                          pending(),
+                          pending().length === 1
+                            ? `worktree:${pending()[0].directory}`
+                            : 'all-worktrees',
+                        )
+                      }
+                    >
+                      {pending().length === 1
+                        ? 'Remove worktree'
+                        : `Remove ${pending().length} worktrees`}
+                    </ui.Button>
+                  </div>
+                </div>
+              )}
+            </Show>
             <Show when={cleaningID() !== undefined && progress()}>
               <div class="fk-muted">{formatCleanupProgress(progress(), 'cleanup', forge())}</div>
             </Show>
             <Show
-              when={!loading() && candidates().length > 0}
+              when={!loading() && (candidates().length > 0 || worktrees().length > 0)}
               fallback={
                 <Show when={!error()}>
                   <div class="fk-muted">{fallbackMessage()}</div>
@@ -980,6 +1161,10 @@ export default Plugin.define({
                     </>
                   )}
                 </For>
+                <Show when={worktrees().length > 0}>
+                  <div class="fk-cleanup-group">Forgekeeper worktrees</div>
+                  <For each={worktrees()}>{(worktree) => renderWorktreeRow(worktree)}</For>
+                </Show>
               </div>
             </Show>
           </div>

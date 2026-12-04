@@ -30,6 +30,18 @@ interface WorktreeFields {
   // The random part of the requested name, unique to one creation, so what
   // a creation left is never confused with another worktree.
   creation?: string;
+  // Commit SHAs Forgekeeper itself checked out in this worktree, so cleanup
+  // can tell that no local commits were made even after a rebase or squash.
+  knownHeads?: string[];
+  // SHA-256 digest of the working tree left by Forgekeeper's own linked turns
+  // ('' when clean). Used to auto-sweep untouched prepared fixes after merge/close.
+  preparedDiffHash?: string;
+  // Identifier of the currently admitted linked attempt (`batch:messageID`),
+  // proving `recordWorktreeTurnStart` verified the tree before this turn ran.
+  activeAttempt?: string;
+  // Set once unexpected (non-Forgekeeper) dirty changes are seen before a
+  // linked turn starts, permanently disabling automatic force-removal.
+  externalChanges?: boolean;
 }
 
 // The intent to create a worktree, recorded before OpenCode creates it, so a
@@ -259,6 +271,11 @@ export function createReviewClaims(
           )
           .get(directory);
         return row ? JSON.parse(row.value) : undefined;
+      },
+      // Whether a live attempt or removal currently holds the directory lock.
+      async active(directory: string): Promise<boolean> {
+        const current = lockOf(directory);
+        return !!current && !staleLock(current.value);
       },
       async release(holder: { batch: string; messageID?: string }) {
         releaseLocks(holder);

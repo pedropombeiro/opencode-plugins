@@ -33,6 +33,7 @@ import {
   type CleanupScanResult,
   type ListedSession,
   type SessionPage,
+  type WorktreeCleanupCandidate,
 } from './session-cleanup';
 import type { Target } from './target';
 
@@ -360,6 +361,7 @@ export async function runSessionCleanupCandidates(options: {
   signal?: AbortSignal;
   storedTargets: (sessionID: string) => Promise<Target[]>;
   inboxList: () => Promise<InboxState>;
+  inspectWorktrees?: () => Promise<WorktreeCleanupCandidate[]>;
   cleanupProgress?: (progress: CleanupProgress) => void;
 }): Promise<CleanupScanResult> {
   const { ctx, projectID, directory, forges, scanID, signal, storedTargets, inboxList } = options;
@@ -375,7 +377,7 @@ export async function runSessionCleanupCandidates(options: {
   };
   let scannedSessionsPromise: Promise<Array<{ key: string; value: unknown }>> | undefined;
   const getScannedSessions = () => (scannedSessionsPromise ??= scanAll(ctx.storage, 'sessions/'));
-  return scanCleanupCandidates({
+  const scan = await scanCleanupCandidates({
     projectID,
     directory,
     forges,
@@ -410,6 +412,10 @@ export async function runSessionCleanupCandidates(options: {
       return state ? sessionItems(state, sessionID).length : 0;
     },
   });
+  if (signal?.aborted || !options.inspectWorktrees) return scan;
+  emitProgress({ phase: 'worktrees', checked: 0, total: 0 });
+  const worktrees = await options.inspectWorktrees().catch(() => []);
+  return worktrees.length > 0 ? { ...scan, worktrees } : scan;
 }
 
 export async function runSessionCleanup(options: {

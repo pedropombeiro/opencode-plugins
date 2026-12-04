@@ -15,8 +15,12 @@ import { PLUGIN_ID } from './plugin-id';
 import {
   CREATION_TIME,
   inCheckout,
+  inspectWorktrees,
   REMOVAL_TIME,
   prepareWorktree,
+  recordWorktreeTurnEnd,
+  recordWorktreeTurnStart,
+  removeWorktrees,
   sweepWorktrees,
   worktreeMismatch,
   type SweepDependencies,
@@ -72,7 +76,7 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-const head = () => git(main, 'rev-parse', 'feature');
+const head = (ref = 'feature') => git(main, 'rev-parse', ref);
 
 async function request(overrides: Partial<WorktreeRequest> = {}): Promise<WorktreeRequest> {
   return {
@@ -118,6 +122,7 @@ function fixture(sessions: Record<string, DirectorySession[]> = {}) {
   const claims = createReviewClaims(':memory:');
   const created: string[] = [];
   const removed: string[] = [];
+  const removedCalls: Array<{ directory: string; force: boolean }> = [];
   let failCreate = false;
   let beforeCreate: (name: string) => Promise<void> | void = () => {};
   const deps: WorktreeDependencies = {
@@ -138,6 +143,7 @@ function fixture(sessions: Record<string, DirectorySession[]> = {}) {
       async remove({ directory, force }) {
         await git(main, 'worktree', 'remove', ...(force ? ['--force'] : []), directory);
         removed.push(directory);
+        removedCalls.push({ directory, force });
         created.splice(created.indexOf(directory), 1);
       },
     },
@@ -150,6 +156,7 @@ function fixture(sessions: Record<string, DirectorySession[]> = {}) {
     claims,
     created,
     removed,
+    removedCalls,
     failNextCreate: () => (failCreate = true),
     onCreate: (hook: typeof beforeCreate) => (beforeCreate = hook),
     lock: (batch?: string) => running(claims, batch),
@@ -802,6 +809,346 @@ describe('sweepWorktrees', () => {
     });
     expect(await f.claims.worktrees.list()).toEqual([
       expect.objectContaining({ directory: left, state: 'ready', creation: 'abcd1234' }),
+    ]);
+  });
+
+  test('removes a clean worktree after rebase/amend when HEAD is in knownHeads', async () => {
+    const f = fixture();
+    const initial = await request();
+    const placement = await prepareWorktree(f.deps, initial, await f.lock());
+    await f.claims.locks.release(lock());
+
+    // Simulate the MR being rebased/amended so the merged SHA is unrelated to initial.headSha.
+    await git(main, 'switch', '--quiet', 'main');
+    await git(main, 'switch', '--quiet', '-c', 'rebased');
+    writeFileSync(join(main, 'rebased.txt'), 'rebased\n');
+    await git(main, 'add', 'rebased.txt');
+    await git(main, 'commit', '--quiet', '-m', 'rebased');
+    const mergedSha = await head('rebased');
+
+    const removed = await sweepWorktrees({
+      ...f.deps,
+      request: async () => ({ state: 'merged', headSha: mergedSha }),
+      archive: async () => {},
+    });
+    expect(removed).toEqual([placement.directory]);
+    expect(f.removedCalls).toEqual([{ directory: placement.directory, force: false }]);
+  });
+
+  test('removes a legacy worktree after rebase using recorded attempt head fallback', async () => {
+    const f = fixture();
+    const initial = await request();
+    const placement = await prepareWorktree(f.deps, initial, await f.lock());
+    await f.claims.locks.release(lock());
+
+    // Strip knownHeads to simulate a worktree recorded before knownHeads existed.
+    const row = (await f.claims.worktrees.read(placement.directory)) as RecordedWorktree;
+    await f.claims.worktrees.save({ ...row, knownHeads: undefined }, row);
+    await f.claims.records.save({
+      batch: 'legacy-batch',
+      state: 'completed',
+      at: 1,
+      attempt: 1,
+      item: {
+        id: 'i1',
+        sessionID: 's1',
+        url: URL,
+        title: 'MR 7',
+        reference: '!7',
+        at: 1,
+        read: true,
+      },
+      execution: {
+        stage: 'submitting',
+        provider: 'local-worktree',
+        version: 1,
+        head: initial.headSha,
+        sourceProject: 'team/project',
+        sourceBranch: 'feature',
+        state: { directory: placement.directory, sessionID: 'linked-1' },
+      },
+    } as unknown as AutomationRecord);
+
+    await git(main, 'switch', '--quiet', 'main');
+    await git(main, 'switch', '--quiet', '-c', 'squashed');
+    writeFileSync(join(main, 'squashed.txt'), 'squashed\n');
+    await git(main, 'add', 'squashed.txt');
+    await git(main, 'commit', '--quiet', '-m', 'squashed');
+    const squashedSha = await head('squashed');
+
+    const removed = await sweepWorktrees({
+      ...f.deps,
+      request: async () => ({ state: 'merged', headSha: squashedSha }),
+      archive: async () => {},
+    });
+    expect(removed).toEqual([placement.directory]);
+  });
+
+  test('force-sweeps untouched prepared fixes on merge, but protects manual edits', async () => {
+    const f = fixture();
+    const initial = await request();
+    const placement = await prepareWorktree(f.deps, initial, await f.lock());
+    await recordWorktreeTurnStart(f.deps, placement.directory, 'b1:m1');
+    // While in flight, preparedDiffHash is cleared so an interrupted turn can't match a prior digest.
+    const inFlight = (await f.claims.worktrees.read(placement.directory)) as RecordedWorktree;
+    expect(inFlight.preparedDiffHash).toBeUndefined();
+    expect(inFlight.activeAttempt).toBe('b1:m1');
+    writeFileSync(join(placement.directory, 'file'), 'prepared fix\n');
+    // Unmatched attemptKey (e.g., unstarted attempt) cannot bless changes.
+    await recordWorktreeTurnEnd(f.deps, placement.directory, 'other:m2');
+    expect(
+      ((await f.claims.worktrees.read(placement.directory)) as RecordedWorktree).preparedDiffHash,
+    ).toBeUndefined();
+    await recordWorktreeTurnEnd(f.deps, placement.directory, 'b1:m1');
+    await f.claims.locks.release(lock());
+
+    // A manual edit invalidates the preparedDiffHash so sweep keeps the worktree.
+    writeFileSync(join(placement.directory, 'file'), 'manual tweak\n');
+    const kept = await sweepWorktrees({
+      ...f.deps,
+      request: async () => ({ state: 'merged', headSha: initial.headSha }),
+      archive: async () => {},
+    });
+    expect(kept).toEqual([]);
+
+    // Restoring the exact prepared diff matches preparedDiffHash and sweeps with force: true.
+    writeFileSync(join(placement.directory, 'file'), 'prepared fix\n');
+    const sweptDirs = await sweepWorktrees({
+      ...f.deps,
+      request: async () => ({ state: 'merged', headSha: initial.headSha }),
+      archive: async () => {},
+    });
+    expect(sweptDirs).toEqual([placement.directory]);
+    expect(f.removedCalls).toEqual([{ directory: placement.directory, force: true }]);
+  });
+
+  test('permanently disables auto force-sweep when external changes exist before a later turn', async () => {
+    const f = fixture();
+    const initial = await request();
+    const placement = await prepareWorktree(f.deps, initial, await f.lock());
+    // External edit appears before a turn starts (mismatching clean preparedDiffHash '').
+    writeFileSync(join(placement.directory, 'file'), 'human edit\n');
+    await recordWorktreeTurnStart(f.deps, placement.directory, 'b1:m1');
+    writeFileSync(join(placement.directory, 'extra.txt'), 'agent edit\n');
+    await recordWorktreeTurnEnd(f.deps, placement.directory, 'b1:m1');
+    await f.claims.locks.release(lock());
+
+    const row = (await f.claims.worktrees.read(placement.directory)) as RecordedWorktree;
+    expect(row.externalChanges).toBe(true);
+    expect(row.preparedDiffHash).toBeUndefined();
+
+    const sweptDirs = await sweepWorktrees({
+      ...f.deps,
+      request: async () => ({ state: 'merged', headSha: initial.headSha }),
+      archive: async () => {},
+    });
+    expect(sweptDirs).toEqual([]);
+  });
+
+  test('records new headSha in knownHeads on fast-path reuse of an owned worktree', async () => {
+    const f = fixture();
+    const first = await request();
+    const firstPlacement = await prepareWorktree(f.deps, first, await f.lock('b1'));
+    await f.claims.locks.release(lock('b1'));
+
+    // Commit and push C2 directly from the Forgekeeper worktree.
+    writeFileSync(join(firstPlacement.directory, 'file'), 'user commit\n');
+    await git(firstPlacement.directory, 'commit', '--quiet', '-am', 'user commit');
+    await git(firstPlacement.directory, 'push', '--quiet', 'origin', 'HEAD:refs/heads/feature');
+    const secondSha = await git(firstPlacement.directory, 'rev-parse', 'HEAD');
+
+    // A later batch reuses the worktree on the fast path (entry.head === request.headSha).
+    const secondPlacement = await prepareWorktree(
+      f.deps,
+      await request({ headSha: secondSha }),
+      await f.lock('b2'),
+    );
+    expect(secondPlacement.directory).toBe(firstPlacement.directory);
+    await f.claims.locks.release(lock('b2'));
+
+    const row = (await f.claims.worktrees.read(firstPlacement.directory)) as RecordedWorktree;
+    expect(row.knownHeads).toEqual([first.headSha, secondSha]);
+
+    // Squashed/rebased merge still sweeps cleanly because secondSha is in knownHeads.
+    await git(main, 'switch', '--quiet', '-c', 'squashed-fast-path');
+    writeFileSync(join(main, 'squashed.txt'), 'squashed\n');
+    await git(main, 'add', 'squashed.txt');
+    await git(main, 'commit', '--quiet', '-m', 'squashed');
+    const mergedSha = await head('squashed-fast-path');
+    await git(main, 'switch', '--quiet', 'main');
+
+    const sweptDirs = await sweepWorktrees({
+      ...f.deps,
+      request: async () => ({ state: 'merged', headSha: mergedSha }),
+      archive: async () => {},
+    });
+    expect(sweptDirs).toEqual([firstPlacement.directory]);
+  });
+
+  test('reuses a clean idle Forgekeeper worktree for the same PR/MR when headSha advances', async () => {
+    const f = fixture();
+    const first = await request();
+    const firstPlacement = await prepareWorktree(f.deps, first, await f.lock('b1'));
+    await f.claims.locks.release(lock('b1'));
+
+    // Push a new commit to origin/feature (without checking out the branch already in firstPlacement).
+    await git(main, 'switch', '--quiet', '--detach', 'feature');
+    writeFileSync(join(main, 'file'), 'second commit\n');
+    await git(main, 'commit', '--quiet', '-am', 'second');
+    const secondSha = await head('HEAD');
+    await git(main, 'push', '--quiet', 'origin', 'HEAD:refs/heads/feature');
+    await git(main, 'switch', '--quiet', 'main');
+    const second = await request({ headSha: secondSha });
+
+    const secondPlacement = await prepareWorktree(f.deps, second, await f.lock('b2'));
+    expect(secondPlacement.directory).toBe(firstPlacement.directory);
+    expect(secondPlacement.created).toBe(true);
+    expect(f.created).toHaveLength(1);
+    const row = (await f.claims.worktrees.read(firstPlacement.directory)) as RecordedWorktree;
+    expect(row.knownHeads).toEqual([first.headSha, second.headSha]);
+  });
+
+  test('does not reuse an older Forgekeeper worktree if dirty or occupied by a non-linked session', async () => {
+    const f = fixture();
+    const first = await request();
+    const firstPlacement = await prepareWorktree(f.deps, first, await f.lock('b1'));
+    await f.claims.locks.release(lock('b1'));
+    writeFileSync(join(firstPlacement.directory, 'file'), 'dirty\n');
+
+    await git(main, 'switch', '--quiet', '--detach', 'feature');
+    writeFileSync(join(main, 'file'), 'second commit\n');
+    await git(main, 'commit', '--quiet', '-am', 'second');
+    const secondSha = await head('HEAD');
+    await git(main, 'push', '--quiet', 'origin', 'HEAD:refs/heads/feature');
+    await git(main, 'switch', '--quiet', 'main');
+    const second = await request({ headSha: secondSha });
+
+    const secondPlacement = await prepareWorktree(f.deps, second, await f.lock('b2'));
+    expect(secondPlacement.directory).not.toBe(firstPlacement.directory);
+    expect(f.created).toHaveLength(2);
+  });
+});
+
+describe('inspectWorktrees and removeWorktrees', () => {
+  test('inspects merged, closed, and superseded worktrees with exact reasons and force-removes confirmed ones', async () => {
+    const f = fixture();
+    const initial = await request();
+    const placement = await prepareWorktree(f.deps, initial, await f.lock('b1'));
+    await f.claims.locks.release(lock('b1'));
+    writeFileSync(join(placement.directory, 'file'), 'uncommitted\n');
+
+    const userSession: DirectorySession = {
+      id: 'user-1',
+      title: 'Stray session',
+      time: { idle: 2 },
+    };
+    const linkedSession: DirectorySession = {
+      id: 'linked-1',
+      metadata: linkedMetadata('owner-1', 'b1', 'linked-1'),
+      time: { idle: 2 },
+    };
+
+    const deps: SweepDependencies = {
+      ...f.deps,
+      sessions: async () => [userSession, linkedSession],
+      request: async () => ({ state: 'merged', headSha: initial.headSha }),
+      archive: async () => {},
+    };
+
+    const candidates = await inspectWorktrees(deps);
+    expect(candidates).toEqual([
+      expect.objectContaining({
+        directory: placement.directory,
+        reference: '!7',
+        state: 'merged',
+        superseded: false,
+        dirtyFiles: 1,
+        hasLocalCommits: false,
+        extraSessions: [{ sessionID: 'user-1', title: 'Stray session' }],
+        linkedSessionIDs: ['linked-1'],
+        reasons: ['dirty', 'user-sessions'],
+        autoSafe: false,
+        removable: true,
+      }),
+    ]);
+
+    // Refuses non-Forgekeeper directories and delegates client archiving when unsupported.
+    const removedResult = await removeWorktrees(
+      {
+        ...deps,
+        archiveSession: async (id) => (id === 'user-1' ? 'unsupported' : 'archived'),
+      },
+      [placement.directory, main],
+    );
+    expect(removedResult).toEqual({
+      removed: [placement.directory],
+      archivedSessions: ['linked-1'],
+      needsClientArchive: ['user-1'],
+      sessionDirectories: {
+        'user-1': placement.directory,
+        'linked-1': placement.directory,
+      },
+      failed: [{ directory: main, reason: 'Not a Forgekeeper worktree for this project' }],
+    });
+    expect(f.removedCalls).toEqual([{ directory: placement.directory, force: true }]);
+    expect(await f.claims.worktrees.list()).toEqual([]);
+  });
+
+  test('does not classify an open PR/MR worktree with unpushed local commits as superseded', async () => {
+    const f = fixture();
+    const initial = await request();
+    const placement = await prepareWorktree(f.deps, initial, await f.lock('b1'));
+    await f.claims.locks.release(lock('b1'));
+
+    // User creates a local commit ahead of request.headSha before pushing.
+    writeFileSync(join(placement.directory, 'file'), 'ahead of remote\n');
+    await git(placement.directory, 'commit', '--quiet', '-am', 'local ahead');
+
+    const candidates = await inspectWorktrees({
+      ...f.deps,
+      request: async () => ({ state: 'opened', headSha: initial.headSha }),
+      archive: async () => {},
+    });
+    expect(candidates).toEqual([]);
+  });
+
+  test('flags superseded worktrees on open PRs/MRs and refuses removal while a session is busy', async () => {
+    const f = fixture();
+    const initial = await request();
+    const placement = await prepareWorktree(f.deps, initial, await f.lock('b1'));
+    await f.claims.locks.release(lock('b1'));
+
+    await git(main, 'switch', '--quiet', '--detach', 'feature');
+    writeFileSync(join(main, 'file'), 'newer\n');
+    await git(main, 'commit', '--quiet', '-am', 'newer');
+    const newerSha = await head('HEAD');
+    await git(main, 'switch', '--quiet', 'main');
+
+    const busyDeps: SweepDependencies = {
+      ...f.deps,
+      sessions: async () => [{ id: 'busy-1', time: { idle: 1, busy: 5 } }],
+      request: async () => ({ state: 'opened', headSha: newerSha }),
+      archive: async () => {},
+    };
+
+    const candidates = await inspectWorktrees(busyDeps);
+    expect(candidates).toEqual([
+      expect.objectContaining({
+        directory: placement.directory,
+        state: 'opened',
+        superseded: true,
+        removable: false,
+        reasons: ['superseded', 'busy', 'user-sessions'],
+      }),
+    ]);
+
+    const result = await removeWorktrees(busyDeps, [placement.directory]);
+    expect(result.removed).toEqual([]);
+    expect(result.failed).toEqual([
+      {
+        directory: placement.directory,
+        reason: 'A session is currently running in this worktree',
+      },
     ]);
   });
 });

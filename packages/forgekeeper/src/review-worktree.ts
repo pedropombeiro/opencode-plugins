@@ -5,9 +5,11 @@
 import { randomBytes } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { basename, resolve, sep } from 'node:path';
+import { errorMessage } from '../../_shared/src/index.ts';
 import type { Exec } from './exec';
 import {
   checkoutState,
+  dirtyFileCount,
   fetchBranch,
   hasCommit,
   isAncestor,
@@ -15,12 +17,13 @@ import {
   listWorktrees,
   localBranch,
   remoteFor,
+  workingTreeDigest,
   type RepositoryLookup,
   type WorktreeEntry,
 } from './git';
 import { isBusy, linkedOwner, type DirectorySession } from './linked-session';
-import { parseReference, requestNoun } from './forges';
-import { Ineligible } from './review-automation';
+import { parseReference, requestNoun, traitsOf } from './forges';
+import { Ineligible, type AutomationRecord } from './review-automation';
 import type {
   CheckoutLock,
   createReviewClaims,
@@ -188,14 +191,190 @@ export async function prepareWorktree(
       await deps.claims.locks.release(holder);
       continue;
     }
+    const createdByUs = await ownedFor(deps.claims, entry.directory, request.url);
+    if (createdByUs) {
+      await recordKnownHead(deps.claims, entry.directory, request.headSha);
+    }
     return {
       directory: entry.directory,
-      created: await ownedFor(deps.claims, entry.directory, request.url),
+      created: createdByUs,
       ...(remote ? { remote } : {}),
       detached: !entry.branch,
     };
   }
+  const advanced = await advanceOwnedWorktree(
+    deps,
+    request,
+    holder,
+    entries,
+    created,
+    owner.top,
+    remote,
+  );
+  if (advanced) return advanced;
   return createWorktree(deps, request, holder, entries, remote);
+}
+
+async function recordKnownHead(claims: Claims, directory: string, headSha: string): Promise<void> {
+  const row = await claims.worktrees.read(directory);
+  if (row?.state !== 'ready') return;
+  const existing = row.knownHeads ?? [];
+  if (existing.includes(headSha)) return;
+  await claims.worktrees.save({ ...row, knownHeads: [...existing, headSha] }, row);
+}
+
+// Reuses an existing clean, idle Forgekeeper worktree for the same PR/MR at an
+// older commit by detaching it to the new head commit instead of creating a
+// duplicate worktree.
+async function advanceOwnedWorktree(
+  deps: WorktreeDependencies,
+  request: WorktreeRequest,
+  holder: CheckoutLock,
+  entries: WorktreeEntry[],
+  created: readonly RecordedWorktree[],
+  ownerTop: string,
+  remote: string | undefined,
+): Promise<WorktreePlacement | undefined> {
+  const { exec, claims } = deps;
+  const reusable = entries.filter(
+    (entry) =>
+      !entry.unusable &&
+      entry.directory !== ownerTop &&
+      entry.head !== request.headSha &&
+      created.some((row) => row.directory === entry.directory && row.url === request.url),
+  );
+  if (reusable.length === 0) return undefined;
+  let attemptsCache: AutomationRecord[] | undefined;
+  const getAttempts = async () => (attemptsCache ??= await claims.records.list());
+  for (const entry of reusable) {
+    if (!(await claims.locks.acquire(entry.directory, holder))) continue;
+    try {
+      const row = await claims.worktrees.read(entry.directory);
+      if (row?.state !== 'ready' || row.url !== request.url) {
+        await claims.locks.release(holder);
+        continue;
+      }
+      const sessions = await deps.sessions(entry.directory);
+      if (sessions.some(isBusy) || sessions.some((session) => !linkedTree(session, sessions))) {
+        await claims.locks.release(holder);
+        continue;
+      }
+      if (!(await isClean(exec, entry.directory))) {
+        await claims.locks.release(holder);
+        continue;
+      }
+      const state = await checkoutState(exec, entry.directory);
+      if (!state) {
+        await claims.locks.release(holder);
+        continue;
+      }
+      // Verify the worktree has a remote for the source project before mutating HEAD.
+      const worktreeRemote = await remoteFor(exec, entry.directory, {
+        host: request.host,
+        path: request.sourceProject,
+      });
+      if (!worktreeRemote) {
+        await claims.locks.release(holder);
+        continue;
+      }
+      const known = await knownHeadsFor(row, getAttempts);
+      if (
+        !known.has(state.head) &&
+        !(await isAncestor(exec, entry.directory, state.head, request.headSha))
+      ) {
+        await claims.locks.release(holder);
+        continue;
+      }
+      if (!(await git(exec, entry.directory, ['switch', '--detach', request.headSha]))) {
+        await claims.locks.release(holder);
+        continue;
+      }
+      const otherEntries = entries.filter((other) => other.directory !== entry.directory);
+      const detached = !(await switchToBranch(
+        deps,
+        entry.directory,
+        request,
+        otherEntries,
+        remote,
+      ));
+      if (await worktreeMismatch(exec, deps.repository, entry.directory, request)) {
+        await claims.locks.release(holder);
+        continue;
+      }
+      const nextHeads = [...new Set([...known, request.headSha])];
+      const updated: RecordedWorktree = {
+        ...row,
+        knownHeads: nextHeads,
+        preparedDiffHash: '',
+        activeAttempt: undefined,
+        externalChanges: false,
+      };
+      if (!(await claims.worktrees.save(updated, row))) {
+        await claims.locks.release(holder);
+        continue;
+      }
+      return {
+        directory: entry.directory,
+        created: true,
+        ...(remote ? { remote } : {}),
+        detached,
+      };
+    } catch {
+      await claims.locks.release(holder);
+    }
+  }
+  return undefined;
+}
+
+// Records whether unexpected (non-Forgekeeper) dirty changes appeared before a
+// linked turn starts, and clears `preparedDiffHash` while the turn is in flight
+// so a prior turn's digest cannot be matched if this turn is interrupted. Once
+// `externalChanges` is latched, automatic force-removal stays disabled.
+export async function recordWorktreeTurnStart(
+  deps: Pick<WorktreeDependencies, 'exec' | 'claims'>,
+  directory: string,
+  attemptKey: string,
+): Promise<void> {
+  const row = await deps.claims.worktrees.read(directory);
+  if (row?.state !== 'ready' || row.externalChanges) return;
+  if (row.activeAttempt === attemptKey) return;
+  const digest = await workingTreeDigest(deps.exec, directory);
+  const expected = row.preparedDiffHash ?? '';
+  if (digest === undefined || (digest !== '' && digest !== expected)) {
+    const updated: RecordedWorktree = {
+      ...row,
+      externalChanges: true,
+      preparedDiffHash: undefined,
+      activeAttempt: undefined,
+    };
+    await deps.claims.worktrees.save(updated, row);
+    return;
+  }
+  const updated: RecordedWorktree = {
+    ...row,
+    preparedDiffHash: undefined,
+    activeAttempt: attemptKey,
+  };
+  await deps.claims.worktrees.save(updated, row);
+}
+
+// Snapshots the working tree digest left by a started linked turn (verified by
+// matching `activeAttempt`) so sweepWorktrees can safely force-remove untouched
+// prepared fixes once the PR/MR merges or closes.
+export async function recordWorktreeTurnEnd(
+  deps: Pick<WorktreeDependencies, 'exec' | 'claims'>,
+  directory: string,
+  attemptKey: string,
+): Promise<void> {
+  const row = await deps.claims.worktrees.read(directory);
+  if (row?.state !== 'ready' || row.externalChanges || row.activeAttempt !== attemptKey) return;
+  const digest = await workingTreeDigest(deps.exec, directory);
+  const updated: RecordedWorktree = {
+    ...row,
+    preparedDiffHash: digest,
+    activeAttempt: undefined,
+  };
+  await deps.claims.worktrees.save(updated, row);
 }
 
 // Whether Forgekeeper created the worktree for the PR/MR, so changes there
@@ -242,6 +421,8 @@ async function createWorktree(
     state: 'creating',
     at,
     creation,
+    knownHeads: [request.headSha],
+    preparedDiffHash: '',
   };
   if (!(await claims.worktrees.save(intent)))
     throw new Error('Another instance is creating this worktree');
@@ -357,24 +538,102 @@ export async function worktreeMismatch(
   return undefined;
 }
 
+export type WorktreeBlockReason =
+  'dirty' | 'local-commits' | 'user-sessions' | 'busy' | 'superseded';
+
+export interface WorktreeCleanupCandidate {
+  directory: string;
+  name: string;
+  url: string;
+  reference: string;
+  state: 'merged' | 'closed' | 'opened';
+  superseded: boolean;
+  dirtyFiles: number;
+  hasLocalCommits: boolean;
+  extraSessions: Array<{ sessionID: string; title?: string }>;
+  linkedSessionIDs: string[];
+  reasons: WorktreeBlockReason[];
+  autoSafe: boolean;
+  removable: boolean;
+}
+
+export interface WorktreeCleanupFailure {
+  directory: string;
+  reason: string;
+}
+
+export interface WorktreeCleanupResult {
+  removed: string[];
+  archivedSessions: string[];
+  needsClientArchive?: string[];
+  sessionDirectories?: Record<string, string>;
+  failed: WorktreeCleanupFailure[];
+}
+
 export interface SweepDependencies extends WorktreeDependencies {
   // The PR/MR, or undefined when it can't be read.
   request: (url: string) => Promise<{ state: string; headSha?: string } | undefined>;
   archive: (sessionID: string) => Promise<void>;
+  // Optional archive callback that distinguishes whether server-side archiving
+  // is supported (used during interactive `/forge-cleanup`).
+  archiveSession?: (sessionID: string) => Promise<'archived' | 'unsupported' | void>;
+}
+
+// Resolves all commit SHAs Forgekeeper itself checked out or ran attempts on in
+// `row`, unioning `row.knownHeads` with recorded attempt heads for the same
+// worktree directory.
+async function knownHeadsFor(
+  row: RecordedWorktree,
+  getAttempts: () => Promise<AutomationRecord[]>,
+): Promise<Set<string>> {
+  const heads = new Set<string>(row.knownHeads ?? []);
+  const attempts = await getAttempts();
+  for (const record of attempts) {
+    const execution = record.execution;
+    if (
+      execution?.provider === 'local-worktree' &&
+      execution.state.directory === row.directory &&
+      typeof execution.head === 'string'
+    ) {
+      heads.add(execution.head);
+    }
+  }
+  return heads;
+}
+
+async function hasUnmergedLocalCommits(
+  exec: Exec,
+  directory: string,
+  head: string,
+  knownHeads: ReadonlySet<string>,
+  targetHeadSha: string | undefined,
+): Promise<boolean> {
+  if (knownHeads.has(head)) return false;
+  if (!targetHeadSha) return true;
+  return !(await isAncestor(exec, directory, head, targetHeadSha));
+}
+
+async function matchesPreparedDiff(exec: Exec, row: RecordedWorktree): Promise<boolean> {
+  if (row.externalChanges || !row.preparedDiffHash) return false;
+  const digest = await workingTreeDigest(exec, row.directory);
+  return digest === row.preparedDiffHash;
 }
 
 // Removes the worktrees Forgekeeper created once their PR/MR merged or
-// closed, and nothing in them would be lost: no uncommitted changes, a head
-// the PR/MR's final head contains, and no session using it other than
-// Forgekeeper's linked ones and their subagents, which it archives. Cleanup
-// reserves a worktree before it checks it, which fails while an attempt holds
-// it, and keeps any attempt from taking it until the removal ends.
+// closed, and nothing in them would be lost: no external uncommitted changes,
+// no commits beyond Forgekeeper's checked-out or PR/MR commits, and no session
+// using it other than Forgekeeper's linked ones and their subagents, which it
+// archives. Cleanup reserves a worktree before it checks it, which fails while
+// an attempt holds it, and keeps any attempt from taking it until the removal
+// ends.
 export async function sweepWorktrees(deps: SweepDependencies): Promise<string[]> {
   const { claims, projectID } = deps;
   const removed: string[] = [];
   const rows = (await claims.worktrees.list()).filter((row) => row.projectID === projectID);
   const entries = await listWorktrees(deps.exec, deps.ownerDirectory);
   if (!entries) return removed;
+  let attemptsCache: AutomationRecord[] | undefined;
+  const getAttempts = async () => (attemptsCache ??= await claims.records.list());
   for (const row of rows) {
     if (row.state === 'creating') {
       await adoptLeftovers(deps, row, rows);
@@ -388,46 +647,222 @@ export async function sweepWorktrees(deps: SweepDependencies): Promise<string[]>
       continue;
     }
     const request = await deps.request(row.url).catch(() => undefined);
-    if (!request || request.state === 'opened' || !request.headSha) continue;
+    if (!request || request.state === 'opened') continue;
     const removing = await claims.worktrees.reserveRemoval(row, deps.now());
     if (!removing) continue;
-    const linked = await removable(deps, row.directory, request.headSha).catch(() => undefined);
-    if (!linked) {
+    const check = await removable(deps, row, request.headSha, getAttempts).catch(() => undefined);
+    if (!check) {
       await claims.worktrees.cancelRemoval(removing);
       continue;
     }
     try {
-      // Without force, OpenCode refuses a worktree that changed since.
-      await deps.worktree.remove({ projectID, directory: row.directory, force: false });
+      // Without force, OpenCode refuses a worktree that changed since; force is
+      // only used when the working tree digest still matches Forgekeeper's own
+      // untouched prepared diff.
+      await deps.worktree.remove({ projectID, directory: row.directory, force: check.force });
     } catch {
       await claims.worktrees.cancelRemoval(removing);
       continue;
     }
     await claims.worktrees.completeRemoval(removing);
-    for (const session of linked) await deps.archive(session.id).catch(() => {});
+    for (const session of check.linked) await deps.archive(session.id).catch(() => {});
     removed.push(row.directory);
   }
   return removed;
 }
 
-// The linked root sessions to archive when the worktree can be removed, or
-// undefined while it can't.
+// The linked root sessions to archive and whether force-removal is justified
+// when the worktree can be removed, or undefined while it can't.
 async function removable(
   deps: SweepDependencies,
-  directory: string,
-  headSha: string,
-): Promise<DirectorySession[] | undefined> {
+  row: RecordedWorktree,
+  headSha: string | undefined,
+  getAttempts: () => Promise<AutomationRecord[]>,
+): Promise<{ linked: DirectorySession[]; force: boolean } | undefined> {
+  const { directory } = row;
   const sessions = await deps.sessions(directory);
   if (sessions.some(isBusy) || sessions.some((session) => !linkedTree(session, sessions)))
     return undefined;
   const state = await checkoutState(deps.exec, directory);
-  if (
-    !state ||
-    !(await isAncestor(deps.exec, directory, state.head, headSha)) ||
-    !(await isClean(deps.exec, directory))
-  )
+  if (!state) return undefined;
+  const known = await knownHeadsFor(row, getAttempts);
+  if (await hasUnmergedLocalCommits(deps.exec, directory, state.head, known, headSha))
     return undefined;
-  return sessions.filter((session) => !session.parentID);
+  const linked = sessions.filter((session) => !session.parentID);
+  if (await isClean(deps.exec, directory)) return { linked, force: false };
+  if (await matchesPreparedDiff(deps.exec, row)) return { linked, force: true };
+  return undefined;
+}
+
+function worktreeReference(row: RecordedWorktree): string {
+  const parsed = parseReference(row.url);
+  return parsed ? traitsOf(parsed.ref).reference(parsed.ref.iid) : row.name;
+}
+
+// Inspects Forgekeeper-created worktrees for the project and returns those
+// whose PR/MR is merged/closed or superseded by a newer head commit, along
+// with the exact reasons automatic sweep kept them (if any).
+export async function inspectWorktrees(
+  deps: SweepDependencies,
+): Promise<WorktreeCleanupCandidate[]> {
+  const { claims, projectID } = deps;
+  const rows = (await claims.worktrees.list()).filter(
+    (row): row is RecordedWorktree => row.projectID === projectID && row.state !== 'creating',
+  );
+  if (rows.length === 0) return [];
+  const entries = await listWorktrees(deps.exec, deps.ownerDirectory);
+  if (!entries) return [];
+  let attemptsCache: AutomationRecord[] | undefined;
+  const getAttempts = async () => (attemptsCache ??= await claims.records.list());
+  const candidates: WorktreeCleanupCandidate[] = [];
+  for (const row of rows) {
+    if (!entries.some((entry) => entry.directory === row.directory)) continue;
+    const request = await deps.request(row.url).catch(() => undefined);
+    if (!request) continue;
+    const state = await checkoutState(deps.exec, row.directory);
+    if (!state) continue;
+    let mrState: 'merged' | 'closed' | 'opened' = 'opened';
+    if (request.state === 'merged') mrState = 'merged';
+    else if (request.state === 'closed') mrState = 'closed';
+    const superseded =
+      mrState === 'opened' &&
+      Boolean(request.headSha) &&
+      state.head !== request.headSha &&
+      !(await isAncestor(deps.exec, row.directory, request.headSha!, state.head));
+    if (mrState === 'opened' && !superseded) continue;
+
+    const sessions = await deps.sessions(row.directory).catch(() => undefined);
+    const locked = await claims.locks.active(row.directory);
+    const removingActive = row.state === 'removing' && deps.now() - row.at < REMOVAL_TIME;
+    const busy = sessions === undefined || sessions.some(isBusy) || locked || removingActive;
+
+    const dirtyCount = await dirtyFileCount(deps.exec, row.directory);
+    const dirtyFiles = dirtyCount ?? 0;
+    const clean = dirtyCount === 0;
+    const known = await knownHeadsFor(row, getAttempts);
+    const hasLocalCommits = await hasUnmergedLocalCommits(
+      deps.exec,
+      row.directory,
+      state.head,
+      known,
+      request.headSha,
+    );
+    const allSessions = sessions ?? [];
+    const hasNonLinked = allSessions.some((session) => !linkedTree(session, allSessions));
+    const extraSessions = allSessions
+      .filter((session) => !session.parentID && !linkedOwner(session))
+      .map((session) => ({
+        sessionID: session.id,
+        ...(session.title ? { title: session.title } : {}),
+      }));
+    const linkedSessionIDs = allSessions
+      .filter((session) => !session.parentID && Boolean(linkedOwner(session)))
+      .map((session) => session.id);
+
+    const preparedMatch = clean ? false : await matchesPreparedDiff(deps.exec, row);
+    const autoSafe =
+      mrState !== 'opened' &&
+      !busy &&
+      !hasLocalCommits &&
+      !hasNonLinked &&
+      (clean || preparedMatch);
+
+    const reasons: WorktreeBlockReason[] = [];
+    if (superseded) reasons.push('superseded');
+    if (busy) reasons.push('busy');
+    if (!clean) reasons.push('dirty');
+    if (hasLocalCommits) reasons.push('local-commits');
+    if (hasNonLinked) reasons.push('user-sessions');
+
+    candidates.push({
+      directory: row.directory,
+      name: row.name,
+      url: row.url,
+      reference: worktreeReference(row),
+      state: mrState,
+      superseded,
+      dirtyFiles,
+      hasLocalCommits,
+      extraSessions,
+      linkedSessionIDs,
+      reasons,
+      autoSafe,
+      removable: !busy,
+    });
+  }
+  return candidates;
+}
+
+// Explicitly removes the named Forgekeeper-created worktrees (with force: true
+// after user confirmation) and archives every non-archived root session inside
+// them. Refuses any directory not recorded by Forgekeeper for this project, or
+// currently busy/locked.
+export async function removeWorktrees(
+  deps: SweepDependencies,
+  directories: readonly string[],
+): Promise<WorktreeCleanupResult> {
+  const { claims, projectID } = deps;
+  const removed: string[] = [];
+  const archivedSessions: string[] = [];
+  const needsClientArchive: string[] = [];
+  const sessionDirectories: Record<string, string> = {};
+  const failed: WorktreeCleanupFailure[] = [];
+  const entries = await listWorktrees(deps.exec, deps.ownerDirectory);
+  const unique = [...new Set(directories)];
+  for (const directory of unique) {
+    const row = await claims.worktrees.read(directory);
+    if (!row || row.state === 'creating' || row.projectID !== projectID) {
+      failed.push({ directory, reason: 'Not a Forgekeeper worktree for this project' });
+      continue;
+    }
+    const removing = await claims.worktrees.reserveRemoval(row, deps.now());
+    if (!removing) {
+      failed.push({ directory, reason: 'Worktree is currently in use' });
+      continue;
+    }
+    const sessions = await deps.sessions(directory).catch(() => undefined);
+    if (!sessions) {
+      await claims.worktrees.cancelRemoval(removing);
+      failed.push({ directory, reason: 'Could not inspect sessions in worktree' });
+      continue;
+    }
+    if (sessions.some(isBusy)) {
+      await claims.worktrees.cancelRemoval(removing);
+      failed.push({ directory, reason: 'A session is currently running in this worktree' });
+      continue;
+    }
+    const stillPresent = entries ? entries.some((entry) => entry.directory === directory) : true;
+    if (stillPresent) {
+      try {
+        await deps.worktree.remove({ projectID, directory, force: true });
+      } catch (error) {
+        await claims.worktrees.cancelRemoval(removing);
+        failed.push({ directory, reason: errorMessage(error) });
+        continue;
+      }
+    }
+    await claims.worktrees.completeRemoval(removing);
+    const roots = sessions.filter((session) => !session.parentID);
+    for (const session of roots) {
+      sessionDirectories[session.id] = session.directory ?? directory;
+      if (deps.archiveSession) {
+        const outcome = await deps.archiveSession(session.id).catch(() => undefined);
+        if (outcome === 'unsupported') needsClientArchive.push(session.id);
+        else archivedSessions.push(session.id);
+      } else {
+        await deps.archive(session.id).catch(() => {});
+        archivedSessions.push(session.id);
+      }
+    }
+    removed.push(directory);
+  }
+  return {
+    removed,
+    archivedSessions,
+    ...(needsClientArchive.length > 0 ? { needsClientArchive } : {}),
+    ...(Object.keys(sessionDirectories).length > 0 ? { sessionDirectories } : {}),
+    failed,
+  };
 }
 
 // Whether the session is a linked one or a subagent of one: its root,

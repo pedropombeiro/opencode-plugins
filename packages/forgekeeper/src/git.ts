@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import { lstat, readFile, readlink } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { Exec } from './exec';
 
 export interface RemoteProject {
@@ -207,6 +210,88 @@ export const shortStatus = (run: Exec, directory: string) =>
 // that can't be read.
 export async function isClean(run: Exec, directory: string): Promise<boolean> {
   return (await shortStatus(run, directory)) === '';
+}
+
+function parsePorcelainZ(stdout: string): { count: number; untracked: string[] } {
+  const tokens = stdout.split('\0');
+  let count = 0;
+  const untracked: string[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const entry = tokens[i];
+    if (!entry) continue;
+    count++;
+    const xy = entry.slice(0, 2);
+    const path = entry.slice(3);
+    if (xy === '??') {
+      untracked.push(path);
+    } else if (xy[0] === 'R' || xy[0] === 'C' || xy[1] === 'R' || xy[1] === 'C') {
+      // Rename/copy entries are followed by the original path token.
+      i++;
+    }
+  }
+  return { count, untracked };
+}
+
+// Number of modified, staged, or untracked paths, or undefined when status
+// can't be read.
+export async function dirtyFileCount(run: Exec, directory: string): Promise<number | undefined> {
+  const status = await run(
+    'git',
+    ['status', '--porcelain=v1', '-z', '--untracked-files=all'],
+    directory,
+  );
+  if (status.code !== 0) return undefined;
+  return parsePorcelainZ(status.stdout).count;
+}
+
+// A SHA-256 fingerprint of all staged, unstaged, and untracked changes against
+// HEAD. Returns '' when the working tree is clean, or undefined when the state
+// cannot be hashed safely.
+export async function workingTreeDigest(run: Exec, directory: string): Promise<string | undefined> {
+  const status = await run(
+    'git',
+    ['status', '--porcelain=v1', '-z', '--untracked-files=all'],
+    directory,
+  );
+  if (status.code !== 0) return undefined;
+  if (status.stdout === '') return '';
+  const [worktreeDiff, cachedDiff] = await Promise.all([
+    run('git', ['diff', '--binary', '--no-ext-diff', 'HEAD'], directory),
+    run('git', ['diff', '--binary', '--no-ext-diff', '--cached', 'HEAD'], directory),
+  ]);
+  if (worktreeDiff.code !== 0 || cachedDiff.code !== 0) return undefined;
+
+  const hash = createHash('sha256');
+  const feed = (tag: string, value: string | Buffer) => {
+    const bytes = typeof value === 'string' ? Buffer.from(value, 'utf8') : value;
+    hash.update(`${tag}:${bytes.byteLength}:`);
+    hash.update(bytes);
+    hash.update('\0');
+  };
+  feed('status', status.stdout);
+  feed('diff', worktreeDiff.stdout);
+  feed('cached', cachedDiff.stdout);
+
+  const { untracked } = parsePorcelainZ(status.stdout);
+  untracked.sort();
+  for (const rel of untracked) {
+    const full = join(directory, rel);
+    try {
+      const stat = await lstat(full);
+      if (stat.isSymbolicLink()) {
+        feed('untracked-symlink', `${rel}\0${await readlink(full)}`);
+      } else if (stat.isFile()) {
+        feed('untracked-path', `${rel}\0${stat.mode & 0o777}`);
+        feed('untracked-content', await readFile(full));
+      } else {
+        // Special files (FIFOs, sockets, unexpected directories) fail safe.
+        return undefined;
+      }
+    } catch {
+      return undefined;
+    }
+  }
+  return hash.digest('hex');
 }
 
 export async function hasCommit(run: Exec, directory: string, sha: string): Promise<boolean> {

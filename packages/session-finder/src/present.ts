@@ -11,6 +11,16 @@ export type Toast = {
   variant: 'info' | 'success' | 'warning' | 'error';
 };
 
+export type Alert = {
+  title: string;
+  message: string;
+};
+
+export interface ProjectInfo {
+  readonly name?: string;
+  readonly canonical?: string;
+}
+
 export const LIMIT = 30;
 const EXCERPT_LENGTH = 120;
 
@@ -84,15 +94,65 @@ export function withTitleMatches(full: Result, titles: Result, limit = LIMIT): R
   };
 }
 
-export function toOptions(sessions: Session[], kept = 0): Option[] {
+function formatDirectory(raw: string, formatPath: (value: string) => string): string {
+  const formatted = formatPath(raw);
+  return formatted === '~' && raw !== '~' ? `~ (${raw})` : formatted;
+}
+
+export function describeProject(
+  session: Pick<Session, 'directory' | 'project_id'>,
+  project?: ProjectInfo,
+  formatPath: (value: string) => string = (value) => value,
+): string | undefined {
+  const dir = session.directory ? formatDirectory(session.directory, formatPath) : undefined;
+  const name = project?.name?.trim() || undefined;
+  const rawCanonical =
+    project?.canonical && project.canonical !== '/' && session.project_id !== 'global'
+      ? project.canonical.replace(/\/+$/, '')
+      : undefined;
+  const canonical = rawCanonical ? formatDirectory(rawCanonical, formatPath) : undefined;
+
+  const lines: string[] = [];
+  if (name) {
+    const projectLabel = canonical ? `${name} (${canonical})` : name;
+    lines.push(`Project: ${projectLabel}`);
+  } else if (canonical) {
+    lines.push(`Project: ${canonical}`);
+  }
+
+  if (dir) {
+    if (!rawCanonical) {
+      lines.push(`Directory: ${dir}`);
+    } else {
+      const rawDir = session.directory.replace(/\/+$/, '') || '/';
+      if (rawDir !== rawCanonical) {
+        const label = rawDir.startsWith(`${rawCanonical}/`) ? 'Directory' : 'Worktree';
+        lines.push(`${label}: ${dir}`);
+      }
+    }
+  }
+
+  return lines.length ? lines.join('\n') : undefined;
+}
+
+export function toOptions(
+  sessions: Session[],
+  kept = 0,
+  formatPath: (value: string) => string = (value) => value,
+): Option[] {
   if (kept > 0) {
-    return [...toOptions(sessions.slice(0, kept)), ...toOptions(sessions.slice(kept))];
+    return [
+      ...toOptions(sessions.slice(0, kept), 0, formatPath),
+      ...toOptions(sessions.slice(kept), 0, formatPath),
+    ];
   }
   const current = sessions.filter((session) => session.same_project === true);
   const other = sessions.filter((session) => session.same_project !== true);
   return [...current, ...other].map((session) => {
     const details = [session.last_match.slice(0, 10)];
-    if (session.same_project !== true) details.push(session.directory);
+    if (session.same_project !== true && session.directory) {
+      details.push(formatDirectory(session.directory, formatPath));
+    }
     if (session.archived) details.push('archived');
     const excerpt = session.matches[0]?.excerpt;
     if (excerpt) details.push(clip(excerpt));
@@ -119,14 +179,21 @@ export function filterOptions<T extends Searchable>(query: string, options: read
 export interface SessionUI {
   router: { navigate(route: { type: 'session'; sessionID: string }): void };
   tabs: { enabled(): boolean; focus(sessionID: string): unknown };
+  format?: { path(value: string): string };
 }
 
-export function openSession(ui: SessionUI, session: Session): Toast | undefined {
+export function openSession(
+  ui: SessionUI,
+  session: Session,
+  project?: ProjectInfo,
+): Alert | undefined {
   if (session.same_project !== true) {
+    const formatPath = ui.format ? (value: string) => ui.format!.path(value) : undefined;
+    const location = describeProject(session, project, formatPath);
+    const reopen = `Reopen it via the opencode://session/${session.id} deep link, or:\nopencode --session ${session.id}`;
     return {
       title: 'Session belongs to another project',
-      message: `Reopen it via the opencode://session/${session.id} deep link, or: opencode --session ${session.id}`,
-      variant: 'warning',
+      message: location ? `${location}\n\n${reopen}` : reopen,
     };
   }
   if (ui.tabs.enabled() && !session.parent_id) ui.tabs.focus(session.id);

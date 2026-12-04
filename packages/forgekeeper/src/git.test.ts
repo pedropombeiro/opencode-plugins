@@ -1,6 +1,16 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, test } from 'bun:test';
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { exec as run } from '../../_shared/src/index.ts';
 import type { Exec } from './exec';
-import { parseRemote, resolveProjects, resolveRepository } from './git';
+import {
+  dirtyFileCount,
+  parseRemote,
+  resolveProjects,
+  resolveRepository,
+  workingTreeDigest,
+} from './git';
 
 const onGitLab = (host: string) => host === 'gitlab.com';
 
@@ -146,5 +156,72 @@ describe('resolveRepository', () => {
       kind: 'none',
       reason: 'Default branch',
     });
+  });
+});
+
+describe('workingTreeDigest and dirtyFileCount', () => {
+  const dirs: string[] = [];
+  const realExec: Exec = (file, args, cwd) => run(file, args, { cwd });
+  const git = async (cwd: string, ...args: string[]) => {
+    const result = await realExec('git', args, cwd);
+    if (result.code !== 0) throw new Error(result.stderr);
+    return result.stdout.trim();
+  };
+
+  afterEach(() => {
+    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+
+  test('fingerprints clean, unstaged, staged, untracked, symlink, and renamed states accurately', async () => {
+    const repo = mkdtempSync(join(tmpdir(), 'forgekeeper-git-digest-'));
+    dirs.push(repo);
+    await git(repo, 'init', '--quiet', '--initial-branch=main');
+    await git(repo, 'config', 'user.name', 'Test');
+    await git(repo, 'config', 'user.email', 'test@example.com');
+    writeFileSync(join(repo, 'tracked.txt'), 'base\n');
+    await git(repo, 'add', 'tracked.txt');
+    await git(repo, 'commit', '--quiet', '-m', 'init');
+
+    expect(await dirtyFileCount(realExec, repo)).toBe(0);
+    expect(await workingTreeDigest(realExec, repo)).toBe('');
+
+    // Unstaged edit
+    writeFileSync(join(repo, 'tracked.txt'), 'edit-1\n');
+    expect(await dirtyFileCount(realExec, repo)).toBe(1);
+    const edit1 = await workingTreeDigest(realExec, repo);
+    expect(edit1).toBeTruthy();
+
+    // Single-byte change produces a different digest
+    writeFileSync(join(repo, 'tracked.txt'), 'edit-2\n');
+    const edit2 = await workingTreeDigest(realExec, repo);
+    expect(edit2).toBeTruthy();
+    expect(edit2).not.toBe(edit1);
+
+    // Staging changes the digest (index changed)
+    await git(repo, 'add', 'tracked.txt');
+    const staged = await workingTreeDigest(realExec, repo);
+    expect(staged).toBeTruthy();
+    expect(staged).not.toBe(edit2);
+
+    // Untracked file + symlink are included and counted
+    writeFileSync(join(repo, 'extra.txt'), 'hello\n');
+    symlinkSync('tracked.txt', join(repo, 'link.txt'));
+    expect(await dirtyFileCount(realExec, repo)).toBe(3);
+    const withUntracked = await workingTreeDigest(realExec, repo);
+    expect(withUntracked).toBeTruthy();
+    expect(withUntracked).not.toBe(staged);
+
+    // Editing untracked file content changes digest
+    writeFileSync(join(repo, 'extra.txt'), 'hello!\n');
+    const withUntrackedEdit = await workingTreeDigest(realExec, repo);
+    expect(withUntrackedEdit).not.toBe(withUntracked);
+
+    // Renamed staged file counts as 1 entry (secondary porcelain -z path skipped)
+    rmSync(join(repo, 'extra.txt'));
+    rmSync(join(repo, 'link.txt'));
+    await git(repo, 'reset', '--quiet', '--hard', 'HEAD');
+    await git(repo, 'mv', 'tracked.txt', 'renamed.txt');
+    expect(await dirtyFileCount(realExec, repo)).toBe(1);
+    expect(await workingTreeDigest(realExec, repo)).toBeTruthy();
   });
 });

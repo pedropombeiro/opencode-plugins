@@ -13,6 +13,8 @@ import { linkedMetadata } from './linked-session';
 import { presenceKey } from './linked-session';
 import {
   allRequestsMerged,
+  applySessionCleanupToScan,
+  applyWorktreeCleanupToScan,
   cleanupCandidates,
   cleanupReadyOf,
   cleanupSessions,
@@ -20,14 +22,19 @@ import {
   formatCleanupFailures,
   formatCleanupProgress,
   formatCleanupSubtitle,
+  formatWorktreeCleanupFailures,
+  formatWorktreeCleanupSubtitle,
+  formatWorktreeConfirmSummary,
   listProjectSessions,
   pruneForeignInboxSession,
   resolveLookupCleanupReady,
   splitCleanupTargets,
   worktreeLabel,
+  worktreeNeedsForceConfirm,
   type CleanupProgressEvent,
   type CleanupWatchRecord,
   type ListedSession,
+  type WorktreeCleanupCandidate,
 } from './session-cleanup';
 import type { Target } from './target';
 
@@ -1073,5 +1080,112 @@ describe('cleanupCandidates & cleanupSessions', () => {
         reason: 'Session has no tracked PR/MR or issue targets',
       },
     ]);
+  });
+
+  test('formats worktree cleanup subtitles, confirmation summaries, progress, and failures', () => {
+    expect(formatCleanupProgress({ phase: 'worktrees', checked: 0, total: 0 })).toBe(
+      'Checking Forgekeeper worktrees…',
+    );
+    const clean: WorktreeCleanupCandidate = {
+      directory: '/wt/a',
+      name: 'forgekeeper-gitlab-1-aaaa',
+      url: mrUrl('1'),
+      reference: '!1',
+      state: 'merged',
+      superseded: false,
+      dirtyFiles: 0,
+      hasLocalCommits: false,
+      extraSessions: [],
+      linkedSessionIDs: [],
+      reasons: [],
+      autoSafe: true,
+      removable: true,
+    };
+    expect(formatWorktreeCleanupSubtitle(clean)).toBe('!1 merged · ready to remove');
+    expect(worktreeNeedsForceConfirm(clean)).toBe(false);
+
+    const blocked: WorktreeCleanupCandidate = {
+      directory: '/wt/b',
+      name: 'forgekeeper-gitlab-2-bbbb',
+      url: mrUrl('2'),
+      reference: '!2',
+      state: 'merged',
+      superseded: false,
+      dirtyFiles: 2,
+      hasLocalCommits: true,
+      extraSessions: [{ sessionID: 's1', title: 'Stray' }],
+      linkedSessionIDs: ['l1'],
+      reasons: ['dirty', 'local-commits', 'user-sessions'],
+      autoSafe: false,
+      removable: true,
+    };
+    expect(formatWorktreeCleanupSubtitle(blocked)).toBe(
+      '!2 merged · 2 uncommitted files · unpushed commits · 1 unarchived session',
+    );
+    expect(worktreeNeedsForceConfirm(blocked)).toBe(true);
+    expect(formatWorktreeConfirmSummary([blocked])).toBe(
+      'Force-removing will discard/archive: 2 uncommitted files, unpushed commits, 1 unarchived session.',
+    );
+
+    const superseded: WorktreeCleanupCandidate = {
+      ...clean,
+      directory: '/wt/c',
+      reference: '!3',
+      state: 'opened',
+      superseded: true,
+      dirtyFiles: 1,
+      reasons: ['superseded', 'dirty'],
+      autoSafe: false,
+    };
+    expect(formatWorktreeCleanupSubtitle(superseded)).toBe('!3 superseded · 1 uncommitted file');
+    expect(worktreeNeedsForceConfirm(superseded)).toBe(true);
+
+    expect(
+      formatWorktreeCleanupFailures([
+        { directory: '/wt/a', reason: 'Worktree is currently in use' },
+        { directory: '/wt/b', reason: 'Worktree is currently in use' },
+        { directory: '/wt/c', reason: 'Permission denied' },
+      ]),
+    ).toBe('Worktree is currently in use (2 worktrees); Permission denied');
+
+    // Syncing scan state after session cleanup drops swept worktrees and updates remaining ones.
+    const scan = {
+      enabled: true,
+      skippedErrors: 0,
+      candidates: [
+        {
+          sessionID: 's1',
+          title: 'Stray',
+          directory: '/wt/b',
+          reason: 'merged-requests' as const,
+          targets: [],
+          pendingFeedback: 0,
+        },
+        {
+          sessionID: 's2',
+          title: 'Other',
+          directory: '/repo',
+          reason: 'merged-requests' as const,
+          targets: [],
+          pendingFeedback: 0,
+        },
+      ],
+      worktrees: [clean, blocked],
+    };
+    const afterSession = applySessionCleanupToScan(scan, ['s1'], ['/wt/a']);
+    expect(afterSession.candidates.map((c) => c.sessionID)).toEqual(['s2']);
+    expect(afterSession.worktrees).toEqual([
+      expect.objectContaining({
+        directory: '/wt/b',
+        extraSessions: [],
+        reasons: ['dirty', 'local-commits'],
+        autoSafe: false,
+      }),
+    ]);
+
+    // Syncing scan state after worktree cleanup also removes archived sessions from candidates.
+    const afterWorktree = applyWorktreeCleanupToScan(scan, ['/wt/b'], ['s1']);
+    expect(afterWorktree.worktrees?.map((w) => w.directory)).toEqual(['/wt/a']);
+    expect(afterWorktree.candidates.map((c) => c.sessionID)).toEqual(['s2']);
   });
 });

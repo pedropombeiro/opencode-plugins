@@ -63,11 +63,13 @@ import type { CleanupProgress, Notice } from './rpc';
 import {
   cleanupWatchKey,
   createCleanupWatch,
+  pruneForeignInboxSession,
   resolveLookupCleanupReady,
   splitCleanupTargets,
   type CleanupResult,
   type CleanupScanResult,
   type CleanupWatchRecord,
+  type WorktreeCleanupResult,
 } from './session-cleanup';
 import {
   createApprovalRevalidator,
@@ -1276,13 +1278,14 @@ export async function setupStatus(
         signal: options?.signal,
         storedTargets: host.storedTargets,
         inboxList: inbox.list,
+        inspectWorktrees: () => automationHost.inspectWorktrees(),
         cleanupProgress: host.cleanupProgress,
       }),
-    cleanupSessions: (
+    cleanupSessions: async (
       sessionIDs: readonly string[],
       options?: { scanID?: string; allowClientArchive?: boolean; finalizeArchived?: boolean },
-    ): Promise<CleanupResult> =>
-      runSessionCleanup({
+    ): Promise<CleanupResult> => {
+      const result = await runSessionCleanup({
         ctx,
         projectID,
         directory,
@@ -1303,7 +1306,67 @@ export async function setupStatus(
         feedbackChanged: host.feedbackChanged,
         sessionsCleanedUp: host.sessionsCleanedUp,
         cleanupProgress: host.cleanupProgress,
-      }),
+      });
+      if (result.archived.length > 0 || result.alreadyArchived.length > 0) {
+        const sweptWorktrees = closing
+          ? []
+          : await tracked(
+              automationHost.sweep().catch((error) => {
+                reportOnce('worktree-cleanup', 'Could not clean up worktrees', error);
+                return [];
+              }),
+            );
+        if (sweptWorktrees.length > 0) {
+          return { ...result, sweptWorktrees };
+        }
+      }
+      return result;
+    },
+    cleanupWorktrees: async (
+      directories: readonly string[],
+      options?: { allowClientArchive?: boolean },
+    ): Promise<WorktreeCleanupResult> => {
+      const { sessionDirectories, ...publicResult } =
+        await automationHost.removeWorktrees(directories);
+      const retired = [
+        ...publicResult.archivedSessions,
+        ...(publicResult.needsClientArchive ?? []),
+      ];
+      const foreignSessions = new Map<string, Set<string>>();
+      for (const sessionID of retired) {
+        retireSessionState(sessionID);
+        void discovery.refresh(sessionID);
+        const sessionDirectory = sessionDirectories?.[sessionID];
+        if (sessionDirectory && sessionDirectory !== directory) {
+          let set = foreignSessions.get(sessionDirectory);
+          if (!set) {
+            set = new Set();
+            foreignSessions.set(sessionDirectory, set);
+          }
+          set.add(sessionID);
+        }
+      }
+      if (foreignSessions.size > 0) {
+        await Promise.all(
+          [...foreignSessions.entries()].map(([foreignDirectory, sessionIDs]) =>
+            pruneForeignInboxSession({
+              storage: ctx.storage,
+              directory: foreignDirectory,
+              sessionIDs,
+              now: deps.now,
+              changed: (dir) => host.feedbackChanged?.(dir),
+            }).catch(() => {}),
+          ),
+        );
+      }
+      if (publicResult.archivedSessions.length > 0) {
+        host.sessionsCleanedUp?.(publicResult.archivedSessions);
+      }
+      if (!options?.allowClientArchive && publicResult.needsClientArchive?.length) {
+        host.sessionsCleanedUp?.(publicResult.needsClientArchive, { archive: true });
+      }
+      return publicResult;
+    },
     // Discards lookups of the old targets and looks the session up again.
     // Whether the new targets include a PR/MR is known now, so the footer
     // doesn't depend on that lookup succeeding.
