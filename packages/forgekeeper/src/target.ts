@@ -198,8 +198,14 @@ function mainReference(target: Target): string {
 export function relatedIssueRef(target: Target): ReviewRef | undefined {
   const { ref, issue } = parseTargetUrl(target.url);
   if (target.issueUrl) return parseTargetUrl(target.issueUrl).ref;
-  if (!issue && target.branchIssue) return { ...ref, iid: target.branchIssue };
-  return undefined;
+  if (issue || !target.branchIssue) return undefined;
+  // GitHub shares numbering between issues and pull requests within a repository.
+  if (
+    ref.forge === 'github' &&
+    target.branchIssue.replace(/^0+/, '') === ref.iid.replace(/^0+/, '')
+  )
+    return undefined;
+  return { ...ref, iid: target.branchIssue };
 }
 
 // `id` tells issues with the same number in different projects apart.

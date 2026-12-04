@@ -101,6 +101,25 @@ describe('target requests and prefixes', () => {
     ).toBe('[#5]');
   });
 
+  test('does not infer an issue with the same number as a GitHub pull request', () => {
+    const url = 'https://github.com/owner/repo/pull/42';
+    expect(targetPrefix({ url, branchIssue: '42' })).toBe('[#42]');
+    expect(targetPrefix({ url, branchIssue: '0042' })).toBe('[#42]');
+    expect(targetPrefix({ url, branchIssue: '17' })).toBe('[#17, #42]');
+    expect(
+      targetPrefix({
+        url,
+        branchIssue: '42',
+        issueUrl: 'https://github.com/owner/other/issues/42',
+      }),
+    ).toBe('[#42, #42]');
+  });
+
+  test('allows a GitLab issue and merge request to share a number', () => {
+    const url = 'https://gitlab.com/group/project/-/merge_requests/42';
+    expect(targetPrefix({ url, branchIssue: '42' })).toBe('[#42, !42]');
+  });
+
   test('reports only the URLs over RPC, with the first target at the top level', () => {
     expect(targetOutput(undefined)).toEqual({});
     expect(targetOutput([])).toEqual({});

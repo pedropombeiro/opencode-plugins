@@ -1633,7 +1633,7 @@ describe('PR/MR status lifecycle', () => {
     }
   });
 
-  test('resolves explicit cross-repo GitHub issues over branch inference, handles inferred same-number issues, and skips unassociated PRs', async () => {
+  test('prefers explicit cross-repo GitHub issues, infers distinct issue numbers, and ignores PR numbers', async () => {
     const forge = new StatusForge('github');
     forge.setPR('acme/app', '41');
     forge.issues.set('acme/platform#9', ghOpenIssue());
@@ -1661,27 +1661,26 @@ describe('PR/MR status lifecycle', () => {
     }
 
     const inferredForge = new StatusForge('github');
-    const pr9 = 'https://github.com/acme/app/pull/9';
     const appIssue9 = 'https://github.com/acme/app/issues/9';
-    inferredForge.setPR('acme/app', '9');
+    inferredForge.setPR('acme/app', '41');
     inferredForge.issues.set('acme/app#9', ghOpenIssue(appIssue9));
     const inferredApp = await harness({
       status: inferredForge,
-      sourceBranches: new Map([['9', '9-fix-bug']]),
+      sourceBranches: new Map([['41', '9-fix-bug']]),
     });
     try {
-      await inferredApp.set({ target: pr9 });
+      await inferredApp.set({ target: ghPr41 });
       await inferredApp.watch(['one'], 'one');
       await settle();
       expect(inferredForge.issueReadTargets).toEqual([]);
-      inferredForge.setPR('acme/app', '9', { state: 'merged' });
+      inferredForge.setPR('acme/app', '41', { state: 'merged' });
       await inferredApp.refresh();
       await settle();
       expect(inferredForge.issueReadTargets).toEqual(['acme/app#9']);
       expect(await issueUpdates(inferredApp)).toMatchObject([
         {
-          title: 'Issue acme/app#9 may be outdated after #9',
-          links: [appIssue9, pr9],
+          title: 'Issue acme/app#9 may be outdated after #41',
+          links: [appIssue9, ghPr41],
         },
       ]);
     } finally {
@@ -1690,7 +1689,10 @@ describe('PR/MR status lifecycle', () => {
 
     const unassociatedForge = new StatusForge('github');
     unassociatedForge.setPR('acme/app', '41');
-    const unassociatedApp = await harness({ status: unassociatedForge });
+    const unassociatedApp = await harness({
+      status: unassociatedForge,
+      sourceBranches: new Map([['41', '41-fix-bug']]),
+    });
     try {
       await unassociatedApp.set({ target: ghPr41 });
       await unassociatedApp.watch(['one'], 'one');
