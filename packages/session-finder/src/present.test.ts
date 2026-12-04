@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import type { Result, Session } from './db.ts';
 import {
   clip,
+  describeProject,
   dialogTitle,
   filterOptions,
   noMatches,
@@ -198,7 +199,7 @@ test('clip collapses whitespace and truncates', () => {
   expect(clip('x'.repeat(20), 10)).toBe(`${'x'.repeat(9)}…`);
 });
 
-function terminal(tabs: boolean) {
+function terminal(tabs: boolean, formatPath?: (value: string) => string) {
   const calls: string[] = [];
   return {
     calls,
@@ -207,6 +208,7 @@ function terminal(tabs: boolean) {
         navigate: (route: { sessionID: string }) => void calls.push(`navigate ${route.sessionID}`),
       },
       tabs: { enabled: () => tabs, focus: (id: string) => void calls.push(`focus ${id}`) },
+      ...(formatPath ? { format: { path: formatPath } } : {}),
     },
   };
 }
@@ -221,13 +223,112 @@ test('focuses the tab of a root session and navigates to a child', () => {
   expect(withoutTabs.calls).toEqual(['navigate ses_a']);
 });
 
-test('does not open a session of another project', () => {
-  const { calls, ui } = terminal(true);
+test('describes the project, worktree, and directory of a session', () => {
+  const shorten = (value: string) => value.replace('/Users/me', '~');
+  expect(describeProject(session({ directory: '/Users/me/other' }), undefined, shorten)).toBe(
+    'Directory: ~/other',
+  );
+  expect(
+    describeProject(
+      session({ directory: '/Users/me/other' }),
+      { canonical: '/Users/me/other' },
+      shorten,
+    ),
+  ).toBe('Project: ~/other');
+  expect(
+    describeProject(
+      session({ directory: '/Users/me/other/sub' }),
+      { canonical: '/Users/me/other' },
+      shorten,
+    ),
+  ).toBe('Project: ~/other\nDirectory: ~/other/sub');
+  expect(
+    describeProject(
+      session({ directory: '/Users/me/other-worktree' }),
+      { canonical: '/Users/me/other' },
+      shorten,
+    ),
+  ).toBe('Project: ~/other\nWorktree: ~/other-worktree');
+  expect(
+    describeProject(session({ directory: '/Users/me/sub' }), { canonical: '/Users/me' }, shorten),
+  ).toBe('Project: ~ (/Users/me)\nDirectory: ~/sub');
+  expect(
+    describeProject(
+      session({ directory: '/Users/me/Downloads', project_id: 'global' }),
+      { canonical: '/' },
+      shorten,
+    ),
+  ).toBe('Directory: ~/Downloads');
+  expect(
+    describeProject(
+      session({ directory: '/Users/me', project_id: 'global' }),
+      { canonical: '/' },
+      shorten,
+    ),
+  ).toBe('Directory: ~ (/Users/me)');
+  expect(
+    describeProject(
+      session({ directory: '/Users/me/other' }),
+      { name: 'Runner', canonical: '/Users/me/other' },
+      shorten,
+    ),
+  ).toBe('Project: Runner (~/other)');
+  expect(
+    describeProject(
+      session({ directory: '/Users/me/other-worktree' }),
+      { name: 'Runner', canonical: '/Users/me/other' },
+      shorten,
+    ),
+  ).toBe('Project: Runner (~/other)\nWorktree: ~/other-worktree');
+  expect(describeProject(session({ directory: '' }), { name: 'Runner' }, shorten)).toBe(
+    'Project: Runner',
+  );
+  expect(describeProject(session({ directory: '' }))).toBeUndefined();
+});
+
+test('formats other-project directories in options when a formatter is provided', () => {
+  const shorten = (value: string) => value.replace('/Users/me', '~');
+  const options = toOptions(
+    [
+      session({ id: 'ses_other', same_project: false, directory: '/Users/me/other', matches: [] }),
+      session({ id: 'ses_home', same_project: false, directory: '/Users/me', matches: [] }),
+    ],
+    0,
+    shorten,
+  );
+  expect(options[0]!.description).toBe('2026-10-09 · ~/other');
+  expect(options[1]!.description).toBe('2026-10-09 · ~ (/Users/me)');
+});
+
+test('does not open a session of another project and names its project', () => {
+  const { calls, ui } = terminal(true, (value) => value.replace('/Users/me', '~'));
   for (const same_project of [false, null]) {
-    expect(openSession(ui, session({ same_project }))?.message).toBe(
-      'Reopen it via the opencode://session/ses_a deep link, or: opencode --session ses_a',
-    );
+    expect(openSession(ui, session({ same_project, directory: '/Users/me/elsewhere' }))).toEqual({
+      title: 'Session belongs to another project',
+      message:
+        'Directory: ~/elsewhere\n\n' +
+        'Reopen it via the opencode://session/ses_a deep link, or:\n' +
+        'opencode --session ses_a',
+    });
   }
+  expect(openSession(ui, session({ same_project: false, directory: '/Users/me' }))?.message).toBe(
+    'Directory: ~ (/Users/me)\n\n' +
+      'Reopen it via the opencode://session/ses_a deep link, or:\n' +
+      'opencode --session ses_a',
+  );
+  expect(
+    openSession(ui, session({ same_project: false, directory: '/Users/me/elsewhere' }), {
+      name: 'Elsewhere',
+      canonical: '/Users/me/elsewhere',
+    })?.message,
+  ).toBe(
+    'Project: Elsewhere (~/elsewhere)\n\n' +
+      'Reopen it via the opencode://session/ses_a deep link, or:\n' +
+      'opencode --session ses_a',
+  );
+  expect(openSession(ui, session({ same_project: false, directory: '' }))?.message).toBe(
+    'Reopen it via the opencode://session/ses_a deep link, or:\nopencode --session ses_a',
+  );
   expect(calls).toHaveLength(0);
 });
 

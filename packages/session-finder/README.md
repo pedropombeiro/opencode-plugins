@@ -42,8 +42,9 @@ Open the search with **`<leader>f`** (**Ctrl+X**, then **F**), from the command 
 - The list's filter keeps sessions whose title or project contains each typed word, in their
   existing order.
 - **Enter** focuses the session's tab, or switches to it for child sessions or when tabs are
-  off. Sessions of other projects stay closed, and a toast shows the
-  `opencode://session/<id>` deep link or the `opencode --session <id>` command to reopen them.
+  off. Sessions of other projects stay closed, and an alert dialog shows the session's project and
+  directory along with the `opencode://session/<id>` deep link and `opencode --session <id>`
+  command to reopen it.
 - **Ctrl+S** (**Summarize here**) queues a prompt in the current session that asks the agent to
   read the session's matches with `search_sessions` and summarize them.
 - When nothing matches, the list title lists the searches that ran.

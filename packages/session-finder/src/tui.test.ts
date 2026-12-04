@@ -24,9 +24,15 @@ const empty: Result = {
 type Select = {
   title: string;
   placeholder?: string;
-  options: { value: string }[];
+  options: { value: string; description?: string }[];
   search?: (query: string, options: { value: string }[]) => { value: string }[];
   resolve: (value?: string) => void;
+};
+
+type AlertDialog = {
+  title: string;
+  message: string;
+  resolve: () => void;
 };
 
 function setup(options: {
@@ -35,12 +41,15 @@ function setup(options: {
   titles?: Result | Promise<Result>;
   route?: Record<string, string>;
   options?: Record<string, unknown>;
+  projects?: Record<string, { name?: string; canonical?: string }>;
+  formatPath?: (value: string) => string;
 }) {
   const layers: Layer[] = [];
   const prompts: unknown[] = [];
-  const toasts: { message: string; variant: string }[] = [];
+  const toasts: { title?: string; message: string; variant: string }[] = [];
   const searches: { input: unknown; location: unknown }[] = [];
   const selects: Select[] = [];
+  const alerts: AlertDialog[] = [];
   const handled: unknown[] = [];
   const listeners: Listener[] = [];
   let route = options.route ?? { type: 'session', sessionID: 'ses_shown' };
@@ -53,6 +62,9 @@ function setup(options: {
       session: {
         get: (id: string) =>
           id === 'ses_shown' ? { location: { directory: '/repo' } } : undefined,
+      },
+      project: {
+        get: (id: string) => options.projects?.[id],
       },
       location: { default: () => ({ directory: '/default' }) },
     },
@@ -87,7 +99,11 @@ function setup(options: {
         },
         close: () => {},
       },
-      toast: { show: (toast: { message: string; variant: string }) => void toasts.push(toast) },
+      ...(options.formatPath ? { format: { path: options.formatPath } } : {}),
+      toast: {
+        show: (toast: { title?: string; message: string; variant: string }) =>
+          void toasts.push(toast),
+      },
       dialog: {
         prompt: async (input: unknown) => {
           prompts.push(input);
@@ -97,9 +113,14 @@ function setup(options: {
           new Promise<string | undefined>((resolve) => {
             selects.push(Object.assign(input, { resolve }));
           }),
+        alert: (input: Omit<AlertDialog, 'resolve'>) =>
+          new Promise<void>((resolve) => {
+            alerts.push(Object.assign(input, { resolve }));
+          }),
         clear: () => {
           clears += 1;
           selects.at(-1)?.resolve(undefined);
+          alerts.at(-1)?.resolve();
         },
       },
       slot(claim: { append: string; render: () => null }) {
@@ -118,6 +139,7 @@ function setup(options: {
     toasts,
     searches,
     selects,
+    alerts,
     handled,
     listeners,
     route: () => route,
@@ -376,6 +398,60 @@ test('reports a failed search in the dialog when nothing was found', async () =>
   expect(env.toasts.at(-1)).toMatchObject({ message: 'worker died', variant: 'error' });
   dialog.resolve(undefined);
   await running;
+});
+
+test('shows an alert dialog naming the project when selecting a session from another project', async () => {
+  const other = found(['ses_other']);
+  other.sessions[0] = {
+    ...other.sessions[0]!,
+    directory: '/Users/me/Developer/other-worktree',
+    project_id: 'p_other',
+    same_project: false,
+  };
+  const env = setup({
+    result: other,
+    projects: { p_other: { canonical: '/Users/me/Developer/other-repo' } },
+    formatPath: (value) => value.replace('/Users/me', '~'),
+  });
+  const { running, dialog } = await start(env);
+  expect(dialog.options[0]!.description).toBe('2026-10-09 · ~/Developer/other-worktree');
+  dialog.resolve('ses_other');
+  await tick();
+  expect(env.route()).toEqual({ type: 'session', sessionID: 'ses_shown' });
+  expect(env.toasts).toEqual([]);
+  expect(env.alerts).toHaveLength(1);
+  expect(env.alerts[0]).toMatchObject({
+    title: 'Session belongs to another project',
+    message:
+      'Project: ~/Developer/other-repo\n' +
+      'Worktree: ~/Developer/other-worktree\n\n' +
+      'Reopen it via the opencode://session/ses_other deep link, or:\n' +
+      'opencode --session ses_other',
+  });
+  expect((env.searches[0]!.location as { signal: AbortSignal }).signal.aborted).toBe(true);
+  env.alerts[0]!.resolve();
+  await running;
+});
+
+test('closes the cross-project alert when the plugin unloads', async () => {
+  const other = found(['ses_other']);
+  other.sessions[0] = {
+    ...other.sessions[0]!,
+    directory: '/Users/me',
+    project_id: 'global',
+    same_project: false,
+  };
+  const env = setup({
+    result: other,
+    formatPath: (value) => value.replace('/Users/me', '~'),
+  });
+  const { running, dialog } = await start(env);
+  dialog.resolve('ses_other');
+  await tick();
+  expect(env.alerts[0]!.message).toContain('Directory: ~ (/Users/me)');
+  env.dispose();
+  await running;
+  expect(env.clears()).toBe(1);
 });
 
 test('opens sessions that open_session requests in the terminal showing the caller', () => {

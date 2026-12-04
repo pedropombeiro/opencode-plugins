@@ -11,6 +11,7 @@ import {
   summarize,
   toOptions,
   withTitleMatches,
+  type Alert,
   type PromptRequest,
 } from './present.ts';
 import { openRequested } from './route.ts';
@@ -87,6 +88,9 @@ export default {
         )
         .finally(stop);
       const find = (id: string) => result()?.sessions.find((session) => session.id === id);
+      const formatPath = context.ui.format
+        ? (value: string) => context.ui.format.path(value)
+        : undefined;
       let id: string | undefined;
       try {
         id = await context.ui.dialog.select<string>({
@@ -101,7 +105,7 @@ export default {
           },
           placeholder: 'Filter results',
           get options() {
-            return toOptions(result()?.sessions ?? [], kept());
+            return toOptions(result()?.sessions ?? [], kept(), formatPath);
           },
           search: filterOptions,
           actions: [
@@ -127,9 +131,11 @@ export default {
         stop();
       }
       const session = id ? find(id) : undefined;
-      if (!session) return;
-      const warning = openSession(context.ui, session);
-      if (warning) toast(warning);
+      if (!session) return undefined;
+      const project = session.project_id
+        ? context.data.project?.get(session.project_id)
+        : undefined;
+      return openSession(context.ui, session, project);
     }
 
     async function run(input?: string) {
@@ -162,10 +168,19 @@ export default {
       const search = (body: SearchRequest) => rpc.search(body, call) as unknown as Promise<Result>;
       const full = search(request);
       const titles = search({ ...request, titles: true });
+      let alert: Alert | undefined;
       try {
-        await choose(query, titles, full);
+        alert = await choose(query, titles, full);
       } finally {
         cancel.abort();
+      }
+      if (!alert || lifetime.signal.aborted) return;
+      const dismiss = () => context.ui.dialog.clear();
+      lifetime.signal.addEventListener('abort', dismiss, { once: true });
+      try {
+        await context.ui.dialog.alert(alert);
+      } finally {
+        lifetime.signal.removeEventListener('abort', dismiss);
       }
     }
 
