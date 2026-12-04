@@ -13,7 +13,7 @@ import type { FromSchema, JSONSchema } from 'json-schema-to-ts';
 import type { Snapshot } from './store';
 import type { InboxState } from './feedback-inbox';
 import type { MonitoringStatus } from './monitoring-status';
-import type { CleanupResult, CleanupScanResult } from './session-cleanup';
+import type { CleanupResult, CleanupScanResult, WorktreeCleanupResult } from './session-cleanup';
 
 const urls = {
   url: { type: 'string' },
@@ -194,6 +194,23 @@ export const ForgeSessionRpc = {
       },
       output: { type: 'object', title: 'CleanupResult' },
     },
+    cleanupWorktrees: {
+      input: {
+        type: 'object',
+        properties: {
+          directories: {
+            type: 'array',
+            items: { type: 'string' },
+            minItems: 1,
+            maxItems: 200,
+          },
+          allowClientArchive: { type: 'boolean' },
+        },
+        required: ['directories'],
+        additionalProperties: false,
+      },
+      output: { type: 'object', title: 'WorktreeCleanupResult' },
+    },
   },
   events: {
     cleanupProgress: {
@@ -201,7 +218,10 @@ export const ForgeSessionRpc = {
         type: 'object',
         properties: {
           scanID: { type: 'string' },
-          phase: { type: 'string', enum: ['sessions', 'targets', 'verifying', 'archiving'] },
+          phase: {
+            type: 'string',
+            enum: ['sessions', 'targets', 'worktrees', 'verifying', 'archiving'],
+          },
           checked: { type: 'number' },
           total: { type: 'number' },
         },
@@ -283,6 +303,10 @@ type Typed<S extends JSONSchema> = FromSchema<
       { pattern: { type: 'object'; title: 'MonitoringStatus' }; output: MonitoringStatus },
       { pattern: { type: 'object'; title: 'CleanupScanResult' }; output: CleanupScanResult },
       { pattern: { type: 'object'; title: 'CleanupResult' }; output: CleanupResult },
+      {
+        pattern: { type: 'object'; title: 'WorktreeCleanupResult' };
+        output: WorktreeCleanupResult;
+      },
     ];
   }
 >;
@@ -334,4 +358,6 @@ export const implement = (handlers: Handlers) => ({
     handlers.cleanupCandidates((input ?? {}) as Input<'cleanupCandidates'>, context),
   cleanupSessions: (input: unknown, context?: HandlerContext) =>
     handlers.cleanupSessions(input as Input<'cleanupSessions'>, context),
+  cleanupWorktrees: (input: unknown, context?: HandlerContext) =>
+    handlers.cleanupWorktrees(input as Input<'cleanupWorktrees'>, context),
 });

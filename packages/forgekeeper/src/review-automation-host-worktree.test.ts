@@ -888,6 +888,9 @@ describe('worktree automation', () => {
     const completion = await deliver(1);
     expect(completion).toContain('Undercover flagged collect_stats at 0% coverage.');
     expect(completion).toContain('Uncommitted changes: M scripts/perf/gc/collect_gc_stats.rb');
+    expect(completion).toContain(
+      'Worktree cleanup: commit and push from this worktree, or apply the diff to your checkout and discard it here. Untouched prepared changes will also be cleaned up automatically once the MR merges or closes.',
+    );
     // Completed linked session is automatically archived and broadcast via sessionsCleanedUp:
     expect((f.sessions.linked as { time?: { archived?: number } })?.time?.archived).toBeDefined();
     expect(f.cleanedUp).toEqual([['linked']]);
@@ -923,6 +926,48 @@ describe('worktree automation', () => {
     expect(await deliver(3)).toContain('No worktree available.');
 
     f.sessions.one = { id: 'one', time: { archived: 1 }, location: { directory: '/owner' } };
+    await f.claims.worktrees.save({
+      key: '/repo',
+      directory: '/repo',
+      name: 'forgekeeper-project-1-abcd1234',
+      url,
+      projectID: 'project',
+      state: 'ready',
+      at: 1,
+      knownHeads: [head],
+      preparedDiffHash: '',
+    });
+    // An unstarted failed attempt must NOT bless working-tree edits into preparedDiffHash.
+    const unstarted = linkedAttempt(jobItem);
+    await f.claims.records.save(unstarted);
+    expect(await f.host.finish({ ...unstarted, state: 'failed' }, unstarted)).toBe(true);
+    const afterUnstarted = await f.claims.worktrees.read('/repo');
+    expect(afterUnstarted?.state).toBe('ready');
+    expect(afterUnstarted?.preparedDiffHash).toBe('');
+
+    // A started attempt with matching activeAttempt finalizes inside host.finish.
+    const running = {
+      ...startedAttempt,
+      batch: 'batch-started',
+      state: 'running' as const,
+      startedAt: 100,
+    };
+    await f.claims.records.save(running);
+    const currentRow = await f.claims.worktrees.read('/repo');
+    if (currentRow?.state !== 'ready') throw new Error('expected ready worktree row');
+    await f.claims.worktrees.save(
+      {
+        ...currentRow,
+        preparedDiffHash: undefined,
+        activeAttempt: `${running.batch}:${running.messageID ?? ''}`,
+      },
+      currentRow,
+    );
+    expect(await f.host.finish({ ...running, state: 'completed' }, running)).toBe(true);
+    const finalizedRow = await f.claims.worktrees.read('/repo');
+    expect(finalizedRow?.state).toBe('ready');
+    expect(finalizedRow?.activeAttempt).toBeUndefined();
+
     await f.host.notify!({ ...startedAttempt, state: 'completed' }, 'ended');
     expect(f.synthetic).toHaveLength(4);
     f.close();

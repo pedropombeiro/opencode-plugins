@@ -41,14 +41,22 @@ import {
 } from './client-core';
 import { ForgeSessionRpc, HOME, type CleanupProgress, type EventData } from './rpc';
 import {
+  applySessionCleanupToScan,
+  applyWorktreeCleanupToScan,
   cleanupReadyOf,
   formatCleanupFailures,
   formatCleanupProgress,
   formatCleanupSubtitle,
+  formatWorktreeCleanupFailures,
+  formatWorktreeCleanupSubtitle,
+  formatWorktreeConfirmSummary,
   worktreeLabel,
+  worktreeNeedsForceConfirm,
   type CleanupProgressEvent,
   type CleanupResult,
   type CleanupScanResult,
+  type WorktreeCleanupCandidate,
+  type WorktreeCleanupResult,
 } from './session-cleanup';
 import { samePlace, type Place } from './status-client';
 import { snapshotForge, type Lookup, type Snapshot } from './store';
@@ -114,14 +122,17 @@ const nextScanID = () => `cleanup-${Date.now()}-${++nextCleanupScanSeq}`;
 
 function emptyCleanupMessage(skippedErrors: number, forge?: ForgeKind): string {
   if (skippedErrors > 0) {
-    return `No eligible sessions found (${skippedErrors} skipped due to lookup errors).`;
+    return `No eligible sessions or worktrees found (${skippedErrors} skipped due to lookup errors).`;
   }
-  return `No sessions with all ${requestPlural(forge)} merged or tracked issues closed.`;
+  return `No sessions with all ${requestPlural(forge)} merged or tracked issues closed, and no leftover Forgekeeper worktrees.`;
 }
 
-function cleanupDialogTitle(skippedErrors: number): string {
-  if (skippedErrors > 0) return `Clean up finished sessions (${skippedErrors} skipped)`;
-  return 'Clean up finished sessions';
+function cleanupDialogTitle(skippedErrors: number, hasWorktrees = false): string {
+  const base = hasWorktrees
+    ? 'Clean up finished sessions & worktrees'
+    : 'Clean up finished sessions';
+  if (skippedErrors > 0) return `${base} (${skippedErrors} skipped)`;
+  return base;
 }
 
 export default {
@@ -590,6 +601,7 @@ export default {
         const archived: string[] = [];
         const alreadyArchived: string[] = [];
         const failed: CleanupResult['failed'][number][] = [];
+        const sweptWorktrees: string[] = [];
         for (let i = 0; i < sessionIDs.length; i += 500) {
           const chunk = sessionIDs.slice(i, i + 500);
           const part = (await rpc.cleanupSessions(
@@ -599,6 +611,7 @@ export default {
           archived.push(...part.archived);
           alreadyArchived.push(...part.alreadyArchived);
           failed.push(...part.failed);
+          if (part.sweptWorktrees) sweptWorktrees.push(...part.sweptWorktrees);
           const pendingClientArchive = part.needsClientArchive ?? [];
           if (pendingClientArchive.length > 0) {
             let checked = 0;
@@ -627,10 +640,16 @@ export default {
               archived.push(...finalized.archived);
               alreadyArchived.push(...finalized.alreadyArchived);
               failed.push(...finalized.failed);
+              if (finalized.sweptWorktrees) sweptWorktrees.push(...finalized.sweptWorktrees);
             }
           }
         }
-        const result: CleanupResult = { archived, alreadyArchived, failed };
+        const result: CleanupResult = {
+          archived,
+          alreadyArchived,
+          failed,
+          ...(sweptWorktrees.length > 0 ? { sweptWorktrees: [...new Set(sweptWorktrees)] } : {}),
+        };
         if (progressOpen) context.ui.dialog.clear();
         closeCleanedSessions([...result.archived, ...result.alreadyArchived]);
         if (result.archived.length > 0) {
@@ -668,6 +687,79 @@ export default {
         return undefined;
       } finally {
         offProgress();
+      }
+    }
+
+    async function runWorktreeCleanup(
+      directory: string,
+      targets: readonly WorktreeCleanupCandidate[],
+    ): Promise<WorktreeCleanupResult | undefined> {
+      const removable = targets.filter((item) => item.removable);
+      if (removable.length === 0) {
+        context.ui.toast.show({
+          message: 'Cannot remove worktree while a session is running in it.',
+          variant: 'info',
+        });
+        return undefined;
+      }
+      if (removable.some(worktreeNeedsForceConfirm)) {
+        const confirmed = await context.ui.dialog.select({
+          title: formatWorktreeConfirmSummary(removable),
+          options: [
+            { title: 'Cancel', value: 'cancel' },
+            {
+              title:
+                removable.length === 1 ? 'Remove worktree' : `Remove ${removable.length} worktrees`,
+              value: 'remove',
+            },
+          ],
+        });
+        if (confirmed !== 'remove') return undefined;
+      }
+      try {
+        const result = (await rpc.cleanupWorktrees(
+          {
+            directories: removable.map((item) => item.directory),
+            allowClientArchive: true,
+          },
+          { location: { directory } },
+        )) as WorktreeCleanupResult;
+        const clientArchived: string[] = [];
+        if (result.needsClientArchive?.length) {
+          await mapLimit(result.needsClientArchive, 8, async (sessionID) => {
+            try {
+              await context.client.session.update({ sessionID, archived: true });
+              clientArchived.push(sessionID);
+            } catch {
+              // Best effort: the worktree itself is already removed.
+            }
+          });
+        }
+        const allArchivedSessions = [...result.archivedSessions, ...clientArchived];
+        closeCleanedSessions(allArchivedSessions);
+        if (result.removed.length > 0) {
+          const count = result.removed.length;
+          context.ui.toast.show({
+            message:
+              count === 1
+                ? 'Removed 1 Forgekeeper worktree.'
+                : `Removed ${count} Forgekeeper worktrees.`,
+            variant: 'info',
+          });
+        }
+        if (result.failed.length > 0) {
+          context.ui.toast.show({
+            message: formatWorktreeCleanupFailures(result.failed),
+            variant: 'error',
+          });
+        }
+        return { ...result, archivedSessions: allArchivedSessions };
+      } catch (error) {
+        context.ui.toast.show({
+          message: errorMessage(error),
+          variant: 'error',
+        });
+        return undefined;
       }
     }
 
@@ -1232,7 +1324,7 @@ export default {
           });
           return;
         }
-        if (!scan.candidates.length) {
+        if (!scan.candidates.length && !(scan.worktrees?.length ?? 0)) {
           transitioning = true;
           if (progressOpen) context.ui.dialog.clear();
           context.ui.toast.show({
@@ -1242,67 +1334,142 @@ export default {
           return;
         }
         transitioning = true;
-      } else if (!scan.candidates.length) {
+      } else if (!scan.candidates.length && !(scan.worktrees?.length ?? 0)) {
         return;
       }
+      const worktrees = scan.worktrees ?? [];
+      const removableWorktrees = worktrees.filter((item) => item.removable);
       const openTabIDs = new Set(
         context.ui.tabs.enabled() ? context.ui.tabs.list().map((tab) => tab.sessionID) : [],
       );
       const directories = new Set(scan.candidates.map((candidate) => candidate.directory));
       const multiWorktree = directories.size > 1;
+      const hasWorktrees = worktrees.length > 0;
       context.ui.dialog.set({ size: 'large', centered: true });
       queueMicrotask(() => context.ui.dialog.set({ size: 'large', centered: true }));
-      const selected = await context.ui.dialog.select({
-        title: cleanupDialogTitle(scan.skippedErrors),
-        options: scan.candidates.map((candidate) => ({
+      const sessionOptionCategory = (sessionDirectory: string): string | undefined => {
+        if (multiWorktree) return worktreeLabel(sessionDirectory);
+        if (hasWorktrees) return 'Finished sessions';
+        return undefined;
+      };
+      const sessionOptions = scan.candidates.map((candidate) => {
+        const category = sessionOptionCategory(candidate.directory);
+        return {
           title: candidate.title,
           description: formatCleanupSubtitle(candidate),
           ...(openTabIDs.has(candidate.sessionID) ? { footer: 'open tab' } : {}),
-          ...(multiWorktree ? { category: worktreeLabel(candidate.directory) } : {}),
-          value: candidate.sessionID,
-        })),
-        actions: [
-          {
-            bind: 'ctrl+a',
-            title: `Clean up all (${scan.candidates.length})`,
-            selection: 'none',
-            onTrigger: async () => {
-              context.ui.dialog.clear();
-              await runSessionCleanup(
-                directory,
-                scan.candidates.map((candidate) => candidate.sessionID),
-                true,
-              );
-            },
-          },
-          {
-            bind: 'ctrl+o',
-            title: 'Open session',
-            onTrigger: (sessionID) => {
+          ...(category ? { category } : {}),
+          value: `session:${candidate.sessionID}`,
+        };
+      });
+      const worktreeOptions = worktrees.map((worktree) => ({
+        title: worktree.name,
+        description: formatWorktreeCleanupSubtitle(worktree),
+        ...(worktree.removable ? {} : { footer: 'busy' }),
+        category: 'Forgekeeper worktrees',
+        value: `worktree:${worktree.directory}`,
+      }));
+      const reopenIfRemaining = (next: CleanupScanResult) => {
+        if (next.candidates.length > 0 || (next.worktrees?.length ?? 0) > 0) {
+          void showCleanup(next, directory);
+        }
+      };
+      const actions = [
+        ...(scan.candidates.length > 0
+          ? [
+              {
+                bind: 'ctrl+a',
+                title: hasWorktrees
+                  ? `Clean up sessions (${scan.candidates.length})`
+                  : `Clean up all (${scan.candidates.length})`,
+                selection: 'none' as const,
+                onTrigger: async () => {
+                  context.ui.dialog.clear();
+                  const result = await runSessionCleanup(
+                    directory,
+                    scan.candidates.map((candidate) => candidate.sessionID),
+                    true,
+                  );
+                  const doneIDs = [...(result?.archived ?? []), ...(result?.alreadyArchived ?? [])];
+                  const next = applySessionCleanupToScan(scan, doneIDs, result?.sweptWorktrees);
+                  reopenIfRemaining(next);
+                },
+              },
+            ]
+          : []),
+        ...(removableWorktrees.length > 0
+          ? [
+              {
+                bind: 'ctrl+w',
+                title: `Remove worktrees (${removableWorktrees.length})`,
+                selection: 'none' as const,
+                onTrigger: async () => {
+                  context.ui.dialog.clear();
+                  const result = await runWorktreeCleanup(directory, removableWorktrees);
+                  const next = result
+                    ? applyWorktreeCleanupToScan(scan, result.removed, result.archivedSessions)
+                    : scan;
+                  reopenIfRemaining(next);
+                },
+              },
+            ]
+          : []),
+        {
+          bind: 'ctrl+o',
+          title: 'Open session',
+          onTrigger: (selectedValue: string) => {
+            if (selectedValue.startsWith('session:')) {
+              const sessionID = selectedValue.slice('session:'.length);
               context.ui.dialog.clear();
               if (context.ui.tabs.enabled() && context.ui.tabs.focus(sessionID)) return;
               context.ui.router.navigate({ type: 'session', sessionID });
-            },
-          },
-          {
-            bind: 'ctrl+r',
-            title: 'Refresh',
-            selection: 'none',
-            onTrigger: () => {
+              return;
+            }
+            if (selectedValue.startsWith('worktree:')) {
+              const dir = selectedValue.slice('worktree:'.length);
+              const target = worktrees.find((item) => item.directory === dir);
+              const sessionID = target?.extraSessions[0]?.sessionID ?? target?.linkedSessionIDs[0];
+              if (!sessionID) return;
               context.ui.dialog.clear();
-              void showCleanup(undefined, directory);
-            },
+              if (context.ui.tabs.enabled() && context.ui.tabs.focus(sessionID)) return;
+              context.ui.router.navigate({ type: 'session', sessionID });
+            }
           },
-        ],
+        },
+        {
+          bind: 'ctrl+r',
+          title: 'Refresh',
+          selection: 'none' as const,
+          onTrigger: () => {
+            context.ui.dialog.clear();
+            void showCleanup(undefined, directory);
+          },
+        },
+      ];
+      const selected = await context.ui.dialog.select({
+        title: cleanupDialogTitle(scan.skippedErrors, hasWorktrees),
+        options: [...sessionOptions, ...worktreeOptions],
+        actions,
       });
       if (!selected) return;
-      const result = await runSessionCleanup(directory, [selected]);
-      const doneIDs = new Set([...(result?.archived ?? []), ...(result?.alreadyArchived ?? [])]);
-      if (scan.candidates.length > 1 && doneIDs.size > 0) {
-        const remaining = scan.candidates.filter((candidate) => !doneIDs.has(candidate.sessionID));
-        if (remaining.length > 0) {
-          void showCleanup({ ...scan, candidates: remaining }, directory);
+      if (selected.startsWith('session:')) {
+        const sessionID = selected.slice('session:'.length);
+        const result = await runSessionCleanup(directory, [sessionID]);
+        const doneIDs = [...(result?.archived ?? []), ...(result?.alreadyArchived ?? [])];
+        if (doneIDs.length > 0) {
+          reopenIfRemaining(applySessionCleanupToScan(scan, doneIDs, result?.sweptWorktrees));
         }
+        return;
+      }
+      if (selected.startsWith('worktree:')) {
+        const dir = selected.slice('worktree:'.length);
+        const target = worktrees.find((item) => item.directory === dir);
+        if (!target) return;
+        const result = await runWorktreeCleanup(directory, [target]);
+        const next = result
+          ? applyWorktreeCleanupToScan(scan, result.removed, result.archivedSessions)
+          : scan;
+        reopenIfRemaining(next);
       }
     }
 

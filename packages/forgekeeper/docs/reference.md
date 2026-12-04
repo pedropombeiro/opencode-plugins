@@ -210,8 +210,10 @@ opens the status dialog. These commands are also available from the command pale
 - `/forge-open` opens the PR/MR in the browser. Aliases: `/mr-open` and `/pr-open`.
 - `/forge-cleanup` lists idle non-archived root sessions across all worktrees of the project
   whose PRs/MRs have all merged, or whose explicit targets are issue-only and all closed,
-  and lets you archive one or all of them, clear their remaining inbox updates, and close
-  their open tabs. Aliases: `/mr-cleanup` and `/pr-cleanup`.
+  along with any leftover Forgekeeper worktrees (merged, closed, or superseded) that automatic
+  sweep kept and the reason each was kept. It lets you archive sessions, close their open tabs,
+  and explicitly confirm force-removal of leftover worktrees. Aliases: `/mr-cleanup` and
+  `/pr-cleanup`.
 
 When a session becomes eligible for cleanup, Forgekeeper shows a reminder banner above the
 composer, emits a one-time notice toast, and offers **Clean up session** (`ctrl+d`) in the
@@ -232,8 +234,9 @@ OpenCode Desktop loads Forgekeeper's desktop part, so it matches the terminal UI
   the panel can pause or resume monitoring.
 - `/forge-open` opens the PR/MR in the browser, or asks which one to open.
 - `/forge-cleanup` opens a dialog listing eligible sessions across the project's worktrees to
-  archive one or all of them and close their open tabs. An inline reminder also appears in the
-  session header when a session is ready to archive.
+  archive one or all of them and close their open tabs, plus any leftover Forgekeeper worktrees
+  with their blocking reasons and explicit force-removal confirmation. An inline reminder also
+  appears in the session header when a session is ready to archive.
 - Server notices appear as toasts, and as system notifications when no app window has
   focus, following **Settings > Notifications**.
 
@@ -1194,6 +1197,9 @@ Forgekeeper uses the first of these that applies:
 1. Another worktree at the head commit, without uncommitted changes, on the source branch
    pushing to the source project, or with a detached HEAD and a remote for the source
    project.
+1. A clean, idle worktree Forgekeeper created for the same PR/MR at an older commit, with no
+   local commits and no non-linked sessions; Forgekeeper detaches it to the new head commit
+   instead of creating another worktree.
 1. A new worktree, created with OpenCode's worktree API and named
    `forgekeeper-<project>-<iid>-<random>`, so OpenCode lists it and its sessions with the
    project. The random part identifies this one creation, so what a failed creation left is
@@ -1267,22 +1273,28 @@ transcript, and uncertain work is never replayed.
 Forgekeeper removes only worktrees it created, through OpenCode, when all of these hold:
 
 - The PR/MR merged or closed.
-- The worktree has no uncommitted or untracked changes.
-- Its HEAD is the PR/MR's final head commit, or one of its ancestors, so it has no commits the
-  PR/MR doesn't.
+- Its working tree is either clean, or its uncommitted diff still exactly matches the SHA-256
+  fingerprint Forgekeeper recorded when its own linked turn ended (with no external changes
+  observed before the turn started). Manual edits are never auto-deleted.
+- Its HEAD is one of the commits Forgekeeper itself checked out for that worktree (so rebased,
+  amended, or squashed PRs/MRs still clean up), or the PR/MR's final head commit or one of its
+  ancestors, so it has no local commits the PR/MR doesn't.
 - No attempt that may still run holds it, no session in it or below its directory is
   running, and every such session is a linked one or one of their subagents. Forgekeeper
   asks OpenCode to archive the linked sessions once it removes the worktree. OpenCode 2.3.0
   ignores `archived` in a plugin's session update, so they stay in the session list until you
   archive them.
 
-Forgekeeper checks this at startup and every five minutes, so a worktree that stops
-qualifying, such as one you committed in, stays. No attempt can start using a worktree while
-Forgekeeper removes it. If OpenCode fails partway through creating a worktree, such as when
-the start command fails, Forgekeeper still records what it created, so cleanup finds it. It
-records only a worktree with the name it requested, whose random part no other creation
-shares, and never a directory another PR/MR's record already holds. It never removes a
-worktree that it didn't create.
+Forgekeeper checks this at startup, every five minutes, and right after `/forge-cleanup`
+archives sessions, so a worktree that stops qualifying, such as one you committed or edited
+manually in, stays until you remove it. Remaining Forgekeeper worktrees (and superseded ones
+whose open PR/MR moved to a newer commit) appear in `/forge-cleanup` with the exact reason
+automatic cleanup kept them, and can be force-removed after explicit confirmation. No attempt
+can start using a worktree while Forgekeeper removes it. If OpenCode fails partway through
+creating a worktree, such as when the start command fails, Forgekeeper still records what it
+created, so cleanup finds it. It records only a worktree with the name it requested, whose
+random part no other creation shares, and never a directory another PR/MR's record already
+holds. It never removes a worktree that it didn't create.
 
 ## Options
 

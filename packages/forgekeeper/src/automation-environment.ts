@@ -6,6 +6,7 @@ import type {
   LinkedRecord,
   ProvisioningExecution,
 } from './review-automation';
+import type { WorktreeCleanupCandidate, WorktreeCleanupResult } from './review-worktree';
 
 export interface ExecutionSource {
   head: string;
@@ -44,10 +45,13 @@ export interface AutomationEnvironmentProvider {
   matchesSession: (record: AutomationRecord, sessionID: string) => boolean;
   startContext: (record: LinkedRecord) => StartContext;
   describe: (record: AutomationRecord, phase: 'started' | 'ended') => Promise<string[]>;
+  finalize?: (record: AutomationRecord) => Promise<void>;
   archive?: (
     record: AutomationRecord,
   ) => Promise<string | { sessionID: string; needsClientArchive?: boolean } | undefined>;
   sweep: () => Promise<string[]>;
+  inspectWorktrees?: () => Promise<WorktreeCleanupCandidate[]>;
+  removeWorktrees?: (directories: readonly string[]) => Promise<WorktreeCleanupResult>;
 }
 
 export interface AutomationEnvironments {

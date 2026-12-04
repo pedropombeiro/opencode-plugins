@@ -10,6 +10,8 @@ import { messageTag } from './review-summary';
 // A session as the checks of a checkout's sessions read it.
 export interface DirectorySession {
   id: string;
+  title?: string;
+  directory?: string;
   parentID?: string;
   fork?: unknown;
   metadata?: Record<string, unknown>;

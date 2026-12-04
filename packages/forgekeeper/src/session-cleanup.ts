@@ -24,10 +24,17 @@ import {
 } from './linked-session';
 import type { CleanupReady, Lookup, Snapshot } from './store';
 import type { Target } from './target';
+import type { WorktreeCleanupCandidate, WorktreeCleanupFailure } from './review-worktree';
 
 export type { CleanupReady } from './store';
+export type {
+  WorktreeBlockReason,
+  WorktreeCleanupCandidate,
+  WorktreeCleanupFailure,
+  WorktreeCleanupResult,
+} from './review-worktree';
 
-export type CleanupPhase = 'sessions' | 'targets' | 'verifying' | 'archiving';
+export type CleanupPhase = 'sessions' | 'targets' | 'worktrees' | 'verifying' | 'archiving';
 
 export interface CleanupProgressEvent {
   phase: CleanupPhase;
@@ -56,6 +63,7 @@ export interface CleanupCandidate {
 export interface CleanupScanResult {
   enabled: boolean;
   candidates: CleanupCandidate[];
+  worktrees?: WorktreeCleanupCandidate[];
   skippedErrors: number;
 }
 
@@ -69,6 +77,7 @@ export interface CleanupResult {
   alreadyArchived: string[];
   failed: CleanupFailure[];
   needsClientArchive?: string[];
+  sweptWorktrees?: string[];
 }
 
 export interface ListedSession extends DirectorySession {
@@ -173,11 +182,133 @@ export function formatCleanupProgress(
     }
     case 'targets':
       return `Checking ${plural} and tracked issues…${counts}`;
+    case 'worktrees':
+      return 'Checking Forgekeeper worktrees…';
     case 'verifying':
       return `Verifying target status before archiving…${counts}`;
     case 'archiving':
       return `Archiving sessions…${counts}`;
   }
+}
+
+export function formatWorktreeCleanupSubtitle(candidate: WorktreeCleanupCandidate): string {
+  const status = candidate.superseded ? 'superseded' : candidate.state;
+  const parts: string[] = [`${candidate.reference} ${status}`];
+  if (candidate.reasons.includes('busy')) {
+    parts.push('session running');
+  }
+  if (candidate.dirtyFiles > 0) {
+    parts.push(
+      candidate.dirtyFiles === 1
+        ? '1 uncommitted file'
+        : `${candidate.dirtyFiles} uncommitted files`,
+    );
+  }
+  if (candidate.hasLocalCommits) {
+    parts.push('unpushed commits');
+  }
+  if (candidate.extraSessions.length > 0) {
+    const count = candidate.extraSessions.length;
+    parts.push(count === 1 ? '1 unarchived session' : `${count} unarchived sessions`);
+  } else if (candidate.reasons.includes('user-sessions')) {
+    parts.push('unarchived session');
+  }
+  if (parts.length === 1) {
+    parts.push('ready to remove');
+  }
+  return parts.join(' · ');
+}
+
+export function worktreeNeedsForceConfirm(candidate: WorktreeCleanupCandidate): boolean {
+  return (
+    candidate.dirtyFiles > 0 ||
+    candidate.hasLocalCommits ||
+    candidate.extraSessions.length > 0 ||
+    candidate.reasons.includes('user-sessions') ||
+    candidate.superseded
+  );
+}
+
+export function formatWorktreeConfirmSummary(
+  candidates: readonly WorktreeCleanupCandidate[],
+): string {
+  const dirty = candidates.reduce((sum, item) => sum + item.dirtyFiles, 0);
+  const commits = candidates.filter((item) => item.hasLocalCommits).length;
+  const sessions = candidates.reduce((sum, item) => sum + item.extraSessions.length, 0);
+  const hasUnlistedUserSession = candidates.some(
+    (item) => item.extraSessions.length === 0 && item.reasons.includes('user-sessions'),
+  );
+  const details: string[] = [];
+  if (dirty > 0) {
+    details.push(dirty === 1 ? '1 uncommitted file' : `${dirty} uncommitted files`);
+  }
+  if (commits > 0) {
+    details.push(commits === 1 ? 'unpushed commits' : `unpushed commits in ${commits} worktrees`);
+  }
+  if (sessions > 0) {
+    details.push(sessions === 1 ? '1 unarchived session' : `${sessions} unarchived sessions`);
+  } else if (hasUnlistedUserSession) {
+    details.push('unarchived sessions');
+  }
+  if (details.length === 0) {
+    return candidates.length === 1
+      ? 'Remove this Forgekeeper worktree?'
+      : `Remove ${candidates.length} Forgekeeper worktrees?`;
+  }
+  return `Force-removing will discard/archive: ${details.join(', ')}.`;
+}
+
+export function formatWorktreeCleanupFailures(failures: readonly WorktreeCleanupFailure[]): string {
+  const counts = new Map<string, number>();
+  for (const failure of failures) {
+    counts.set(failure.reason, (counts.get(failure.reason) ?? 0) + 1);
+  }
+  return [...counts.entries()]
+    .map(([reason, count]) => (count === 1 ? reason : `${reason} (${count} worktrees)`))
+    .join('; ');
+}
+
+export function applySessionCleanupToScan(
+  scan: CleanupScanResult,
+  archivedSessionIDs: readonly string[],
+  sweptWorktrees: readonly string[] = [],
+): CleanupScanResult {
+  const archivedSet = new Set(archivedSessionIDs);
+  const sweptSet = new Set(sweptWorktrees);
+  const candidates = scan.candidates.filter((candidate) => !archivedSet.has(candidate.sessionID));
+  if (!scan.worktrees) return { ...scan, candidates };
+  const worktrees = scan.worktrees
+    .filter((worktree) => !sweptSet.has(worktree.directory))
+    .map((worktree) => {
+      const extraSessions = worktree.extraSessions.filter(
+        (session) => !archivedSet.has(session.sessionID),
+      );
+      const linkedSessionIDs = worktree.linkedSessionIDs.filter((id) => !archivedSet.has(id));
+      const droppedUserSessions = worktree.extraSessions.length > 0 && extraSessions.length === 0;
+      const reasons = droppedUserSessions
+        ? worktree.reasons.filter((reason) => reason !== 'user-sessions')
+        : worktree.reasons;
+      return {
+        ...worktree,
+        extraSessions,
+        linkedSessionIDs,
+        reasons,
+        autoSafe: reasons.length === 0 && !worktree.superseded,
+      };
+    });
+  return { ...scan, candidates, worktrees };
+}
+
+export function applyWorktreeCleanupToScan(
+  scan: CleanupScanResult,
+  removedDirectories: readonly string[],
+  archivedSessionIDs: readonly string[],
+): CleanupScanResult {
+  const removedSet = new Set(removedDirectories);
+  const archivedSet = new Set(archivedSessionIDs);
+  const candidates = scan.candidates.filter((candidate) => !archivedSet.has(candidate.sessionID));
+  const worktrees = scan.worktrees?.filter((worktree) => !removedSet.has(worktree.directory));
+  return { ...scan, candidates, ...(worktrees ? { worktrees } : {}) };
 }
 
 export function formatCleanupFailures(failures: readonly CleanupFailure[]): string {

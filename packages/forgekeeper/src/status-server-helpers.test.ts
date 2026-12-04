@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import { missingSession } from './status-server-helpers';
+import type { Plugin } from '@opencode/plugin';
+import type { ForgeCatalog } from './forges';
+import type { CleanupProgress } from './rpc';
+import type { WorktreeCleanupCandidate } from './session-cleanup';
+import { missingSession, runSessionCleanupCandidates } from './status-server-helpers';
 
 describe('missingSession', () => {
   test('matches SessionNotFoundError tags, Error messages, strings, and RPC failure messages', () => {
@@ -13,5 +17,60 @@ describe('missingSession', () => {
     expect(missingSession({ status: 503, request: { title: 'Session not found' } })).toBe(false);
     expect(missingSession(Object.create(null))).toBe(false);
     expect(missingSession(undefined)).toBe(false);
+  });
+});
+
+describe('runSessionCleanupCandidates', () => {
+  test('includes inspected Forgekeeper worktrees and reports worktrees progress phase', async () => {
+    const progress: CleanupProgress[] = [];
+    const worktree: WorktreeCleanupCandidate = {
+      directory: '/worktrees/forgekeeper-gitlab-1-abcd1234',
+      name: 'forgekeeper-gitlab-1-abcd1234',
+      url: 'https://gitlab.com/team/project/-/merge_requests/1',
+      reference: '!1',
+      state: 'merged',
+      superseded: false,
+      dirtyFiles: 1,
+      hasLocalCommits: false,
+      extraSessions: [],
+      linkedSessionIDs: [],
+      reasons: ['dirty'],
+      autoSafe: false,
+      removable: true,
+    };
+    const ctx = {
+      session: {
+        list: async () => ({ data: [], cursor: {} }),
+      },
+      storage: {
+        scan: async () => ({ entries: [], cursor: {} }),
+        get: async () => undefined,
+      },
+    } as unknown as Plugin.Context;
+    const forges: ForgeCatalog = {
+      kinds: ['gitlab'],
+      kind: () => undefined,
+      forHost: () => undefined,
+      projects: async () => [],
+      repository: async () => ({ kind: 'none', reason: 'not used' }),
+    };
+
+    const result = await runSessionCleanupCandidates({
+      ctx,
+      projectID: 'proj',
+      directory: '/repo',
+      forges,
+      scanID: 'scan-1',
+      storedTargets: async () => [],
+      inboxList: async () => ({ items: [], paused: false }),
+      inspectWorktrees: async () => [worktree],
+      cleanupProgress: (event) => progress.push(event),
+    });
+
+    expect(result.candidates).toEqual([]);
+    expect(result.worktrees).toEqual([worktree]);
+    expect(progress.some((event) => event.scanID === 'scan-1' && event.phase === 'worktrees')).toBe(
+      true,
+    );
   });
 });

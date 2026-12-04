@@ -285,6 +285,14 @@ export async function setupServer(
             finalizeArchived,
           }),
         ),
+      cleanupWorktrees: async ({ directories, allowClientArchive }) =>
+        json(
+          await (
+            await requireWatcher()
+          ).cleanupWorktrees(directories, {
+            allowClientArchive,
+          }),
+        ),
     }),
   );
 
