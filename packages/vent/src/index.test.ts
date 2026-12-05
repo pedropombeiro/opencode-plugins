@@ -33,6 +33,13 @@ describe('vent tool trigger text', () => {
       'contradicted an assumption',
     );
   });
+
+  test('treats recurring undocumented-data discovery as friction', () => {
+    expect(VENT_GUIDANCE).toContain('operation you expect to repeat required finding information');
+    expect(buildVentInputSchema().properties.friction.description).toContain(
+      'information the documentation should contain',
+    );
+  });
 });
 
 describe('executeVent and input parsing', () => {

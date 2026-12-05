@@ -13,6 +13,8 @@ Requires OpenCode 2.4 or later.
 - Registers the `vent` tool (`codemode: false`) and injects concise guidance into sessions when at
   least one destination is configured, so the agent knows when to record actionable friction and
   what to leave out.
+- Tells the agent to record a regularly used operation that required finding information which
+  belongs in repository documentation, because the search cost recurs until it is documented.
 - Registers the `resolve-vent` skill through `ctx.skill.transform`, tailored to your configured
   destinations and resolution labels. If you already define a local `resolve-vent` skill on disk,
   your local definition takes precedence.

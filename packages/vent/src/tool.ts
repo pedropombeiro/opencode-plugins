@@ -44,6 +44,9 @@ export const VENT_GUIDANCE = [
   'unexpected fact that showed an assumption was very wrong, such as a tool, flag, or documented',
   'workflow behaving materially differently from what the docs or prior experience suggested; that',
   'wrong assumption would mislead future sessions until it is recorded.',
+  'Also record when an operation you expect to repeat required finding information that belongs in',
+  'repository documentation. The search cost recurs for every future session until the information',
+  'is documented.',
   'Do not call `vent` for normal bugs in the feature or fix you are actively implementing, or for',
   'transient user typos, or for mere surprises that cost no effort and would not mislead anyone.',
   'Never include secrets, credentials, or sensitive production data in vents.',
@@ -97,7 +100,7 @@ export function buildVentInputSchema(options?: ResolvedVentOptions) {
         type: 'string',
         minLength: 10,
         description:
-          'Clear description of what failed, was slow, was undocumented, contradicted an assumption, or caused wasted effort.',
+          'Clear description of what failed, was slow, was undocumented, contradicted an assumption, required a search for information the documentation should contain, or caused wasted effort.',
       },
       context: {
         type: 'string',
