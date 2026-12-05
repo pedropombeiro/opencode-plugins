@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-vent-0.6.0...opencode-vent-0.7.0) (2026-12-05)
+
+
+### Features
+
+* **vent:** derive a repo scope label from the checkout remote ([ec919da](https://github.com/pedropombeiro/opencode-plugins/commit/ec919da64bd91f74d1f9be175d39b3390ded09e3))
+
 ## [0.6.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-vent-0.5.0...opencode-vent-0.6.0) (2026-12-05)
 
 
