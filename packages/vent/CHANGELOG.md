@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.2](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-vent-0.4.1...opencode-vent-0.4.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* **vent:** widen skill triggers, add post-compaction gate ([a4c225c](https://github.com/pedropombeiro/opencode-plugins/commit/a4c225cc2c3ae736b502d53b5a8c463ad5f76482))
+
 ## [0.4.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-vent-0.4.0...opencode-vent-0.4.1) (2026-12-04)
 
 
