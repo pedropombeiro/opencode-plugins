@@ -1,6 +1,6 @@
 # Changelog
 
-## [6.7.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.7.0...opencode-forgekeeper-6.7.1) (2026-12-04)
+## [6.7.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.7.0...opencode-forgekeeper-6.7.1) (2026-12-05)
 
 
 ### Bug Fixes
