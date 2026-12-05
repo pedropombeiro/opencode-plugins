@@ -8,6 +8,14 @@
 * **forgekeeper:** ignore branch issue numbers matching the GitHub PR ([64814e7](https://github.com/pedropombeiro/opencode-plugins/commit/64814e7cf582e0348e754fac4049166bb18803d2))
 * **forgekeeper:** retry review feedback while the server RPC starts ([e7fdcfb](https://github.com/pedropombeiro/opencode-plugins/commit/e7fdcfbb073fb6b75182fbf4414f9c088212ad79))
 
+## [6.7.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.7.0...opencode-forgekeeper-6.7.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **forgekeeper:** ignore branch issue numbers matching the GitHub PR ([64814e7](https://github.com/pedropombeiro/opencode-plugins/commit/64814e7cf582e0348e754fac4049166bb18803d2))
+* **forgekeeper:** retry review feedback while the server RPC starts ([e7fdcfb](https://github.com/pedropombeiro/opencode-plugins/commit/e7fdcfbb073fb6b75182fbf4414f9c088212ad79))
+
 ## [6.7.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.6.0...opencode-forgekeeper-6.7.0) (2026-12-04)
 
 
