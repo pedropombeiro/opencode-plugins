@@ -6,6 +6,6 @@
   "packages/tmux-indicator": "1.1.0",
   "packages/session-finder": "1.4.0",
   "packages/cache-coach": "0.8.2",
-  "packages/vent": "0.6.0",
+  "packages/vent": "0.7.0",
   "packages/model-prices": "0.1.1"
 }
