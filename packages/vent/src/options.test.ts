@@ -208,3 +208,132 @@ describe('options and routing', () => {
     );
   });
 });
+
+describe('label scheme parsing', () => {
+  test('keeps the legacy labels array as the always-applied list', () => {
+    const options = resolveOptions({
+      destinations: {
+        github: { type: 'github', repo: 'owner/repo', labels: ['agent-friction'] },
+      },
+    });
+    expect(options.destinations.github).toMatchObject({ labels: ['agent-friction'] });
+  });
+
+  test('parses the nested labels object', () => {
+    const options = resolveOptions({
+      destinations: {
+        github: {
+          type: 'github',
+          repo: 'owner/repo',
+          labels: {
+            always: ['agent-friction'],
+            category: 'type::',
+            allowed: ['type::', 'repo::'],
+            resolution: 'resolution::',
+            reopen: ['resolution::cannot-reproduce'],
+          },
+        },
+      },
+    });
+    expect(options.destinations.github).toEqual({
+      type: 'github',
+      repo: 'owner/repo',
+      host: 'github.com',
+      labels: ['agent-friction'],
+      categoryLabelPrefix: 'type::',
+      allowedLabelPrefixes: { 'type::': ['*'], 'repo::': ['*'] },
+      resolutionLabelPrefix: 'resolution::',
+      reopenLabels: ['resolution::cannot-reproduce'],
+    });
+  });
+
+  test('keeps the map form of allowed with known values', () => {
+    const options = resolveOptions({
+      destinations: {
+        github: {
+          type: 'github',
+          repo: 'owner/repo',
+          labels: {
+            allowed: { 'type::': ['*'], 'repo::': ['nas', 'dotfiles'] },
+          },
+        },
+      },
+    });
+    expect(options.destinations.github).toMatchObject({
+      labels: [],
+      allowedLabelPrefixes: { 'type::': ['*'], 'repo::': ['nas', 'dotfiles'] },
+    });
+  });
+
+  test('flat resolution and reopen keys fall back when the nested form omits them', () => {
+    const options = resolveOptions({
+      destinations: {
+        github: {
+          type: 'github',
+          repo: 'owner/repo',
+          labels: { always: ['agent-friction'], category: 'type::' },
+          reopenLabels: ['resolution::mitigated'],
+          resolutionLabelPrefix: 'resolution::',
+        },
+      },
+    });
+    expect(options.destinations.github).toMatchObject({
+      reopenLabels: ['resolution::mitigated'],
+      resolutionLabelPrefix: 'resolution::',
+      categoryLabelPrefix: 'type::',
+    });
+  });
+
+  test('nested scheme values win over flat fallbacks', () => {
+    const options = resolveOptions({
+      destinations: {
+        github: {
+          type: 'github',
+          repo: 'owner/repo',
+          labels: { resolution: 'status::' },
+          resolutionLabelPrefix: 'resolution::',
+        },
+      },
+    });
+    expect(options.destinations.github).toMatchObject({ resolutionLabelPrefix: 'status::' });
+  });
+
+  test('rejects unknown keys in the labels object', () => {
+    expect(() =>
+      resolveOptions({
+        destinations: {
+          github: {
+            type: 'github',
+            repo: 'owner/repo',
+            labels: { prefixes: ['type::'] },
+          },
+        },
+      }),
+    ).toThrow('Unknown "labels" key "prefixes"');
+  });
+
+  test('rejects invalid allowed values', () => {
+    expect(() =>
+      resolveOptions({
+        destinations: {
+          github: {
+            type: 'github',
+            repo: 'owner/repo',
+            labels: { allowed: { 'repo::': 'nas' } },
+          },
+        },
+      }),
+    ).toThrow('must be an array of label values');
+    expect(() =>
+      resolveOptions({
+        destinations: {
+          github: {
+            type: 'github',
+            repo: 'owner/repo',
+            labels: { allowed: [] },
+          },
+        },
+      }),
+    ).toThrow('must list at least one label prefix');
+  });
+});

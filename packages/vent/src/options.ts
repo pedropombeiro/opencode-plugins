@@ -9,10 +9,23 @@ export interface ChangeRequestPolicy {
   approval: ChangeRequestApproval;
 }
 
+interface ClosedMatchOptions {
+  reopenLabels?: string[];
+  resolutionLabelPrefix?: string;
+}
+
 interface DestinationBase {
   acceptsUnrelated?: boolean;
   includeCheckoutMetadataOnUnrelated?: boolean;
   changeRequest?: ChangeRequestPolicy;
+}
+
+export interface LabelPrefixesConfig {
+  always?: string[];
+  category?: string;
+  allowed?: string[] | Record<string, string[]>;
+  resolution?: string;
+  reopen?: string[];
 }
 
 function parseChangeRequest(value: unknown): ChangeRequestPolicy | undefined {
@@ -22,9 +35,13 @@ function parseChangeRequest(value: unknown): ChangeRequestPolicy | undefined {
   return { mode: 'required', approval: record.approval === 'auto' ? 'auto' : 'ask' };
 }
 
-interface ClosedMatchOptions {
-  reopenLabels?: string[];
-  resolutionLabelPrefix?: string;
+export function normalizeAllowedLabelPrefixes(
+  raw: NonNullable<LabelPrefixesConfig['allowed']>,
+): Record<string, string[]> {
+  if (Array.isArray(raw)) {
+    return Object.fromEntries(raw.map((prefix) => [prefix, ['*']]));
+  }
+  return Object.fromEntries(Object.entries(raw).map(([prefix, values]) => [prefix, [...values]]));
 }
 
 export interface GitLabDestination extends DestinationBase, ClosedMatchOptions {
@@ -34,6 +51,8 @@ export interface GitLabDestination extends DestinationBase, ClosedMatchOptions {
   host: string;
   confidential: boolean;
   labels: string[];
+  categoryLabelPrefix?: string;
+  allowedLabelPrefixes?: Record<string, string[]>;
 }
 
 export interface GitHubDestination extends DestinationBase, ClosedMatchOptions {
@@ -41,6 +60,8 @@ export interface GitHubDestination extends DestinationBase, ClosedMatchOptions {
   repo: string;
   host: string;
   labels: string[];
+  categoryLabelPrefix?: string;
+  allowedLabelPrefixes?: Record<string, string[]>;
 }
 
 export interface FileDestination extends DestinationBase {
@@ -106,6 +127,76 @@ function stringArray(value: unknown): string[] {
     .filter((item): item is string => item !== undefined);
 }
 
+const LABEL_PREFIX_KEYS = ['always', 'category', 'allowed', 'resolution', 'reopen'] as const;
+
+function parseAllowedLabelPrefixes(value: unknown): Record<string, string[]> {
+  if (Array.isArray(value)) {
+    const prefixes = stringArray(value);
+    if (prefixes.length === 0) {
+      throw new Error('`labels.allowed` must list at least one label prefix.');
+    }
+    return Object.fromEntries(prefixes.map((prefix) => [prefix, ['*']]));
+  }
+  if (!value || typeof value !== 'object') {
+    throw new Error(
+      '`labels.allowed` must be an array of prefixes or an object of known label values.',
+    );
+  }
+  const map: Record<string, string[]> = {};
+  for (const [prefix, values] of Object.entries(value as Record<string, unknown>)) {
+    if (!prefix.trim()) {
+      throw new Error('`labels.allowed` keys must be non-empty label prefixes.');
+    }
+    if (!Array.isArray(values)) {
+      throw new Error(`\`labels.allowed["${prefix}"]\` must be an array of label values.`);
+    }
+    const known = stringArray(values);
+    if (known.length === 0) {
+      throw new Error(`\`labels.allowed["${prefix}"]\` must list at least one label value.`);
+    }
+    map[prefix] = known;
+  }
+  return map;
+}
+
+interface LabelScheme {
+  alwaysLabels: string[];
+  categoryLabelPrefix?: string;
+  allowedLabelPrefixes?: Record<string, string[]>;
+  reopenLabels?: string[];
+  resolutionLabelPrefix?: string;
+}
+
+function parseLabelScheme(record: Record<string, unknown>): LabelScheme {
+  const raw = record.labels;
+  if (Array.isArray(raw)) {
+    return { alwaysLabels: stringArray(raw) };
+  }
+  if (!raw || typeof raw !== 'object') {
+    return { alwaysLabels: [] };
+  }
+  const scheme = raw as Record<string, unknown>;
+  for (const key of Object.keys(scheme)) {
+    if (!(LABEL_PREFIX_KEYS as readonly string[]).includes(key)) {
+      throw new Error(
+        `Unknown "labels" key "${key}". Expected one of: ${LABEL_PREFIX_KEYS.join(', ')}.`,
+      );
+    }
+  }
+  const categoryLabelPrefix = stringValue(scheme.category);
+  const resolutionLabelPrefix = stringValue(scheme.resolution);
+  const reopenLabels = stringArray(scheme.reopen);
+  return {
+    alwaysLabels: stringArray(scheme.always),
+    ...(categoryLabelPrefix ? { categoryLabelPrefix } : {}),
+    ...(scheme.allowed === undefined
+      ? {}
+      : { allowedLabelPrefixes: parseAllowedLabelPrefixes(scheme.allowed) }),
+    ...(resolutionLabelPrefix ? { resolutionLabelPrefix } : {}),
+    ...(reopenLabels.length > 0 ? { reopenLabels } : {}),
+  };
+}
+
 function parseDestination(raw: unknown): DestinationConfig | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
   const record = raw as Record<string, unknown>;
@@ -118,25 +209,28 @@ function parseDestination(raw: unknown): DestinationConfig | undefined {
       : {}),
     ...(changeRequest ? { changeRequest } : {}),
   };
-  const reopenLabels = stringArray(record.reopenLabels);
-  const resolutionLabelPrefix = stringValue(record.resolutionLabelPrefix);
-  const closedMatch: ClosedMatchOptions = {
-    ...(reopenLabels.length > 0 ? { reopenLabels } : {}),
-    ...(resolutionLabelPrefix ? { resolutionLabelPrefix } : {}),
-  };
-
   if (type === 'gitlab') {
     const project = normalizeRepoPath(record.project);
     const host = validHost(record.host, 'gitlab.com');
     if (!project || !host) return undefined;
     const epic = stringValue(record.epic);
+    const scheme = parseLabelScheme(record);
+    const reopenLabels = scheme.reopenLabels ?? stringArray(record.reopenLabels);
+    const resolutionLabelPrefix =
+      scheme.resolutionLabelPrefix ?? stringValue(record.resolutionLabelPrefix);
+    const closedMatch: ClosedMatchOptions = {
+      ...(reopenLabels.length > 0 ? { reopenLabels } : {}),
+      ...(resolutionLabelPrefix ? { resolutionLabelPrefix } : {}),
+    };
     return {
       type: 'gitlab',
       project,
       ...(epic ? { epic } : {}),
       host,
       confidential: typeof record.confidential === 'boolean' ? record.confidential : true,
-      labels: stringArray(record.labels),
+      labels: scheme.alwaysLabels,
+      ...(scheme.categoryLabelPrefix ? { categoryLabelPrefix: scheme.categoryLabelPrefix } : {}),
+      ...(scheme.allowedLabelPrefixes ? { allowedLabelPrefixes: scheme.allowedLabelPrefixes } : {}),
       ...closedMatch,
       ...base,
     };
@@ -146,11 +240,21 @@ function parseDestination(raw: unknown): DestinationConfig | undefined {
     const repo = normalizeRepoPath(record.repo);
     const host = validHost(record.host, 'github.com');
     if (!repo || !host) return undefined;
+    const scheme = parseLabelScheme(record);
+    const reopenLabels = scheme.reopenLabels ?? stringArray(record.reopenLabels);
+    const resolutionLabelPrefix =
+      scheme.resolutionLabelPrefix ?? stringValue(record.resolutionLabelPrefix);
+    const closedMatch: ClosedMatchOptions = {
+      ...(reopenLabels.length > 0 ? { reopenLabels } : {}),
+      ...(resolutionLabelPrefix ? { resolutionLabelPrefix } : {}),
+    };
     return {
       type: 'github',
       repo,
       host,
-      labels: stringArray(record.labels),
+      labels: scheme.alwaysLabels,
+      ...(scheme.categoryLabelPrefix ? { categoryLabelPrefix: scheme.categoryLabelPrefix } : {}),
+      ...(scheme.allowedLabelPrefixes ? { allowedLabelPrefixes: scheme.allowedLabelPrefixes } : {}),
       ...closedMatch,
       ...base,
     };

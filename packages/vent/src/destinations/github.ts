@@ -6,6 +6,7 @@ import {
 } from '../closed.ts';
 import type { Exec } from '../exec.ts';
 import { formatCommentBody, formatIssueBody } from '../format.ts';
+import { buildCreationLabels } from './labels.ts';
 import { buildMatchQuery, findBestMatch } from '../match.ts';
 import type { GitHubDestination } from '../options.ts';
 import type { VentInput, VentMetadata, VentResult } from './types.ts';
@@ -21,18 +22,6 @@ interface GitHubIssue {
 
 interface GitHubComment {
   html_url?: string;
-}
-
-function mergeLabels(base: readonly string[], extra: readonly string[] | undefined): string[] {
-  const seen = new Set<string>();
-  const merged: string[] = [];
-  for (const label of [...base, ...(extra ?? [])]) {
-    const trimmed = label.trim();
-    if (!trimmed || seen.has(trimmed)) continue;
-    seen.add(trimmed);
-    merged.push(trimmed);
-  }
-  return merged;
 }
 
 async function ghApi<T>(
@@ -258,10 +247,7 @@ export async function ventToGitHub(
     }
   }
 
-  const labels = mergeLabels(destination.labels, [
-    ...(input.category ? [input.category] : []),
-    ...(input.labels ?? []),
-  ]);
+  const labels = buildCreationLabels(destinationName, destination, input);
   const created = await ghApi<GitHubIssue>(
     deps.exec,
     destination.host,

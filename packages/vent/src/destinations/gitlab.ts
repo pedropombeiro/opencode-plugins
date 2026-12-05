@@ -6,6 +6,7 @@ import {
 } from '../closed.ts';
 import type { Exec } from '../exec.ts';
 import { formatCommentBody, formatIssueBody } from '../format.ts';
+import { buildCreationLabels } from './labels.ts';
 import { buildMatchQuery, findBestMatch } from '../match.ts';
 import type { GitLabDestination } from '../options.ts';
 import type { VentInput, VentMetadata, VentResult } from './types.ts';
@@ -88,18 +89,6 @@ export function parseGitLabEpicRef(epic: string, defaultHost: string): GitLabEpi
   throw new Error(
     `Invalid GitLab epic reference "${epic}". Expected a URL like https://gitlab.com/groups/<group>/-/epics/<iid> or shorthand <group>&<iid>.`,
   );
-}
-
-function mergeLabels(base: readonly string[], extra: readonly string[] | undefined): string[] {
-  const seen = new Set<string>();
-  const merged: string[] = [];
-  for (const label of [...base, ...(extra ?? [])]) {
-    const trimmed = label.trim();
-    if (!trimmed || seen.has(trimmed)) continue;
-    seen.add(trimmed);
-    merged.push(trimmed);
-  }
-  return merged;
 }
 
 async function glabApi<T>(
@@ -354,10 +343,7 @@ export async function ventToGitLab(
     description = `${description}\n\n/epic ${epicRef.url}`;
   }
 
-  const labels = mergeLabels(destination.labels, [
-    ...(input.category ? [input.category] : []),
-    ...(input.labels ?? []),
-  ]);
+  const labels = buildCreationLabels(destinationName, destination, input);
   const created = await glabApi<GitLabIssue>(deps.exec, host, `projects/${encodedProject}/issues`, {
     method: 'POST',
     body: {

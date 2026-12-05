@@ -633,6 +633,63 @@ describe('closed matches', () => {
   });
 });
 
+describe('label schemes', () => {
+  const schemeDestination = {
+    type: 'github' as const,
+    repo: 'owner/repo',
+    host: 'github.com',
+    labels: ['agent-friction'],
+    categoryLabelPrefix: 'type::',
+    allowedLabelPrefixes: { 'type::': ['*'], 'repo::': ['nas'] },
+  };
+
+  const githubExec = () => {
+    const calls: Array<{ args: string[]; stdin?: string }> = [];
+    const exec: Exec = async (_file, args, options?: ExecOptions) => {
+      calls.push({ args, stdin: options?.stdin });
+      if (!args.includes('--method')) {
+        return { stdout: JSON.stringify([]), stderr: '', code: 0 };
+      }
+      return {
+        stdout: JSON.stringify({ html_url: 'https://github.com/owner/repo/issues/7' }),
+        stderr: '',
+        code: 0,
+      };
+    };
+    return { exec, calls };
+  };
+
+  test('scopes the category and validates caller labels at creation', async () => {
+    const { exec, calls } = githubExec();
+    const result = await ventToGitHub(
+      'github',
+      schemeDestination,
+      { ...sampleInput, labels: ['repo::nas'] },
+      sampleMetadata,
+      { exec, threshold: 0.45 },
+    );
+    expect(result.action).toBe('created');
+    const payload = JSON.parse(calls.at(-1)!.stdin!) as { labels: string[] };
+    expect(payload.labels).toEqual(['agent-friction', 'type::permissions', 'repo::nas']);
+  });
+
+  test('rejects caller labels outside the scheme before contacting the forge', async () => {
+    const { exec, calls } = githubExec();
+    await expect(
+      ventToGitHub(
+        'github',
+        schemeDestination,
+        { ...sampleInput, labels: ['nas'] },
+        sampleMetadata,
+        { exec, threshold: 0.45 },
+      ),
+    ).rejects.toThrow(
+      'Label "nas" is outside the label scheme of destination "github". Allowed prefixes: type::, repo::<nas>.',
+    );
+    expect(calls.filter((call) => call.args.includes('--method'))).toHaveLength(0);
+  });
+});
+
 describe('resolve-vent skill registration', () => {
   test('builds a resolve-vent skill tailored to configured destinations', () => {
     const options = resolveOptions({
