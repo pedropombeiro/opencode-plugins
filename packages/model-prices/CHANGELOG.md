@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-model-prices-0.1.0...opencode-model-prices-0.1.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **model-prices:** re-toast after model sync and match by model id ([ae462ea](https://github.com/pedropombeiro/opencode-plugins/commit/ae462ea831c79c34d3fef6f0c037d368a2d947f7))
+
 ## 0.1.0 (2026-12-04)
 
 
