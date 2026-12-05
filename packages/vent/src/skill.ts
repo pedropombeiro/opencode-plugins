@@ -18,11 +18,22 @@ function describeDestinationTarget(name: string, config: DestinationConfig): str
   return `${describeDestinationLocation(name, config)}${describeChangeRequestPolicy(config)}`;
 }
 
+function describeLabelScheme(config: IssueDestinationConfig): string {
+  const category = config.categoryLabelPrefix
+    ? `, category labels \`${config.categoryLabelPrefix}*\``
+    : '';
+  const allowed = config.allowedLabelPrefixes
+    ? `, allowed label prefixes ${formatInlineCodes(Object.keys(config.allowedLabelPrefixes))}`
+    : '';
+  return `${category}${allowed}`;
+}
+
 function describeDestinationLocation(name: string, config: DestinationConfig): string {
   if (config.type === 'gitlab') {
     const confidentiality = config.confidential ? 'confidential ' : '';
     const epic = config.epic ? `, under epic \`${config.epic}\`` : '';
     const labels = config.labels.length > 0 ? `, labeled ${formatInlineCodes(config.labels)}` : '';
+    const scheme = describeLabelScheme(config);
     const resolutionPrefix = config.resolutionLabelPrefix
       ? `, resolution prefix \`${config.resolutionLabelPrefix}\``
       : '';
@@ -30,10 +41,11 @@ function describeDestinationLocation(name: string, config: DestinationConfig): s
       config.reopenLabels && config.reopenLabels.length > 0
         ? `, reopen labels ${formatInlineCodes(config.reopenLabels)}`
         : '';
-    return `- **${name}** (GitLab \`${config.host}\`): ${confidentiality}issues/work items in \`${config.project}\`${epic}${labels}${resolutionPrefix}${reopen}.`;
+    return `- **${name}** (GitLab \`${config.host}\`): ${confidentiality}issues/work items in \`${config.project}\`${epic}${labels}${scheme}${resolutionPrefix}${reopen}.`;
   }
   if (config.type === 'github') {
     const labels = config.labels.length > 0 ? `, labeled ${formatInlineCodes(config.labels)}` : '';
+    const scheme = describeLabelScheme(config);
     const resolutionPrefix = config.resolutionLabelPrefix
       ? `, resolution prefix \`${config.resolutionLabelPrefix}\``
       : '';
@@ -41,7 +53,7 @@ function describeDestinationLocation(name: string, config: DestinationConfig): s
       config.reopenLabels && config.reopenLabels.length > 0
         ? `, reopen labels ${formatInlineCodes(config.reopenLabels)}`
         : '';
-    return `- **${name}** (GitHub \`${config.host}\`): issues in \`${config.repo}\`${labels}${resolutionPrefix}${reopen}.`;
+    return `- **${name}** (GitHub \`${config.host}\`): issues in \`${config.repo}\`${labels}${scheme}${resolutionPrefix}${reopen}.`;
   }
   return `- **${name}** (Markdown file): sections in \`${config.path}\`.`;
 }
@@ -298,6 +310,22 @@ export function buildResolveVentSkill(options: ResolvedVentOptions): Skill.Info 
     describeDestinationTarget(name, config),
   );
 
+  const schemeDestinations = Object.entries(options.destinations).filter(
+    ([, config]) =>
+      config.type !== 'file' &&
+      (config.categoryLabelPrefix !== undefined || config.allowedLabelPrefixes !== undefined),
+  );
+  const schemeGuidance =
+    schemeDestinations.length > 0
+      ? [
+          '',
+          'When a destination defines a label scheme, the `vent` tool scopes `category` with the',
+          "destination's `labels.category` prefix automatically. Extra labels in `labels` must follow",
+          "the destination's allowed prefixes; a label outside the scheme fails the call with the",
+          'allowed prefixes named.',
+        ]
+      : [];
+
   const content = [
     '# Resolve vent',
     '',
@@ -309,6 +337,7 @@ export function buildResolveVentSkill(options: ResolvedVentOptions): Skill.Info 
     ...(destinationLines.length > 0
       ? destinationLines
       : ['- Configured under the `opencode-vent` plugin options in `opencode.json`.']),
+    ...schemeGuidance,
     '',
     '## Workflow',
     '',

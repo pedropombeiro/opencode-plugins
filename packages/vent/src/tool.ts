@@ -122,7 +122,8 @@ export function buildVentInputSchema(options?: ResolvedVentOptions) {
       labels: {
         type: 'array',
         items: { type: 'string', minLength: 1 },
-        description: 'Optional extra labels to apply when creating an issue on GitLab or GitHub.',
+        description:
+          'Optional extra labels to apply when creating an issue on GitLab or GitHub. A destination with a label scheme rejects labels outside its allowed prefixes.',
       },
       destination: buildDestinationSchema(options?.destinations),
       unrelatedReason: {

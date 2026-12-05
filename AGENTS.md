@@ -116,9 +116,17 @@ user explicitly asks to cut a release.**
    (e.g. `fix:`, `feat:`, `chore:`).
 2. Release-please creates and updates separate release PRs per package as changes land on `main`.
 3. Only when the user explicitly asks to release, merge the release PR with
-   `gh pr merge --admin --squash <number>`. Release-please opens it with `GITHUB_TOKEN`, so CI never
-   runs on it and the required check needs an admin bypass. The merge creates a GitHub Release and
-   stages the version on npm with `npm stage publish`.
+   `gh pr merge --squash <number>`. Release-please opens it with `GITHUB_TOKEN`, so the
+   `pull_request` runs it creates (CI, PR Title) are born in an approval-required state:
+   GitHub holds them with zero jobs until a write-access user approves them. The Release
+   workflow approves them automatically on the next push to `main`
+   (`approve-release-pr-runs` job), so the required checks run for real and the merge needs
+   no bypass. If the checks are still held (for example the approve job failed), approve
+   them with `gh api -X POST repos/pedropombeiro/opencode-plugins/actions/runs/<run-id>/approve`
+   or merge with `gh pr merge --admin --squash <number>`. Held runs that were never
+   approved show as `failure` with no jobs and no logs; that is the hold, not a real CI
+   failure. The merge creates a GitHub Release and stages the version on npm with
+   `npm stage publish`.
 4. Approve the staged version with two-factor authentication, on the **Staged Packages** tab on
    npmjs.com or with `npm stage list` and `npm stage approve <stage-id>`. Until then, the version
    isn't installable.
