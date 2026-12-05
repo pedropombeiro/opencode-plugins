@@ -335,5 +335,38 @@ describe('label scheme parsing', () => {
         },
       }),
     ).toThrow('must list at least one label prefix');
+    expect(() =>
+      resolveOptions({
+        destinations: {
+          github: {
+            type: 'github',
+            repo: 'owner/repo',
+            labels: { allowed: 'type::' },
+          },
+        },
+      }),
+    ).toThrow('must be an array of prefixes or an object of known label values');
+    expect(() =>
+      resolveOptions({
+        destinations: {
+          github: {
+            type: 'github',
+            repo: 'owner/repo',
+            labels: { allowed: { '': ['*'] } },
+          },
+        },
+      }),
+    ).toThrow('must be non-empty label prefixes');
+    expect(() =>
+      resolveOptions({
+        destinations: {
+          github: {
+            type: 'github',
+            repo: 'owner/repo',
+            labels: { allowed: { 'repo::': [] } },
+          },
+        },
+      }),
+    ).toThrow('`labels.allowed["repo::"]` must list at least one label value');
   });
 });

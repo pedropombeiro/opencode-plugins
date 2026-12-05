@@ -20,28 +20,11 @@ interface DestinationBase {
   changeRequest?: ChangeRequestPolicy;
 }
 
-export interface LabelPrefixesConfig {
-  always?: string[];
-  category?: string;
-  allowed?: string[] | Record<string, string[]>;
-  resolution?: string;
-  reopen?: string[];
-}
-
 function parseChangeRequest(value: unknown): ChangeRequestPolicy | undefined {
   if (!value || typeof value !== 'object') return undefined;
   const record = value as Record<string, unknown>;
   if (record.mode !== 'required') return undefined;
   return { mode: 'required', approval: record.approval === 'auto' ? 'auto' : 'ask' };
-}
-
-export function normalizeAllowedLabelPrefixes(
-  raw: NonNullable<LabelPrefixesConfig['allowed']>,
-): Record<string, string[]> {
-  if (Array.isArray(raw)) {
-    return Object.fromEntries(raw.map((prefix) => [prefix, ['*']]));
-  }
-  return Object.fromEntries(Object.entries(raw).map(([prefix, values]) => [prefix, [...values]]));
 }
 
 export interface GitLabDestination extends DestinationBase, ClosedMatchOptions {

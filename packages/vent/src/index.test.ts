@@ -752,6 +752,29 @@ describe('resolve-vent skill registration', () => {
     expect(fileOnlySkill.content).not.toContain('gh issue close');
   });
 
+  test('describes label schemes and caller guidance in the skill content', () => {
+    const skill = buildResolveVentSkill(
+      resolveOptions({
+        destinations: {
+          github: {
+            type: 'github',
+            repo: 'owner/repo',
+            labels: {
+              always: ['agent-friction'],
+              category: 'type::',
+              allowed: { 'type::': ['*'], 'repo::': ['nas'] },
+            },
+          },
+        },
+      }),
+    );
+    expect(skill.content).toContain('`agent-friction`');
+    expect(skill.content).toContain(', category labels `type::*`');
+    expect(skill.content).toContain(', allowed label prefixes `type::`, `repo::`');
+    expect(skill.content).toContain('`categoryLabelPrefix` automatically');
+    expect(skill.content).toContain('a label outside the scheme fails the call');
+  });
+
   test('requires a PR/MR for destinations with changeRequest.mode "required"', () => {
     const options = resolveOptions({
       destinations: {
