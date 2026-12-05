@@ -32,6 +32,47 @@ jobs:
         with:
           target-branch: ${{ github.ref_name }}
 
+  approve-release-pr-runs:
+    name: Approve held runs on release PRs
+    runs-on: ubuntu-latest
+    needs: release-please
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Approve workflow runs held for approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Release-please opens and updates release PRs with GITHUB_TOKEN, so the
+          # pull_request runs they create (CI, PR Title) are born in an
+          # approval-required state with zero jobs and never satisfy the required
+          # checks on main. Approve them here so the checks run for real and the
+          # release PR merges without an admin bypass. Approving only heads of
+          # open release-please PRs keeps this idempotent: once a run is approved
+          # it no longer matches, and merged PRs are skipped.
+          set -euo pipefail
+          for attempt in 1 2 3 4; do
+            sleep 10
+            found=0
+            while read -r sha; do
+              [ -z "$sha" ] && continue
+              for run_id in $(gh api "repos/${GITHUB_REPOSITORY}/actions/runs?head_sha=${sha}&status=action_required&per_page=100" --jq '.workflow_runs[].id'); do
+                found=1
+                if gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/approve"; then
+                  echo "Approved run ${run_id} on release PR head ${sha}"
+                else
+                  echo "::warning::Could not approve run ${run_id}; approve it from the Actions tab"
+                fi
+              done
+            done < <(gh api "repos/${GITHUB_REPOSITORY}/pulls?state=open&per_page=100" \
+              --jq '.[] | select(.head.ref | startswith("release-please--")) | .head.sha')
+            if [ "$found" -eq 0 ]; then
+              echo "No approval-required runs on open release PRs (attempt ${attempt})"
+            fi
+          done
+
   publish:
     name: Publish ${{ matrix.package }}
     runs-on: ubuntu-latest
