@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-vent-0.4.2...opencode-vent-0.5.0) (2026-12-05)
+
+
+### Features
+
+* **vent:** add destination label schemes ([#298](https://github.com/pedropombeiro/opencode-plugins/issues/298)) ([4aedc06](https://github.com/pedropombeiro/opencode-plugins/commit/4aedc06173d195173d0b35a7f08cdb147e844d40))
+
 ## [0.4.2](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-vent-0.4.1...opencode-vent-0.4.2) (2026-12-04)
 
 
