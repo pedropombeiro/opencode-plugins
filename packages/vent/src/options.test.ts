@@ -368,5 +368,16 @@ describe('label scheme parsing', () => {
         },
       }),
     ).toThrow('`labels.allowed["repo::"]` must list at least one label value');
+    expect(() =>
+      resolveOptions({
+        destinations: {
+          github: {
+            type: 'github',
+            repo: 'owner/repo',
+            labels: { allowed: {} },
+          },
+        },
+      }),
+    ).toThrow('`labels.allowed` must list at least one label prefix');
   });
 });

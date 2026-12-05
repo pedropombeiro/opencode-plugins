@@ -33,7 +33,7 @@ function isLabelAllowed(
   if (!allowed) return true;
   for (const [prefix, values] of Object.entries(allowed)) {
     const rest = splitLabel(label, prefix);
-    if (rest === undefined) continue;
+    if (rest === undefined || rest === '') continue;
     if (values.includes('*') || values.includes(rest)) return true;
   }
   return false;
@@ -50,10 +50,11 @@ function describeLabelScheme(destination: IssueDestination): string {
 
 /**
  * Builds the label list for issue creation (and `onClosedMatch: "create"`).
- * Applies the destination's `categoryLabelPrefix` to `input.category`, then
- * validates the scoped category and the caller labels against
- * `allowedLabelPrefixes` before anything is sent to the forge. Config-owned
- * labels (`labels` on the destination) are trusted and never validated.
+ * Runs after the match lookups, right before the creation request. Applies the
+ * destination's `categoryLabelPrefix` to `input.category`, then validates the
+ * scoped category and the caller labels against `allowedLabelPrefixes`.
+ * Config-owned labels (`labels` on the destination) are trusted and never
+ * validated.
  */
 export function buildCreationLabels(
   destinationName: string,
@@ -65,7 +66,9 @@ export function buildCreationLabels(
       ? `${destination.categoryLabelPrefix}${input.category}`
       : input.category;
 
-  const callerLabels = [...(scopedCategory ? [scopedCategory] : []), ...(input.labels ?? [])];
+  const callerLabels = [...(scopedCategory ? [scopedCategory] : []), ...(input.labels ?? [])]
+    .map((label) => label.trim())
+    .filter(Boolean);
   for (const label of callerLabels) {
     if (!isLabelAllowed(label, destination, destination.allowedLabelPrefixes)) {
       throw new Error(

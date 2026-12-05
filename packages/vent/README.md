@@ -100,7 +100,7 @@ Then configure at least one destination in `~/.config/opencode/opencode.json`:
 | `context`         | Yes      | Task or investigation underway when the friction occurred.                                                                                                                                                                       |
 | `evidence`        | No       | Error messages, commands, file paths, or reproduction details.                                                                                                                                                                   |
 | `suggestion`      | No       | Proposed fix or improvement.                                                                                                                                                                                                     |
-| `category`        | No       | One of `tooling`, `documentation`, `skill`, `permissions`, `environment`, `workflow`, `other`. Applied as a label on GitLab and GitHub issues, scoped with the destination's `categoryLabelPrefix` when configured.              |
+| `category`        | No       | One of `tooling`, `documentation`, `skill`, `permissions`, `environment`, `workflow`, `other`. Applied as a label on GitLab and GitHub issues, scoped with the destination's `labels.category` prefix when configured.           |
 | `labels`          | No       | Extra labels merged with the destination's configured `labels` and `category` (GitLab and GitHub). A destination with a label scheme rejects labels outside its allowed prefixes.                                                |
 | `destination`     | No       | Named destination key. Enforced routes restrict overrides.                                                                                                                                                                       |
 | `unrelatedReason` | No       | Why the friction is unrelated to the current checkout. Requires an explicit `destination`. Required to override an enforced route, and only destinations with `acceptsUnrelated: true` accept the override.                      |
@@ -172,13 +172,15 @@ in the `labels` option:
   known values, such as `{ "repo::": ["nas", "dotfiles"] }`. Internally both normalize to the map
   form. The array form is shorthand for every value being `*`.
 - At creation (and for `onClosedMatch: "create"`), the plugin scopes `category` with
-  `categoryLabelPrefix`, then validates the scoped category and every caller label. A label passes
-  when it exactly equals an `always` label, or when its prefix matches an `allowed` entry and the
-  remainder is that entry's known value (or the entry allows any value). Without `allowed`, every
-  label passes, as before.
+  `labels.category` prefix, then validates the scoped category and every caller label. A label
+  passes when it exactly equals an `always` label, or when its prefix matches an `allowed` entry
+  and the remainder is that entry's known value (or the entry allows any value). Without
+  `allowed`, every label passes, as before. Validation runs after the open and closed issue
+  lookups, right before the creation request, so a rejected vent creates no issue.
 - A label outside the scheme fails the vent with an error that names the label, the destination,
-  and the allowed prefixes. Nothing is sent to the forge. Labels owned by the configuration
-  (`always` and `resolution`) are never validated.
+  and the allowed prefixes. No issue is created. Labels owned by the configuration
+  (`always` and `resolution`) are never validated. A bare prefix, such as `type::` with no value,
+  is also rejected.
 - The flat `reopenLabels` and `resolutionLabelPrefix` keys keep working. The nested `reopen` and
   `resolution` keys win when both are present.
 

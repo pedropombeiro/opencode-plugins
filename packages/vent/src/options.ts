@@ -125,8 +125,12 @@ function parseAllowedLabelPrefixes(value: unknown): Record<string, string[]> {
       '`labels.allowed` must be an array of prefixes or an object of known label values.',
     );
   }
+  const entries = Object.entries(value as Record<string, unknown>);
+  if (entries.length === 0) {
+    throw new Error('`labels.allowed` must list at least one label prefix.');
+  }
   const map: Record<string, string[]> = {};
-  for (const [prefix, values] of Object.entries(value as Record<string, unknown>)) {
+  for (const [prefix, values] of entries) {
     if (!prefix.trim()) {
       throw new Error('`labels.allowed` keys must be non-empty label prefixes.');
     }

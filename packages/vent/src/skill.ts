@@ -320,7 +320,7 @@ export function buildResolveVentSkill(options: ResolvedVentOptions): Skill.Info 
       ? [
           '',
           'When a destination defines a label scheme, the `vent` tool scopes `category` with the',
-          "destination's `categoryLabelPrefix` automatically. Extra labels in `labels` must follow",
+          "destination's `labels.category` prefix automatically. Extra labels in `labels` must follow",
           "the destination's allowed prefixes; a label outside the scheme fails the call with the",
           'allowed prefixes named.',
         ]

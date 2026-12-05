@@ -673,7 +673,7 @@ describe('label schemes', () => {
     expect(payload.labels).toEqual(['agent-friction', 'type::permissions', 'repo::nas']);
   });
 
-  test('rejects caller labels outside the scheme before contacting the forge', async () => {
+  test('rejects caller labels outside the scheme and creates no issue', async () => {
     const { exec, calls } = githubExec();
     await expect(
       ventToGitHub(
@@ -686,6 +686,72 @@ describe('label schemes', () => {
     ).rejects.toThrow(
       'Label "nas" is outside the label scheme of destination "github". Allowed prefixes: type::, repo::<nas>.',
     );
+    expect(calls.filter((call) => call.args.includes('--method'))).toHaveLength(0);
+  });
+
+  test('scopes the category and validates caller labels on GitLab', async () => {
+    const calls: Array<{ args: string[]; stdin?: string }> = [];
+    const exec: Exec = async (_file, args, options?: ExecOptions) => {
+      calls.push({ args, stdin: options?.stdin });
+      if (!args.includes('--method')) {
+        return { stdout: JSON.stringify([]), stderr: '', code: 0 };
+      }
+      return {
+        stdout: JSON.stringify({ web_url: 'https://gitlab.com/org/repo/-/issues/7', id: 7 }),
+        stderr: '',
+        code: 0,
+      };
+    };
+    const result = await ventToGitLab(
+      'gitlab',
+      {
+        type: 'gitlab',
+        project: 'org/repo',
+        host: 'gitlab.com',
+        confidential: true,
+        labels: ['agent-friction'],
+        categoryLabelPrefix: 'type::',
+        allowedLabelPrefixes: { 'type::': ['*'], 'repo::': ['nas'] },
+      },
+      { ...sampleInput, labels: ['repo::nas'] },
+      sampleMetadata,
+      { exec, threshold: 0.45 },
+    );
+    expect(result.action).toBe('created');
+    const payload = JSON.parse(calls.at(-1)!.stdin!) as { labels: string };
+    expect(payload.labels).toBe('agent-friction,type::permissions,repo::nas');
+  });
+
+  test('rejects caller labels outside the GitLab scheme', async () => {
+    const calls: Array<{ args: string[]; stdin?: string }> = [];
+    const exec: Exec = async (_file, args, options?: ExecOptions) => {
+      calls.push({ args, stdin: options?.stdin });
+      if (!args.includes('--method')) {
+        return { stdout: JSON.stringify([]), stderr: '', code: 0 };
+      }
+      return {
+        stdout: JSON.stringify({ web_url: 'https://gitlab.com/org/repo/-/issues/7', id: 7 }),
+        stderr: '',
+        code: 0,
+      };
+    };
+    await expect(
+      ventToGitLab(
+        'gitlab',
+        {
+          type: 'gitlab',
+          project: 'org/repo',
+          host: 'gitlab.com',
+          confidential: true,
+          labels: ['agent-friction'],
+          categoryLabelPrefix: 'type::',
+          allowedLabelPrefixes: { 'type::': ['*'] },
+        },
+        { ...sampleInput, labels: ['repo::nas'] },
+        sampleMetadata,
+        { exec, threshold: 0.45 },
+      ),
+    ).rejects.toThrow('Label "repo::nas" is outside the label scheme of destination "gitlab"');
     expect(calls.filter((call) => call.args.includes('--method'))).toHaveLength(0);
   });
 });
@@ -771,7 +837,7 @@ describe('resolve-vent skill registration', () => {
     expect(skill.content).toContain('`agent-friction`');
     expect(skill.content).toContain(', category labels `type::*`');
     expect(skill.content).toContain(', allowed label prefixes `type::`, `repo::`');
-    expect(skill.content).toContain('`categoryLabelPrefix` automatically');
+    expect(skill.content).toContain('`labels.category` prefix automatically');
     expect(skill.content).toContain('a label outside the scheme fails the call');
   });
 

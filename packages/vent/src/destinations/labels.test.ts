@@ -95,4 +95,23 @@ describe('buildCreationLabels', () => {
       ),
     ).toThrow('Label "kind::workflow" is outside the label scheme');
   });
+
+  test('rejects bare prefixes with no value', () => {
+    expect(() =>
+      buildCreationLabels(
+        'agent-friction',
+        destination({ allowedLabelPrefixes: { 'type::': ['*'] } }),
+        { labels: ['type::'] },
+      ),
+    ).toThrow('Label "type::" is outside the label scheme');
+  });
+
+  test('trims caller labels before validation and merge', () => {
+    const labels = buildCreationLabels(
+      'agent-friction',
+      destination({ allowedLabelPrefixes: { 'repo::': ['nas'] } }),
+      { labels: [' repo::nas  '] },
+    );
+    expect(labels).toEqual(['agent-friction', 'repo::nas']);
+  });
 });
