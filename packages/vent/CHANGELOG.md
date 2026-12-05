@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-vent-0.5.0...opencode-vent-0.6.0) (2026-12-05)
+
+
+### Features
+
+* **vent:** record recurring undocumented-data discovery as friction ([4a33466](https://github.com/pedropombeiro/opencode-plugins/commit/4a33466785870faaf5108d3437739f586a076f41))
+
 ## [0.5.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-vent-0.4.2...opencode-vent-0.5.0) (2026-12-05)
 
 
