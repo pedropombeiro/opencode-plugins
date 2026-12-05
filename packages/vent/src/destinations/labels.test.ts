@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { GitHubDestination } from '../options.ts';
-import { buildCreationLabels } from './labels.ts';
+import { buildCreationLabels, repoScopeLabel } from './labels.ts';
 
 const baseDestination: GitHubDestination = {
   type: 'github',
@@ -12,6 +12,47 @@ const baseDestination: GitHubDestination = {
 const destination = (overrides: Partial<GitHubDestination>): GitHubDestination => ({
   ...baseDestination,
   ...overrides,
+});
+
+describe('repoScopeLabel', () => {
+  test('derives the repo name from an HTTPS remote with a .git suffix', () => {
+    const label = repoScopeLabel(
+      destination({ allowedLabelPrefixes: { 'repo::': ['opencode-plugins'] } }),
+      'https://github.com/pedropombeiro/opencode-plugins.git',
+    );
+    expect(label).toBe('repo::opencode-plugins');
+  });
+
+  test('derives the repo name from an SSH remote', () => {
+    const label = repoScopeLabel(
+      destination({ allowedLabelPrefixes: { 'repo::': ['*'] } }),
+      'git@github.com:pedropombeiro/opencode-plugins.git',
+    );
+    expect(label).toBe('repo::opencode-plugins');
+  });
+
+  test('returns undefined when the derived name is not listed', () => {
+    const label = repoScopeLabel(
+      destination({ allowedLabelPrefixes: { 'repo::': ['nas', 'dotfiles'] } }),
+      'https://github.com/pedropombeiro/opencode-plugins.git',
+    );
+    expect(label).toBeUndefined();
+  });
+
+  test('returns undefined without a repo:: entry in the scheme', () => {
+    const label = repoScopeLabel(
+      destination({ allowedLabelPrefixes: { 'type::': ['*'] } }),
+      'https://github.com/pedropombeiro/opencode-plugins.git',
+    );
+    expect(label).toBeUndefined();
+  });
+
+  test('returns undefined without a scheme or a remote', () => {
+    expect(repoScopeLabel(baseDestination, 'https://github.com/o/r.git')).toBeUndefined();
+    expect(
+      repoScopeLabel(destination({ allowedLabelPrefixes: { 'repo::': ['*'] } }), undefined),
+    ).toBeUndefined();
+  });
 });
 
 describe('buildCreationLabels', () => {

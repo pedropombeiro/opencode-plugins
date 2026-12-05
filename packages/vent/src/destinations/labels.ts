@@ -1,7 +1,28 @@
+import { sanitizeRemote } from '../options.ts';
 import type { GitHubDestination, GitLabDestination } from '../options.ts';
 import type { VentInput } from './types.ts';
 
 type IssueDestination = GitHubDestination | GitLabDestination;
+
+/**
+ * Derives the `repo::<name>` scope label from the checkout remote, when the
+ * destination's label scheme allows the `repo::` prefix. Returns the label only
+ * when the derived repository name (or `*`) is a listed allowed value, so
+ * prefix-only schemes without `repo::` in `allowed` stay unaffected.
+ */
+export function repoScopeLabel(
+  destination: IssueDestination,
+  remote: string | undefined,
+): string | undefined {
+  if (!remote) return undefined;
+  const values = destination.allowedLabelPrefixes?.['repo::'];
+  if (!values) return undefined;
+  const sanitized = sanitizeRemote(remote);
+  const name = sanitized.slice(sanitized.lastIndexOf('/') + 1);
+  if (!name) return undefined;
+  if (!values.includes('*') && !values.includes(name)) return undefined;
+  return `repo::${name}`;
+}
 
 export function mergeLabels(
   base: readonly string[],

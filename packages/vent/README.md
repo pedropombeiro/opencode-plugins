@@ -179,6 +179,11 @@ in the `labels` option:
   and the remainder is that entry's known value (or the entry allows any value). Without
   `allowed`, every label passes, as before. Validation runs after the open and closed issue
   lookups, right before the creation request, so a rejected vent creates no issue.
+- When the `allowed` scheme lists the `repo::` prefix, creation also derives a `repo::<name>`
+  label from the checkout remote (`<name>` is the repository name, such as `opencode-plugins`
+  or `dotfiles`). The derived label applies when the name is a listed allowed value or the
+  entry allows any value. A `repo::` label in the caller's `labels` wins, and unrelated
+  overrides get no derived label.
 - A label outside the scheme fails the vent with an error that names the label, the destination,
   and the allowed prefixes. No issue is created. Labels owned by the configuration
   (`always` and `resolution`) are never validated. A bare prefix, such as `type::` with no value,

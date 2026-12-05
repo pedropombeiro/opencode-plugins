@@ -696,6 +696,93 @@ describe('label schemes', () => {
     expect(calls.filter((call) => call.args.includes('--method'))).toHaveLength(0);
   });
 
+  test('derives a repo:: label from the checkout remote at creation', async () => {
+    const { exec, calls } = githubExec();
+    const result = await executeVent(
+      sampleInput,
+      resolveOptions({
+        defaultDestination: 'github',
+        destinations: {
+          github: {
+            type: 'github',
+            repo: 'owner/repo',
+            host: 'github.com',
+            labels: {
+              always: ['agent-friction'],
+              category: 'type::',
+              allowed: { 'type::': ['*'], 'repo::': ['*'] },
+            },
+          },
+        },
+      }),
+      {
+        sessionID: 'ses_scope',
+        directory: '/tmp/checkout',
+        remote: 'git@github.com:pedropombeiro/opencode-plugins.git',
+        branch: 'main',
+        exec,
+      },
+    );
+    expect(result.action).toBe('created');
+    const payload = JSON.parse(calls.at(-1)!.stdin!) as { labels: string[] };
+    expect(payload.labels).toEqual([
+      'agent-friction',
+      'type::permissions',
+      'repo::opencode-plugins',
+    ]);
+  });
+
+  test('keeps the caller repo:: label instead of the derived one', async () => {
+    const { exec, calls } = githubExec();
+    await executeVent(
+      { ...sampleInput, labels: ['repo::nas'] },
+      resolveOptions({
+        defaultDestination: 'github',
+        destinations: {
+          github: {
+            type: 'github',
+            repo: 'owner/repo',
+            host: 'github.com',
+            labels: {
+              always: ['agent-friction'],
+              category: 'type::',
+              allowed: { 'type::': ['*'], 'repo::': ['*'] },
+            },
+          },
+        },
+      }),
+      {
+        sessionID: 'ses_scope',
+        directory: '/tmp/checkout',
+        remote: 'git@github.com:pedropombeiro/opencode-plugins.git',
+        branch: 'main',
+        exec,
+      },
+    );
+    const payload = JSON.parse(calls.at(-1)!.stdin!) as { labels: string[] };
+    expect(payload.labels).toEqual(['agent-friction', 'type::permissions', 'repo::nas']);
+  });
+
+  test('does not derive a repo:: label when the destination has no scheme', async () => {
+    const { exec, calls } = githubExec();
+    await executeVent(
+      sampleInput,
+      resolveOptions({
+        defaultDestination: 'github',
+        destinations: { github: { type: 'github', repo: 'owner/repo', host: 'github.com' } },
+      }),
+      {
+        sessionID: 'ses_scope',
+        directory: '/tmp/checkout',
+        remote: 'git@github.com:pedropombeiro/opencode-plugins.git',
+        branch: 'main',
+        exec,
+      },
+    );
+    const payload = JSON.parse(calls.at(-1)!.stdin!) as { labels?: string[] };
+    expect(payload.labels).toEqual(['permissions', 'agent-friction']);
+  });
+
   test('scopes the category and validates caller labels on GitLab', async () => {
     const calls: Array<{ args: string[]; stdin?: string }> = [];
     const exec: Exec = async (_file, args, options?: ExecOptions) => {

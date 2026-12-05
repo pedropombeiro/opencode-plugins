@@ -2,6 +2,7 @@ import { homedir } from 'node:os';
 import { ventToFile } from './destinations/file.ts';
 import { ventToGitHub } from './destinations/github.ts';
 import { ventToGitLab } from './destinations/gitlab.ts';
+import { repoScopeLabel } from './destinations/labels.ts';
 import {
   VENT_CATEGORIES,
   type VentCategory,
@@ -352,7 +353,7 @@ export async function executeVent(
     signal?: AbortSignal;
   },
 ): Promise<VentResult> {
-  const input = parseVentInput(rawInput);
+  let input = parseVentInput(rawInput);
   const git: {
     remote?: string;
     fetchRemotes?: string[];
@@ -387,6 +388,19 @@ export async function executeVent(
   const omitCheckoutMetadata =
     Boolean(selected.unrelatedOverride) &&
     selected.config.includeCheckoutMetadataOnUnrelated !== true;
+
+  // An unrelated override describes friction elsewhere, so the checkout's repo
+  // label would mislead; skip the derived scope label there.
+  if (
+    !omitCheckoutMetadata &&
+    (selected.config.type === 'github' || selected.config.type === 'gitlab') &&
+    !(input.labels ?? []).some((label) => label.startsWith('repo::'))
+  ) {
+    const scope = repoScopeLabel(selected.config, remote);
+    if (scope) {
+      input = { ...input, labels: [...(input.labels ?? []), scope] };
+    }
+  }
 
   const metadata: VentMetadata = {
     date,
