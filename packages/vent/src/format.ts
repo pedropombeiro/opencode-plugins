@@ -62,6 +62,12 @@ function formatMetadataBlock(metadata: VentMetadata): string {
   const rows: string[] = [
     `- **Recorded**: ${metadata.timestamp}`,
     ...(metadata.category ? [`- **Category**: ${formatCodeSpan(metadata.category)}`] : []),
+    ...(metadata.pluginVersion ? [`- **Plugin**: ${formatCodeSpan(metadata.pluginVersion)}`] : []),
+    ...(metadata.appVersion ? [`- **OpenCode**: ${formatCodeSpan(metadata.appVersion)}`] : []),
+    ...(metadata.host ? [`- **Host**: ${formatCodeSpan(metadata.host)}`] : []),
+    ...(metadata.unrelatedReason
+      ? [`- **Unrelated**: ${metadata.unrelatedReason.replace(/[\r\n]+/g, ' ').trim()}`]
+      : []),
     ...(metadata.directory ? [`- **Directory**: ${formatCodeSpan(metadata.directory)}`] : []),
     ...(remote
       ? [

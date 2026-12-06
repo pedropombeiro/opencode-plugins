@@ -351,6 +351,12 @@ export async function executeVent(
     now?: () => Date;
     home?: string;
     signal?: AbortSignal;
+    /** Resolved opencode-vent package version, such as `opencode-vent@0.7.0`. */
+    pluginVersion?: string;
+    /** Running OpenCode version, from the plugin context's app info. */
+    appVersion?: string;
+    /** Hostname plus platform release, such as `nas (linux 6.12.1)`. */
+    host?: string;
   },
 ): Promise<VentResult> {
   let input = parseVentInput(rawInput);
@@ -405,8 +411,15 @@ export async function executeVent(
   const metadata: VentMetadata = {
     date,
     timestamp,
+    pluginVersion: runtime.pluginVersion,
+    appVersion: runtime.appVersion,
+    host: runtime.host,
     ...(omitCheckoutMetadata
-      ? {}
+      ? // Explain why the checkout rows are absent, so a reader cannot confuse
+        // an unrelated filing with a context-collection failure.
+        {
+          unrelatedReason: input.unrelatedReason?.replace(/[\r\n]+/g, ' ').trim() || undefined,
+        }
       : {
           directory: runtime.directory,
           ...(remote ? { remote } : {}),

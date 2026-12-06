@@ -1,4 +1,5 @@
 import type { Plugin } from '@opencode/plugin';
+import { hostname, release } from 'node:os';
 import { exec } from './exec.ts';
 import { resolveOptions } from './options.ts';
 import { buildResolveVentSkill, RESOLVE_VENT_SKILL_ID } from './skill.ts';
@@ -10,6 +11,7 @@ import {
   VENT_GUIDANCE,
   VENT_TOOL_NAME,
 } from './tool.ts';
+import { resolvePluginVersion } from './version.ts';
 
 export { resolveOptions, sanitizeRemote, selectDestination } from './options.ts';
 export { buildResolveVentSkill, RESOLVE_VENT_SKILL_ID } from './skill.ts';
@@ -22,6 +24,9 @@ export default {
     if (Object.keys(options.destinations).length === 0) {
       return;
     }
+
+    const pluginVersion = resolvePluginVersion(new URL('../package.json', import.meta.url));
+    const host = `${hostname()} (${process.platform} ${release()})`;
 
     async function ownsSession(sessionID: string): Promise<boolean> {
       const session = await ctx.session.get({ sessionID });
@@ -60,6 +65,9 @@ export default {
             branch,
             exec,
             signal,
+            pluginVersion,
+            appVersion: ctx.app.version,
+            host,
           });
           return { content: formatVentResult(result) };
         },
