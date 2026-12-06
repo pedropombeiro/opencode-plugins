@@ -161,6 +161,56 @@ describe('options and routing', () => {
     ).toBe('local');
   });
 
+  test('rejects unrelatedReason for a requested destination without acceptsUnrelated', () => {
+    const options = resolveOptions({
+      destinations: {
+        github: { type: 'github', repo: 'owner/repo' },
+        local: { type: 'file', path: '~/vents.md' },
+      },
+    });
+    expect(() =>
+      selectDestination(options, {
+        requested: 'github',
+        unrelatedReason: 'The friction is on the NAS host, not in this checkout.',
+      }),
+    ).toThrow('Destination "github" does not accept unrelated friction');
+    expect(() =>
+      selectDestination(options, {
+        requested: 'github',
+        unrelatedReason: 'The friction is on the NAS host, not in this checkout.',
+      }),
+    ).toThrow('No configured destination accepts unrelated friction');
+  });
+
+  test('names the accepting destinations when a requested one rejects unrelatedReason', () => {
+    const options = resolveOptions({
+      destinations: {
+        github: { type: 'github', repo: 'owner/repo' },
+        personal: { type: 'github', repo: 'owner/personal', acceptsUnrelated: true },
+      },
+    });
+    expect(() =>
+      selectDestination(options, {
+        requested: 'github',
+        unrelatedReason: 'The friction is on the NAS host, not in this checkout.',
+      }),
+    ).toThrow('set destination to one of "personal"');
+  });
+
+  test('keeps the unrelated override for a requested destination with acceptsUnrelated', () => {
+    const options = resolveOptions({
+      destinations: {
+        github: { type: 'github', repo: 'owner/repo', acceptsUnrelated: true },
+      },
+    });
+    expect(
+      selectDestination(options, {
+        requested: 'github',
+        unrelatedReason: 'The friction is on the NAS host, not in this checkout.',
+      }),
+    ).toEqual({ name: 'github', config: options.destinations.github, unrelatedOverride: true });
+  });
+
   test('throws on missing or unknown destination', () => {
     expect(() => selectDestination(resolveOptions({}), {})).toThrow('No vent destinations');
     const options = resolveOptions({
