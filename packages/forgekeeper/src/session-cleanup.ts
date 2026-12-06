@@ -126,6 +126,122 @@ export function splitCleanupTargets(targets: readonly Target[]): {
   return { mergeRequests, issues, unknown };
 }
 
+// The session targets whose PR/MR merged or closed, or whose issue closed.
+// A target whose lookup fails, or whose forge has no CLI here, stays, and
+// `unchecked` lists it, so the caller can say what it couldn't check.
+export async function closedTargetUrls(
+  targets: readonly Target[],
+  forges: ForgeCatalog,
+  directory: string,
+): Promise<{ closed: string[]; unchecked: string[] }> {
+  const entries: Array<{ url: string; ref: ReviewRef; issue: boolean }> = [];
+  const unchecked = new Set<string>();
+  for (const target of targets) {
+    const parsed = parseReference(target.url);
+    if (parsed) entries.push({ url: target.url, ref: parsed.ref, issue: parsed.issue });
+    else unchecked.add(target.url);
+  }
+
+  // One lookup per forge, host, and project, so a batched forge call covers a
+  // group instead of one call per target.
+  const groups = new Map<
+    string,
+    { issue: boolean; forge: ForgeKind; host: string; project: string; items: typeof entries }
+  >();
+  for (const entry of entries) {
+    const key = JSON.stringify([
+      entry.issue,
+      entry.ref.forge,
+      entry.ref.host,
+      entry.ref.project.toLowerCase(),
+    ]);
+    const group = groups.get(key) ?? {
+      issue: entry.issue,
+      forge: entry.ref.forge,
+      host: entry.ref.host,
+      project: entry.ref.project,
+      items: [],
+    };
+    group.items.push(entry);
+    groups.set(key, group);
+  }
+
+  const closed = new Set<string>();
+  const mergedOrClosed = (state: string) => state === 'merged' || state === 'closed';
+  await mapLimit([...groups.values()], CONCURRENCY, async (group) => {
+    const forge =
+      forges.kind(group.host) === group.forge ? forges.forHost(group.host, directory) : undefined;
+    if (!forge) {
+      for (const item of group.items) unchecked.add(item.url);
+      return;
+    }
+    if (group.issue) {
+      if (forge.issueStates) {
+        try {
+          const states = await forge.issueStates(
+            { host: group.host, path: group.project },
+            group.items.map((item) => item.ref.iid),
+          );
+          for (const item of group.items) {
+            const state = states.get(item.ref.iid);
+            if (state?.open === false) closed.add(item.url);
+            else if (!state) unchecked.add(item.url);
+          }
+        } catch {
+          for (const item of group.items) unchecked.add(item.url);
+        }
+        return;
+      }
+      for (const item of group.items) {
+        if (!forge.issue) {
+          unchecked.add(item.url);
+          continue;
+        }
+        try {
+          const snapshot = await forge.issue(item.ref);
+          if (snapshot && !snapshot.open) closed.add(item.url);
+          else if (!snapshot) unchecked.add(item.url);
+        } catch {
+          unchecked.add(item.url);
+        }
+      }
+      return;
+    }
+    if (forge.requestStates) {
+      try {
+        const states = await forge.requestStates(
+          { host: group.host, path: group.project },
+          group.items.map((item) => item.ref.iid),
+        );
+        for (const item of group.items) {
+          const state = states.get(item.ref.iid);
+          if (state && mergedOrClosed(state.state)) closed.add(item.url);
+          else if (!state) unchecked.add(item.url);
+        }
+      } catch {
+        for (const item of group.items) unchecked.add(item.url);
+      }
+      return;
+    }
+    for (const item of group.items) {
+      try {
+        const request = await forge.findByNumber(
+          [{ host: group.host, path: group.project }],
+          item.ref.iid,
+        );
+        if (request && mergedOrClosed(request.state)) closed.add(item.url);
+        else if (!request) unchecked.add(item.url);
+      } catch {
+        unchecked.add(item.url);
+      }
+    }
+  });
+  // Report in the targets' own order, whichever group's lookup finished first.
+  const order = new Map(entries.map((entry, index) => [entry.url, index]));
+  const byTarget = (x: string, y: string) => (order.get(x) ?? 0) - (order.get(y) ?? 0);
+  return { closed: [...closed].sort(byTarget), unchecked: [...unchecked].sort(byTarget) };
+}
+
 export function allRequestsMerged(snapshot: Snapshot): boolean {
   const lookup = snapshot.lookup;
   return (

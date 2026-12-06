@@ -75,10 +75,13 @@ function relate(target: Reference, issueUrl: unknown): Target {
   return { url: target.url, issueUrl: issue.url };
 }
 
-export type Operation = 'replace' | 'add' | 'remove';
-export type TargetChange = { operation: Operation; targets: Target[] } | { operation: 'none' };
+export type Operation = 'replace' | 'add' | 'remove' | 'prune';
+export type TargetChange =
+  | { operation: 'replace' | 'add' | 'remove'; targets: Target[] }
+  | { operation: 'none' }
+  | { operation: 'prune' };
 
-const OPERATIONS = new Set<unknown>(['replace', 'add', 'remove']);
+const OPERATIONS = new Set<unknown>(['replace', 'add', 'remove', 'prune']);
 
 // Keeps the first position of each URL and its last details.
 const dedupe = (targets: Target[]) => [
@@ -88,13 +91,21 @@ const dedupe = (targets: Target[]) => [
 // Parses set_session_target's input: one `target` or several `targets`, and
 // how they change the session's current targets. With `targets`, `issue_url`
 // relates every one of them, which must all be PRs/MRs, to the same issue.
+// `prune` takes no URLs: it drops targets that merged or closed.
 export function parseTargetChange(input: unknown): TargetChange {
   if (!input || typeof input !== 'object')
     throw new Error('Provide a target URL, "none", or a list of targets.');
   const value = input as Record<string, unknown>;
   const operation = (value.operation ?? 'replace') as Operation;
   if (!OPERATIONS.has(operation))
-    throw new Error('operation must be "replace", "add", or "remove".');
+    throw new Error('operation must be "replace", "add", "remove", or "prune".');
+
+  if (operation === 'prune') {
+    if (value.issue_url !== undefined) throw new Error('Pruning does not accept issue_url.');
+    if (value.targets !== undefined || value.target !== undefined)
+      throw new Error('Pruning takes no target or targets.');
+    return { operation: 'prune' };
+  }
 
   if (operation === 'remove' && value.issue_url !== undefined)
     throw new Error('Removing a target does not accept issue_url.');
@@ -120,6 +131,21 @@ export function parseTargetChange(input: unknown): TargetChange {
 
   if (value.target === 'none' && operation !== 'replace')
     throw new Error('"none" clears every target and only supports the default replace operation.');
+  // A call can arrive without its URL field: the model's tool-call generation
+  // sometimes drops it (vent #75), and then repeats the same broken shape. Name
+  // what arrived, give the shape that survives, and tell the model to give up,
+  // because this update only renames the session and shows PR/MR status.
+  if (value.target === undefined) {
+    const arrived = Object.keys(value).filter((key) => key !== 'operation');
+    throw new Error(
+      `The target or targets field did not arrive in this call${
+        arrived.length ? `; only ${arrived.join(', ')} arrived` : ', which carried no arguments'
+      }. ` +
+        'Send one new call with only {"target": "<full issue, pull request, or merge request URL>"}, ' +
+        'or {"target": "none"} to clear every target. ' +
+        'If the URL field drops again, skip this update: it only renames the session and shows PR/MR status.',
+    );
+  }
   const target = parseTarget(value);
   return target ? { operation, targets: [target] } : { operation: 'none' };
 }
@@ -130,6 +156,9 @@ export function applyTargetChange(
   current: readonly Target[],
   change: TargetChange,
 ): { targets: Target[]; missing: string[] } {
+  // The server turns `prune` into a removal of the URLs its lookups closed,
+  // so this branch only keeps the types honest.
+  if (change.operation === 'prune') return { targets: [...current], missing: [] };
   if (change.operation === 'none') return { targets: [], missing: [] };
   const known = new Map(current.map((target) => [target.url, target]));
 

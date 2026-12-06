@@ -187,6 +187,10 @@ describe('parseTargetChange', () => {
     });
   });
 
+  test('prunes without naming targets', () => {
+    expect(parseTargetChange({ operation: 'prune' })).toEqual({ operation: 'prune' });
+  });
+
   test('normalizes and deduplicates several targets', () => {
     expect(
       parseTargetChange({ targets: [a, `${b}?tab=diffs`, `${a}/`], operation: 'add' }),
@@ -222,9 +226,27 @@ describe('parseTargetChange', () => {
     { target: a, operation: 'merge' },
     { target: a, operation: 'remove', issue_url: issue },
     { target: 'none', operation: 'add' },
+    { operation: 'prune', target: a },
+    { operation: 'prune', targets: [a] },
+    { operation: 'prune', issue_url: issue },
     'nope',
   ])('rejects %j', (input) => {
     expect(() => parseTargetChange(input)).toThrow();
+  });
+
+  test('names the field that a call lost, and how to recover', () => {
+    // A model's tool-call generation can drop the URL field (vent #75) and then
+    // repeat the same broken shape, so the error names what arrived and tells
+    // the model to give up after one retry.
+    const dropped = { operation: 'add', issue_url: issue };
+    expect(() => parseTargetChange(dropped)).toThrow(
+      'The target or targets field did not arrive in this call; only issue_url arrived',
+    );
+    expect(() => parseTargetChange(dropped)).toThrow('Send one new call with only');
+    expect(() => parseTargetChange(dropped)).toThrow('skip this update');
+    expect(() => parseTargetChange({})).toThrow('which carried no arguments');
+    // A field that arrived but is not a string keeps the plain rejection.
+    expect(() => parseTargetChange({ target: 42 })).toThrow('Provide a target URL or "none".');
   });
 });
 
@@ -271,6 +293,13 @@ describe('applyTargetChange', () => {
   test('clears every target', () => {
     expect(applyTargetChange(current, { operation: 'none' })).toEqual({
       targets: [],
+      missing: [],
+    });
+  });
+
+  test('leaves the targets alone for a prune, which the server turns into a removal', () => {
+    expect(applyTargetChange(current, { operation: 'prune' })).toEqual({
+      targets: current,
       missing: [],
     });
   });

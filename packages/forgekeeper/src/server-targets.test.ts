@@ -434,6 +434,61 @@ describe('session targets', () => {
     await app.cleanup();
   });
 
+  test('prunes merged and closed targets without naming URLs', async () => {
+    const forge = new StatusForge();
+    forge.set('group/project', '456', { state: 'merged' });
+    forge.set('group/project', '789', { state: 'closed' });
+    forge.set('group/other', '101');
+    forge.issues.set('group/project#42', {
+      forge: 'gitlab',
+      open: false,
+      assignees: [],
+      labels: [],
+    });
+    const app = await harness({ status: forge, pluginOptions: quiet });
+    const third = 'https://gitlab.com/group/other/-/merge_requests/101';
+    await app.set({ targets: [mr, nextMr, third, issue] });
+    expect(app.sessions.get('one')?.title).toBe('[!456, !789, !101, #42] Review changes');
+    expect(await app.set({ operation: 'prune' })).toEqual({
+      content: `Session target: ${third}\nRemoved merged or closed targets: ${mr}, ${nextMr}, ${issue}`,
+    });
+    expect(app.sessions.get('one')?.title).toBe('[!101] Review changes');
+    expect(await app.context()).toContain(`Current session target: {"url":"${third}"}`);
+    await app.cleanup();
+  });
+
+  test('keeps a prune target whose lookup fails, and says so', async () => {
+    const forge = new StatusForge();
+    forge.failingLookups.add('group/project!456');
+    forge.set('group/project', '789');
+    const app = await harness({ status: forge, pluginOptions: quiet });
+    await app.set({ targets: [mr, nextMr] });
+    expect(await app.set({ operation: 'prune' })).toEqual({
+      content: `Session targets (2):\n- ${mr}\n- ${nextMr}\nCould not check, so kept: ${mr}`,
+    });
+    expect(app.sessions.get('one')?.title).toBe('[!456, !789] Review changes');
+    await app.cleanup();
+  });
+
+  test('reports a prune that finds nothing closed', async () => {
+    const forge = new StatusForge();
+    forge.set('group/project', '456');
+    const app = await harness({ status: forge, pluginOptions: quiet });
+    await app.set({ target: mr });
+    expect(await app.set({ operation: 'prune' })).toEqual({
+      content: `Session target: ${mr}\nNo target merged or closed.`,
+    });
+    await app.cleanup();
+  });
+
+  test('refuses to prune without forge access', async () => {
+    const app = await harness();
+    await app.set({ target: mr });
+    await expect(app.set({ operation: 'prune' })).rejects.toThrow('Pruning needs forge access');
+    expect(app.sessions.get('one')?.title).toBe('[!456] Review changes');
+    await app.cleanup();
+  });
+
   test('tells the agent to set every target of a task, even ones it has to find', async () => {
     const app = await harness();
     const guidance = await app.context();

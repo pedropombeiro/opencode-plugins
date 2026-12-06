@@ -44,7 +44,8 @@ Your own title text is preserved.
 Run `/forge-detach` to clear all explicit targets without a model call. To remove only specific
 targets, pass their full URLs separated by spaces. Removing the last target clears the
 Forgekeeper title prefix and PR/MR status. The agent can also clear all targets with
-`set_session_target({ target: "none" })`. Child sessions aren't renamed.
+`set_session_target({ target: "none" })`, or drop the ones that merged or closed with
+`set_session_target({ operation: "prune" })`. Child sessions aren't renamed.
 
 See the reference for [target rules](https://github.com/pedropombeiro/opencode-plugins/blob/main/packages/forgekeeper/docs/reference.md#session-targets).
 
@@ -123,7 +124,8 @@ To enable monitoring and summarize lifecycle updates automatically:
 Each delivery option accepts:
 
 - `inbox` (default): retain the update without posting to the session.
-- `passive`: give the assistant a digest of unread updates when you send a prompt. Ask which tracked requests have feedback, or keep working without an interruption.
+- `passive`: give the assistant a digest of unread updates when you send a prompt. Ask which
+  tracked requests have feedback, or keep working without an interruption.
 - `summary`: start a restricted summary turn after active work finishes. Review updates without
   comments use the passive digest instead.
 
@@ -174,8 +176,9 @@ be lost. See
 See [review detection and summaries](https://github.com/pedropombeiro/opencode-plugins/blob/main/packages/forgekeeper/docs/reference.md#review-notifications),
 [review requests](https://github.com/pedropombeiro/opencode-plugins/blob/main/packages/forgekeeper/docs/reference.md#review-requests),
 [monitoring eligibility](https://github.com/pedropombeiro/opencode-plugins/blob/main/packages/forgekeeper/docs/reference.md#which-sessions-the-server-watches),
-[stacked PRs/MRs](https://github.com/pedropombeiro/opencode-plugins/blob/main/packages/forgekeeper/docs/reference.md#stacked-prsmrs), and
-[preparing fixes](https://github.com/pedropombeiro/opencode-plugins/blob/main/packages/forgekeeper/docs/reference.md#prepare-fixes-from-review-feedback) for details.
+[stacked PRs/MRs](https://github.com/pedropombeiro/opencode-plugins/blob/main/packages/forgekeeper/docs/reference.md#stacked-prsmrs),
+and [preparing fixes](https://github.com/pedropombeiro/opencode-plugins/blob/main/packages/forgekeeper/docs/reference.md#prepare-fixes-from-review-feedback)
+for details.
 
 ## Options
 
@@ -202,8 +205,9 @@ Only specify values you want to change. The terminal part has no separate option
 | `automation.rules`                | No rules                      | Reviewers whose feedback starts a coding turn that prepares fixes (when the checkout matches or an environment is enabled), and whose explicit non-human approvals start a restricted owning-session follow-up (even on another branch) with `forgekeeper_approval_status` and `forgekeeper_mark_ready` — for example, to honor a session instruction such as "mark this draft MR ready once Duo approves and CI is green" — or projects whose failed jobs start an investigation, optionally limited to allowed models. Set `"execution": "environment"` to permit the configured environment provider when the owning checkout doesn't match. |
 | `automation.modelGroups`          | No groups                     | Named lists of `provider/model` IDs that rules reference in `allowedModelGroup`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
-See the [configuration reference](https://github.com/pedropombeiro/opencode-plugins/blob/main/packages/forgekeeper/docs/reference.md#options) for validation behavior and
-[review-bot configuration](https://github.com/pedropombeiro/opencode-plugins/blob/main/packages/forgekeeper/docs/reference.md#review-notifications) for account matching.
+See the [configuration reference](https://github.com/pedropombeiro/opencode-plugins/blob/main/packages/forgekeeper/docs/reference.md#options)
+for validation behavior and [review-bot configuration](https://github.com/pedropombeiro/opencode-plugins/blob/main/packages/forgekeeper/docs/reference.md#review-notifications)
+for account matching.
 
 ## Security and privacy
 
@@ -228,8 +232,9 @@ The inbox stores identifiers, links, and timestamps locally, not comment bodies 
 Summary records temporarily retain review text in plugin storage. This is not OS-level
 isolation, and the implementation has not received AppSec approval.
 
-See the [security boundary](https://github.com/pedropombeiro/opencode-plugins/blob/main/packages/forgekeeper/docs/reference.md#monitoring-security-boundary) and
-[summary restrictions](https://github.com/pedropombeiro/opencode-plugins/blob/main/packages/forgekeeper/docs/reference.md#summary-turns) for limits and retention details.
+See the [security boundary](https://github.com/pedropombeiro/opencode-plugins/blob/main/packages/forgekeeper/docs/reference.md#monitoring-security-boundary)
+and [summary restrictions](https://github.com/pedropombeiro/opencode-plugins/blob/main/packages/forgekeeper/docs/reference.md#summary-turns)
+for limits and retention details.
 
 ## Upgrading
 
@@ -250,8 +255,8 @@ mise run lint
 mise run build forgekeeper
 ```
 
-The reference includes the [RPC API](https://github.com/pedropombeiro/opencode-plugins/blob/main/packages/forgekeeper/docs/reference.md#rpc) and
-[code layout](https://github.com/pedropombeiro/opencode-plugins/blob/main/packages/forgekeeper/docs/reference.md#code-layout).
+The reference includes the [RPC API](https://github.com/pedropombeiro/opencode-plugins/blob/main/packages/forgekeeper/docs/reference.md#rpc)
+and [code layout](https://github.com/pedropombeiro/opencode-plugins/blob/main/packages/forgekeeper/docs/reference.md#code-layout).
 
 ## License
 
