@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.9.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-vent-0.8.0...opencode-vent-0.9.0) (2026-12-06)
+
+
+### Features
+
+* **vent:** name the session after the friction item in resolve-vent ([9df54e3](https://github.com/pedropombeiro/opencode-plugins/commit/9df54e3ec4215bd5b44be515d128cd11f825590d))
+* **vent:** record unenforced instruction friction ([0f89a8f](https://github.com/pedropombeiro/opencode-plugins/commit/0f89a8f4ba12b1586fe4269749873254dbb004ca))
+
 ## [0.8.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-vent-0.7.0...opencode-vent-0.8.0) (2026-12-06)
 
 
