@@ -33,6 +33,11 @@ export const VENT_DESCRIPTION = [
   'such as a tool, flag, or documented workflow behaving materially differently from what the docs',
   'or prior experience suggested. Record it so future sessions do not repeat the wrong assumption.',
   '',
+  'Friction also includes an instruction or repository standard that agents do not reliably follow,',
+  'such as commit message conventions, when tooling such as a git hook, linter, or CI check could',
+  'enforce it mechanically. Record it so the enforcement can be set up once instead of relying on',
+  'every session to remember the rule.',
+  '',
   'Include concrete details: what failed or slowed you down, what you were doing, evidence (commands,',
   'paths, error text), and a suggested improvement when clear. Never include secret values, tokens,',
   'or sensitive production data.',
@@ -48,6 +53,9 @@ export const VENT_GUIDANCE = [
   'Also record when an operation you expect to repeat required finding information that belongs in',
   'repository documentation. The search cost recurs for every future session until the information',
   'is documented.',
+  'Also record when an instruction or repository standard, such as commit message conventions, is',
+  'not reliably followed by agents and tooling such as a git hook, linter, or CI check could',
+  'enforce it mechanically; a mechanical check holds where repeated reminders do not.',
   'Do not call `vent` for normal bugs in the feature or fix you are actively implementing, or for',
   'transient user typos, or for mere surprises that cost no effort and would not mislead anyone.',
   'Never include secrets, credentials, or sensitive production data in vents.',
@@ -101,7 +109,7 @@ export function buildVentInputSchema(options?: ResolvedVentOptions) {
         type: 'string',
         minLength: 10,
         description:
-          'Clear description of what failed, was slow, was undocumented, contradicted an assumption, required a search for information the documentation should contain, or caused wasted effort.',
+          'Clear description of what failed, was slow, was undocumented, contradicted an assumption, was not reliably followed by agents, required a search for information the documentation should contain, or caused wasted effort.',
       },
       context: {
         type: 'string',
@@ -116,12 +124,13 @@ export function buildVentInputSchema(options?: ResolvedVentOptions) {
       suggestion: {
         type: 'string',
         description:
-          'Concrete proposal to fix or improve the tool, documentation, skill, or workflow.',
+          'Concrete proposal to fix or improve the tool, documentation, skill, or workflow, including tooling that enforces a rule mechanically.',
       },
       category: {
         type: 'string',
         enum: [...VENT_CATEGORIES],
-        description: 'Broad area where the friction occurred.',
+        description:
+          'Broad area where the friction occurred. Use `instruction` when agents do not reliably follow an instruction or standard that tooling could enforce.',
       },
       labels: {
         type: 'array',

@@ -2,7 +2,8 @@
 
 An [OpenCode](https://opencode.ai) plugin that exposes a `vent` tool and a `resolve-vent` skill so
 agents can record and resolve tooling, documentation, skill, permission, and workflow frictions
-encountered during routine work.
+encountered during routine work, including instructions that agents do not reliably follow and that
+tooling could enforce.
 
 ![Demo: the agent finds no test setup, records the friction with the vent tool, and the entry appears in a local Markdown file.](https://raw.githubusercontent.com/pedropombeiro/opencode-plugins/main/packages/vent/images/demo.gif)
 
@@ -15,6 +16,8 @@ Requires OpenCode 2.4 or later.
   what to leave out.
 - Tells the agent to record a regularly used operation that required finding information which
   belongs in repository documentation, because the search cost recurs until it is documented.
+- Tells the agent to record instructions or standards that agents do not reliably follow, such as
+  commit message conventions, when a hook, linter, or CI check could enforce them mechanically.
 - Registers the `resolve-vent` skill through `ctx.skill.transform`, tailored to your configured
   destinations and resolution labels. If you already define a local `resolve-vent` skill on disk,
   your local definition takes precedence.
@@ -95,20 +98,20 @@ Then configure at least one destination in `~/.config/opencode/opencode.json`:
 
 ## Tool parameters
 
-| Parameter         | Required | Description                                                                                                                                                                                                                      |
-| ----------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `title`           | Yes      | Concise summary of the friction (issue title or Markdown `##` heading).                                                                                                                                                          |
-| `friction`        | Yes      | Description of what failed, was slow, was undocumented, contradicted an assumption, or caused wasted effort.                                                                                                                     |
-| `context`         | Yes      | Task or investigation underway when the friction occurred.                                                                                                                                                                       |
-| `evidence`        | No       | Error messages, commands, file paths, or reproduction details.                                                                                                                                                                   |
-| `suggestion`      | No       | Proposed fix or improvement.                                                                                                                                                                                                     |
-| `category`        | No       | One of `tooling`, `documentation`, `skill`, `permissions`, `environment`, `workflow`, `other`. Applied as a label on GitLab and GitHub issues, scoped with the destination's `labels.category` prefix when configured.           |
-| `labels`          | No       | Extra labels merged with the destination's configured `labels` and `category` (GitLab and GitHub). A destination with a label scheme rejects labels outside its allowed prefixes.                                                |
-| `destination`     | No       | Named destination key. Enforced routes restrict overrides.                                                                                                                                                                       |
-| `unrelatedReason` | No       | Why the friction is unrelated to the current checkout. Requires an explicit `destination` that sets `acceptsUnrelated: true`, and it is required to override an enforced route.                                                  |
-| `localReason`     | No       | Deprecated alias for `unrelatedReason`.                                                                                                                                                                                          |
-| `onClosedMatch`   | No       | Only after a result reported a similar closed issue, and after asking the user. `reopen` reopens it, removes its resolution labels, and adds this occurrence as a comment. `create` files a new issue that links the closed one. |
-| `closedMatchUrl`  | No       | URL of the closed issue approved by the user when calling `vent` again with `onClosedMatch`.                                                                                                                                     |
+| Parameter         | Required | Description                                                                                                                                                                                                                           |
+| ----------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `title`           | Yes      | Concise summary of the friction (issue title or Markdown `##` heading).                                                                                                                                                               |
+| `friction`        | Yes      | Description of what failed, was slow, was undocumented, contradicted an assumption, or caused wasted effort.                                                                                                                          |
+| `context`         | Yes      | Task or investigation underway when the friction occurred.                                                                                                                                                                            |
+| `evidence`        | No       | Error messages, commands, file paths, or reproduction details.                                                                                                                                                                        |
+| `suggestion`      | No       | Proposed fix or improvement.                                                                                                                                                                                                          |
+| `category`        | No       | One of `tooling`, `documentation`, `skill`, `permissions`, `environment`, `workflow`, `instruction`, `other`. Applied as a label on GitLab and GitHub issues, scoped with the destination's `labels.category` prefix when configured. |
+| `labels`          | No       | Extra labels merged with the destination's configured `labels` and `category` (GitLab and GitHub). A destination with a label scheme rejects labels outside its allowed prefixes.                                                     |
+| `destination`     | No       | Named destination key. Enforced routes restrict overrides.                                                                                                                                                                            |
+| `unrelatedReason` | No       | Why the friction is unrelated to the current checkout. Requires an explicit `destination` that sets `acceptsUnrelated: true`, and it is required to override an enforced route.                                                       |
+| `localReason`     | No       | Deprecated alias for `unrelatedReason`.                                                                                                                                                                                               |
+| `onClosedMatch`   | No       | Only after a result reported a similar closed issue, and after asking the user. `reopen` reopens it, removes its resolution labels, and adds this occurrence as a comment. `create` files a new issue that links the closed one.      |
+| `closedMatchUrl`  | No       | URL of the closed issue approved by the user when calling `vent` again with `onClosedMatch`.                                                                                                                                          |
 
 ## Destination resolution order
 
@@ -190,7 +193,9 @@ in the `labels` option:
 - A label outside the scheme fails the vent with an error that names the label, the destination,
   and the allowed prefixes. No issue is created. Labels owned by the configuration
   (`always` and `resolution`) are never validated. A bare prefix, such as `type::` with no value,
-  is also rejected.
+  is also rejected. When an `allowed` entry for the category prefix enumerates known values, a new
+  category such as `instruction` must be added to that list or category-labeled vents fail
+  validation.
 - The flat `reopenLabels` and `resolutionLabelPrefix` keys keep working. The nested `reopen` and
   `resolution` keys win when both are present.
 

@@ -40,6 +40,16 @@ describe('vent tool trigger text', () => {
       'information the documentation should contain',
     );
   });
+
+  test('treats unenforced instructions agents do not reliably follow as friction', () => {
+    expect(VENT_DESCRIPTION).toContain('instruction or repository standard that agents do not');
+    expect(VENT_DESCRIPTION).toContain('enforce it mechanically');
+    expect(VENT_GUIDANCE).toContain('not reliably followed by agents');
+    expect(buildVentInputSchema().properties.friction.description).toContain(
+      'not reliably followed by agents',
+    );
+    expect(buildVentInputSchema().properties.category.enum).toContain('instruction');
+  });
 });
 
 describe('executeVent and input parsing', () => {
@@ -1029,6 +1039,14 @@ describe('resolve-vent skill registration', () => {
     expect(skill.content).toContain(', allowed label prefixes `type::`, `repo::`');
     expect(skill.content).toContain('`labels.category` prefix automatically');
     expect(skill.content).toContain('a label outside the scheme fails the call');
+  });
+
+  test('prefers a mechanical check for unenforced instructions in the skill content', () => {
+    const skill = buildResolveVentSkill(
+      resolveOptions({ destinations: { local: { type: 'file', path: '~/vents.md' } } }),
+    );
+    expect(skill.content).toContain('**Unenforced instruction**');
+    expect(skill.content).toContain('prefer a mechanical check');
   });
 
   test('requires a PR/MR for destinations with changeRequest.mode "required"', () => {

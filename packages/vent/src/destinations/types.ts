@@ -5,6 +5,7 @@ export const VENT_CATEGORIES = [
   'permissions',
   'environment',
   'workflow',
+  'instruction',
   'other',
 ] as const;
 
