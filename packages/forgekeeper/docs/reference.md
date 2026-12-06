@@ -111,6 +111,7 @@ change the current targets with `operation`:
 | `replace` (default) | Sets exactly the given targets.                                               |
 | `add`               | Appends the given targets and keeps the current ones.                         |
 | `remove`            | Drops the given targets. Removing the last one leaves the session untargeted. |
+| `prune`             | Drops targets that merged or closed.                                          |
 
 ```json
 {
@@ -123,6 +124,17 @@ change the current targets with `operation`:
 ```
 
 The server normalizes and deduplicates the URLs, which can come from different projects.
+
+Operation `prune` takes no URLs. The server looks up each target's PR/MR or issue state,
+removes the targets that merged or closed, and keeps and reports the targets it could not
+check.
+
+A call can arrive without its `target` or `targets` field: a model's tool-call generation can
+drop the field and then repeat the same broken shape (seen with z-ai GLM-5.3-flash through
+OpenRouter; see [agent-friction#75](https://github.com/pedropombeiro/agent-friction/issues/75)).
+The tool's error then names the fields that arrived, asks for one fresh call with only
+`target`, and tells the agent to skip the update when the field drops again, because targets
+only rename the session and show PR/MR status.
 
 With `targets`, `issue_url` relates every listed target to the same issue, such as a set of
 MRs for one issue. Every target must then be a PR/MR from the issue's forge. With

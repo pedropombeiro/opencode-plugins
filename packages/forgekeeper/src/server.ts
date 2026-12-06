@@ -27,6 +27,7 @@ import { createReviewClaims } from './review-claim';
 import { linkedPermissionDenial } from './linked-permission';
 import { linkedOwner, type DirectorySession } from './linked-session';
 import { ForgeSessionRpc, implement } from './rpc';
+import { closedTargetUrls } from './session-cleanup';
 import { setupStatus, type Status, type StatusDependencies } from './status-server';
 import { summaryPrefix } from './summary-delivery';
 import { compactedTurn, recordTurn } from './turn-record';
@@ -59,7 +60,7 @@ const GUIDANCE = [
   'When the user asks you to work on several issues, PRs, or MRs together, call set_session_target with all of their full URLs in targets. If the user describes them instead of linking them, find them first, then set them before starting that work. When they are all PRs/MRs for one established issue, pass it as issue_url.',
   'Reviewing, triaging, or addressing feedback on existing issues, PRs, or MRs makes them the primary targets. Call set_session_target with their full URLs before reading their discussions or changing them, including when a skill, search, or forge listing found them instead of the user linking them.',
   'After you create a PR or MR for the current task (for example with gpsup, glab mr create, gh pr create, or a forge tool), call set_session_target with the new PR/MR URL. Pass the current issue as issue_url when the PR/MR was created for it. If the session has several targets that are still part of the task, use operation "add" so they are kept.',
-  'When the user drops some of several targets from the task, call set_session_target with operation "remove" and their URLs.',
+  'When the user drops some of several targets from the task, call set_session_target with operation "remove" and their URLs. When targets are done, call set_session_target with operation "prune" to drop the ones whose PR/MR merged or closed or whose issue closed.',
   'Background references, comparisons, and dependencies do not change the target. Follow-ups without a new primary target keep the current target.',
   'Include issue_url only when its relationship to the target PRs/MRs is established. Never carry over the checked-out branch’s issue to another target.',
   'Do not set targets for general questions or infer them from the checkout. When the user wants to clear all targets, call set_session_target with target "none".',
@@ -72,7 +73,11 @@ function describeTargets(targets: readonly Target[]): string {
   return `${targets.length} targets: ${JSON.stringify(targets)}`;
 }
 
-function toolResult(targets: readonly Target[], missing: readonly string[]): string {
+function toolResult(
+  targets: readonly Target[],
+  missing: readonly string[],
+  pruned?: { closed: readonly string[]; unchecked: readonly string[] },
+): string {
   let lines: string[];
   switch (targets.length) {
     case 0:
@@ -89,6 +94,14 @@ function toolResult(targets: readonly Target[], missing: readonly string[]): str
       break;
   }
   if (missing.length) lines.push(`Not session targets, so not removed: ${missing.join(', ')}`);
+  if (pruned) {
+    if (pruned.closed.length)
+      lines.push(`Removed merged or closed targets: ${pruned.closed.join(', ')}`);
+    if (pruned.unchecked.length)
+      lines.push(`Could not check, so kept: ${pruned.unchecked.join(', ')}`);
+    if (!pruned.closed.length && !pruned.unchecked.length)
+      lines.push('No target merged or closed.');
+  }
   return lines.join('\n');
 }
 
@@ -377,6 +390,7 @@ export async function setupServer(
   async function changeTargets(sessionID: string, input: unknown) {
     const change = parseTargetChange(input);
     let result: { targets: Target[]; missing: string[] } = { targets: [], missing: [] };
+    let pruned: { closed: string[]; unchecked: string[] } | undefined;
     await schedule(sessionID, async () => {
       const session = await ctx.session.get({ sessionID });
       if (session.parentID || session.location.directory !== ctx.location.directory) {
@@ -387,7 +401,18 @@ export async function setupServer(
           'This session runs a Forgekeeper task for another session, which keeps the targets. Set targets there.',
         );
       const state = await stateFor(sessionID);
-      result = applyTargetChange(state.targets, change);
+      if (change.operation === 'prune') {
+        const catalog = status?.forges;
+        if (!catalog)
+          throw new Error('Pruning needs forge access, which this checkout does not have.');
+        pruned = await closedTargetUrls(state.targets, catalog, ctx.location.directory);
+        result = applyTargetChange(state.targets, {
+          operation: 'remove',
+          targets: pruned.closed.map((url) => ({ url })),
+        });
+      } else {
+        result = applyTargetChange(state.targets, change);
+      }
       await inferIssues(result.targets, state.targets);
       const next = { ...state, targets: result.targets };
       await save(sessionID, next);
@@ -396,7 +421,7 @@ export async function setupServer(
       await rpc.events.emit('targetChanged', { sessionID, ...targetOutput(result.targets) });
       await update(sessionID, next);
     });
-    return toolResult(result.targets, result.missing);
+    return toolResult(result.targets, result.missing, pruned);
   }
 
   const tools = await ctx.tool.transform((editor) => {
@@ -404,7 +429,7 @@ export async function setupServer(
       name: 'set_session_target',
       options: { codemode: false },
       description:
-        'Set the issues, PRs, or MRs this session works on, for its title and PR/MR status. Use target for one full URL, or "none" to clear all targets. Use targets for several full URLs. The default operation, "replace", sets exactly the given targets; "add" keeps the current targets, and "remove" drops the given ones. Call it after creating a PR/MR for the current task. Without issue_url, the related issue is inferred from the PR/MR source branch name. This only changes local session metadata.',
+        'Set the issues, PRs, or MRs this session works on, for its title and PR/MR status. Use target for one full URL, or "none" to clear all targets. Use targets for several full URLs. The default operation, "replace", sets exactly the given targets; "add" keeps the current targets, and "remove" drops the given ones. Operation "prune" takes no URLs: it drops targets whose PR/MR merged or closed, or whose issue closed. Call it after creating a PR/MR for the current task. Without issue_url, the related issue is inferred from the PR/MR source branch name. This only changes local session metadata.',
       input: {
         type: 'object',
         properties: {
@@ -421,8 +446,9 @@ export async function setupServer(
           },
           operation: {
             type: 'string',
-            enum: ['replace', 'add', 'remove'],
-            description: 'How the given targets change the current ones. Defaults to "replace".',
+            enum: ['replace', 'add', 'remove', 'prune'],
+            description:
+              'How the given targets change the current ones. Defaults to "replace". "prune" takes no URLs and drops targets that merged or closed.',
           },
           issue_url: {
             type: 'string',
