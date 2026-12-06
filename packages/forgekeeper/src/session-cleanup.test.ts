@@ -1,10 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import type {
   Forge,
+  ForgeKind,
   GitHubIssueSnapshot,
   GitLabIssueSnapshot,
   GitLabMergeRequest,
   IssueSnapshot,
+  IssueStateSnapshot,
+  RequestStateSnapshot,
   ReviewRef,
   ReviewRequest,
 } from './forge';
@@ -18,6 +21,7 @@ import {
   cleanupCandidates,
   cleanupReadyOf,
   cleanupSessions,
+  closedTargetUrls,
   createCleanupWatch,
   formatCleanupFailures,
   formatCleanupProgress,
@@ -1187,5 +1191,131 @@ describe('cleanupCandidates & cleanupSessions', () => {
     const afterWorktree = applyWorktreeCleanupToScan(scan, ['/wt/b'], ['s1']);
     expect(afterWorktree.worktrees?.map((w) => w.directory)).toEqual(['/wt/a']);
     expect(afterWorktree.candidates.map((c) => c.sessionID)).toEqual(['s2']);
+  });
+});
+
+describe('closedTargetUrls', () => {
+  const mr = 'https://gitlab.com/group/project/-/merge_requests/456';
+  const nextMr = 'https://gitlab.com/group/project/-/merge_requests/789';
+  const openMr = 'https://gitlab.com/group/project/-/merge_requests/101';
+  const issue = 'https://gitlab.com/group/project/-/issues/42';
+  const otherIssue = 'https://gitlab.com/group/project/-/issues/43';
+
+  const forgeStub = (methods: Record<string, unknown>) => methods as unknown as Forge;
+  const catalogStub = (forge: Forge | undefined, kind?: ForgeKind) =>
+    ({
+      kinds: kind ? [kind] : [],
+      kind: () => kind,
+      forHost: () => forge,
+      projects: async () => [],
+      repository: async () => undefined,
+    }) as unknown as ForgeCatalog;
+
+  const requestState = (state: string): RequestStateSnapshot => ({
+    iid: '',
+    title: '',
+    url: '',
+    state,
+    targetProject: '',
+  });
+
+  test('drops merged and closed targets through the batched requestStates lookup, and keeps open and missing ones', async () => {
+    const requested: string[] = [];
+    const forge = forgeStub({
+      requestStates: async (_project: unknown, numbers: readonly string[]) => {
+        requested.push(...numbers);
+        return new Map<string, RequestStateSnapshot>([
+          ['456', requestState('merged')],
+          ['101', requestState('open')],
+        ]);
+      },
+    });
+    const result = await closedTargetUrls(
+      [mr, nextMr, openMr].map((url) => ({ url })),
+      catalogStub(forge, 'gitlab'),
+      '/repo',
+    );
+    // One batched call covers every target of the project.
+    expect(requested).toEqual(['456', '789', '101']);
+    expect(result).toEqual({ closed: [mr], unchecked: [nextMr] });
+  });
+
+  test('keeps every target when the batched requestStates lookup fails', async () => {
+    const forge = forgeStub({
+      requestStates: async () => {
+        throw new Error('glab failed');
+      },
+    });
+    const result = await closedTargetUrls([{ url: mr }], catalogStub(forge, 'gitlab'), '/repo');
+    expect(result).toEqual({ closed: [], unchecked: [mr] });
+  });
+
+  test('drops closed issues through the batched issueStates lookup, and keeps open and missing ones', async () => {
+    const forge = forgeStub({
+      issueStates: async () =>
+        new Map<string, IssueStateSnapshot>([['42', { iid: '42', open: false }]]),
+    });
+    const result = await closedTargetUrls(
+      [issue, otherIssue].map((url) => ({ url })),
+      catalogStub(forge, 'gitlab'),
+      '/repo',
+    );
+    expect(result).toEqual({ closed: [issue], unchecked: [otherIssue] });
+  });
+
+  test('keeps every issue target when the batched issueStates lookup fails', async () => {
+    const forge = forgeStub({
+      issueStates: async () => {
+        throw new Error('glab failed');
+      },
+    });
+    const result = await closedTargetUrls([{ url: issue }], catalogStub(forge, 'gitlab'), '/repo');
+    expect(result).toEqual({ closed: [], unchecked: [issue] });
+  });
+
+  test('keeps issue targets when only the single-issue lookup exists and it misses, fails, or is absent', async () => {
+    const misses = await closedTargetUrls(
+      [{ url: issue }],
+      catalogStub(forgeStub({ issue: async () => undefined }), 'gitlab'),
+      '/repo',
+    );
+    expect(misses).toEqual({ closed: [], unchecked: [issue] });
+    const fails = await closedTargetUrls(
+      [{ url: issue }],
+      catalogStub(
+        forgeStub({
+          issue: async () => {
+            throw new Error('glab failed');
+          },
+        }),
+        'gitlab',
+      ),
+      '/repo',
+    );
+    expect(fails).toEqual({ closed: [], unchecked: [issue] });
+    const withoutIssue = await closedTargetUrls(
+      [{ url: issue }],
+      catalogStub(forgeStub({}), 'gitlab'),
+      '/repo',
+    );
+    expect(withoutIssue).toEqual({ closed: [], unchecked: [issue] });
+  });
+
+  test('keeps every target when the checkout has no forge for the target host', async () => {
+    const result = await closedTargetUrls([{ url: mr }], catalogStub(undefined, 'gitlab'), '/repo');
+    expect(result).toEqual({ closed: [], unchecked: [mr] });
+  });
+
+  test('keeps a target it cannot parse into a forge reference', async () => {
+    const forge = forgeStub({
+      requestStates: async () =>
+        new Map<string, RequestStateSnapshot>([['456', requestState('merged')]]),
+    });
+    const result = await closedTargetUrls(
+      [{ url: mr }, { url: 'not-a-forge-url' }],
+      catalogStub(forge, 'gitlab'),
+      '/repo',
+    );
+    expect(result).toEqual({ closed: [mr], unchecked: ['not-a-forge-url'] });
   });
 });
