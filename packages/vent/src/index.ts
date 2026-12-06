@@ -4,9 +4,12 @@ import { exec } from './exec.ts';
 import { resolveOptions } from './options.ts';
 import { buildResolveVentSkill, RESOLVE_VENT_SKILL_ID } from './skill.ts';
 import {
+  buildSessionTitleInputSchema,
   buildVentInputSchema,
   executeVent,
   formatVentResult,
+  SESSION_TITLE_DESCRIPTION,
+  SESSION_TITLE_TOOL_NAME,
   VENT_DESCRIPTION,
   VENT_GUIDANCE,
   VENT_TOOL_NAME,
@@ -15,7 +18,15 @@ import { resolvePluginVersion } from './version.ts';
 
 export { resolveOptions, sanitizeRemote, selectDestination } from './options.ts';
 export { buildResolveVentSkill, RESOLVE_VENT_SKILL_ID } from './skill.ts';
-export { buildVentInputSchema, executeVent, formatVentResult, parseVentInput } from './tool.ts';
+export {
+  buildSessionTitleInputSchema,
+  buildVentInputSchema,
+  executeVent,
+  formatVentResult,
+  parseVentInput,
+  SESSION_TITLE_DESCRIPTION,
+  SESSION_TITLE_TOOL_NAME,
+} from './tool.ts';
 
 export default {
   id: 'opencode-vent',
@@ -70,6 +81,21 @@ export default {
             host,
           });
           return { content: formatVentResult(result) };
+        },
+      });
+      editor.add({
+        name: SESSION_TITLE_TOOL_NAME,
+        options: { codemode: false },
+        description: SESSION_TITLE_DESCRIPTION,
+        input: buildSessionTitleInputSchema(),
+        execute: async (input, { sessionID }) => {
+          const raw = (input as { title?: unknown }).title;
+          if (typeof raw !== 'string' || !raw.trim()) {
+            throw new Error('Provide a `title` string for the session.');
+          }
+          const title = raw.replace(/\s+/g, ' ').trim();
+          await ctx.session.update({ sessionID, title });
+          return { content: `Session title: ${title}` };
         },
       });
     });

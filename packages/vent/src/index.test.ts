@@ -18,7 +18,7 @@ import plugin, {
   selectDestination,
 } from './index.ts';
 import { makeTempDir, sampleInput, sampleMetadata } from './testing.ts';
-import { VENT_DESCRIPTION, VENT_GUIDANCE } from './tool.ts';
+import { SESSION_TITLE_DESCRIPTION, VENT_DESCRIPTION, VENT_GUIDANCE } from './tool.ts';
 
 describe('vent tool trigger text', () => {
   test('treats very wrong assumptions as friction', () => {
@@ -49,6 +49,12 @@ describe('vent tool trigger text', () => {
       'not reliably followed by agents',
     );
     expect(buildVentInputSchema().properties.category.enum).toContain('instruction');
+  });
+
+  test('gates the session title rename to explicit asks and the resolve-vent workflow', () => {
+    expect(SESSION_TITLE_DESCRIPTION).toContain('only when the user explicitly asks');
+    expect(SESSION_TITLE_DESCRIPTION).toContain("`resolve-vent` skill's workflow");
+    expect(SESSION_TITLE_DESCRIPTION).toContain('without a bracketed reference prefix');
   });
 });
 
@@ -997,6 +1003,8 @@ describe('resolve-vent skill registration', () => {
     );
     expect(skill.content).toContain('`status::cannot-reproduce`');
     expect(skill.content).toContain('**Assign the user.**');
+    expect(skill.content).toContain('**Name the session.**');
+    expect(skill.content).toContain('call `set_session_title` with the item title');
     expect(skill.content).toContain('glab issue update <issue-url> --assignee +<username>');
     expect(skill.content).toContain('gh issue edit <issue-url> --add-assignee @me');
     expect(skill.content).toContain('Read all comments and notes, not just the description');
@@ -1015,6 +1023,7 @@ describe('resolve-vent skill registration', () => {
     );
     expect(fileOnlySkill.content).toContain('append a `### Resolution`');
     expect(fileOnlySkill.content).toContain('`~/.agents/docs/vents.md`');
+    expect(fileOnlySkill.content).toContain('**Name the session.**');
     expect(fileOnlySkill.content).not.toContain('gh issue close');
   });
 
@@ -1165,10 +1174,7 @@ describe('resolve-vent skill registration', () => {
 
   test('registers the skill via ctx.skill.transform unless a local override exists', async () => {
     const registeredSkills = new Map<string, Skill.Info>();
-    const registeredTools = new Map<
-      string,
-      { name: string; input: ReturnType<typeof buildVentInputSchema> }
-    >();
+    const registeredTools = new Map<string, { name: string; input: unknown }>();
     let skillsDisposed = false;
     let toolsDisposed = false;
     let contextHookDisposed = false;
@@ -1209,9 +1215,7 @@ describe('resolve-vent skill registration', () => {
         },
         tool: {
           transform: async (
-            cb: (editor: {
-              add: (t: { name: string; input: ReturnType<typeof buildVentInputSchema> }) => void;
-            }) => void,
+            cb: (editor: { add: (t: { name: string; input: unknown }) => void }) => void,
           ) => {
             cb({
               add: (tool) => {
@@ -1231,7 +1235,11 @@ describe('resolve-vent skill registration', () => {
     expect(registeredSkills.get(RESOLVE_VENT_SKILL_ID)?.description).toContain(
       '`owner/agent-friction` GitHub issues',
     );
-    expect(registeredTools.get('vent')?.input.properties.destination).toEqual({
+    expect(registeredTools.has('set_session_title')).toBe(true);
+    expect(
+      (registeredTools.get('vent') as { input: ReturnType<typeof buildVentInputSchema> })?.input
+        .properties.destination,
+    ).toEqual({
       type: 'string',
       enum: ['github'],
       minLength: 1,
@@ -1256,5 +1264,55 @@ describe('resolve-vent skill registration', () => {
     expect(skillsDisposed).toBe(true);
     expect(toolsDisposed).toBe(true);
     expect(contextHookDisposed).toBe(true);
+  });
+
+  test('registers set_session_title and renames the current session through it', async () => {
+    const registeredTools = new Map<string, unknown>();
+    const sessionUpdates: Array<{ sessionID: string; title: string }> = [];
+
+    const makeCtx = () =>
+      ({
+        options: {
+          destinations: {
+            github: { type: 'github', repo: 'owner/agent-friction' },
+          },
+        },
+        location: { directory: '/workspace' },
+        session: {
+          get: async () => ({ location: { directory: '/workspace' } }),
+          update: async (input: { sessionID: string; title: string }) => {
+            sessionUpdates.push(input);
+            return input;
+          },
+          hook: async () => ({ dispose: async () => {} }),
+        },
+        skill: { transform: async () => ({ dispose: async () => {} }) },
+        tool: {
+          transform: async (cb: (editor: { add: (t: unknown) => void }) => void) => {
+            cb({
+              add: (tool) => registeredTools.set((tool as { name: string }).name, tool),
+            });
+            return { dispose: async () => {} };
+          },
+        },
+      }) as unknown as Plugin.Context;
+
+    await plugin.setup(makeCtx());
+    const tool = registeredTools.get('set_session_title') as {
+      execute: (input: unknown, context: { sessionID: string }) => Promise<{ content: string }>;
+    };
+    expect(tool).toBeDefined();
+
+    const result = await tool.execute(
+      { title: '  Harness  plannotator   patch reviews ' },
+      { sessionID: 'ses_1' },
+    );
+    expect(result).toEqual({ content: 'Session title: Harness plannotator patch reviews' });
+    expect(sessionUpdates).toEqual([
+      { sessionID: 'ses_1', title: 'Harness plannotator patch reviews' },
+    ]);
+
+    await expect(tool.execute({ title: '   ' }, { sessionID: 'ses_1' })).rejects.toThrow('`title`');
+    expect(sessionUpdates).toHaveLength(1);
   });
 });

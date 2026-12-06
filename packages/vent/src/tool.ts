@@ -63,6 +63,15 @@ export const VENT_GUIDANCE = [
   'and explain why in unrelatedReason. Never use another destination when issue filing fails.',
 ].join(' ');
 
+export const SESSION_TITLE_TOOL_NAME = 'set_session_title';
+
+export const SESSION_TITLE_DESCRIPTION = [
+  "Set the current session's title. Use only when the user explicitly asks to rename the session,",
+  "or when the `resolve-vent` skill's workflow directs the rename as one of its steps. Pass a short,",
+  'specific title without a bracketed reference prefix. The `forgekeeper` plugin, when installed,',
+  're-adds its prefix after the rename.',
+].join(' ');
+
 function summarizeDestinationOption(name: string, config: DestinationConfig): string {
   switch (config.type) {
     case 'gitlab':
@@ -169,6 +178,23 @@ export function buildVentInputSchema(options?: ResolvedVentOptions) {
 }
 
 export const ventInputSchema = buildVentInputSchema();
+
+export function buildSessionTitleInputSchema() {
+  return {
+    type: 'object',
+    properties: {
+      title: {
+        type: 'string',
+        minLength: 1,
+        maxLength: 100,
+        description:
+          'The new title, short and specific. Omit any bracketed reference prefix, such as `[#83]`. The `forgekeeper` plugin, when installed, re-adds one.',
+      },
+    },
+    required: ['title'],
+    additionalProperties: false,
+  } as const;
+}
 
 function requiredString(value: unknown, field: string): string {
   if (typeof value !== 'string' || !value.trim()) {
