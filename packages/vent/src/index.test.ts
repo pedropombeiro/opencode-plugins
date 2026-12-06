@@ -126,6 +126,71 @@ describe('executeVent and input parsing', () => {
     expect(saved).not.toContain('oauth2');
   });
 
+  test('records environmental provenance and unrelated reason in the saved metadata block', async () => {
+    const dir = await makeTempDir();
+    const targetPath = join(dir, 'vents.md');
+    const options = resolveOptions({
+      defaultDestination: 'local',
+      destinations: { local: { type: 'file', path: targetPath } },
+    });
+    const mockExec: Exec = async (): Promise<ExecResult> => ({
+      stdout: '',
+      stderr: 'fatal: not a git repository',
+      code: 128,
+    });
+
+    await executeVent(sampleInput, options, {
+      sessionID: 'ses_provenance',
+      directory: dir,
+      exec: mockExec,
+      pluginVersion: 'opencode-vent@0.8.0',
+      appVersion: '2.4.2',
+      host: 'nas (linux 6.12.1)',
+    });
+
+    const saved = await readFile(targetPath, 'utf8');
+    expect(saved).toContain('- **Plugin**: `opencode-vent@0.8.0`');
+    expect(saved).toContain('- **OpenCode**: `2.4.2`');
+    expect(saved).toContain('- **Host**: `nas (linux 6.12.1)`');
+    expect(saved).not.toContain('**Unrelated**');
+  });
+
+  test('marks checkout metadata as unrelated instead of leaving it absent silently', async () => {
+    const dir = await makeTempDir();
+    const targetPath = join(dir, 'vents.md');
+    const options = resolveOptions({
+      defaultDestination: 'local',
+      destinations: { local: { type: 'file', path: targetPath } },
+    });
+    const mockExec: Exec = async (): Promise<ExecResult> => ({
+      stdout: 'origin\thttps://github.com/example/repo.git (fetch)\n',
+      stderr: '',
+      code: 0,
+    });
+
+    await executeVent(
+      {
+        ...sampleInput,
+        destination: 'local',
+        unrelatedReason: 'The friction concerns the NAS shell, not this checkout.',
+      },
+      options,
+      {
+        sessionID: 'ses_unrelated',
+        directory: dir,
+        exec: mockExec,
+      },
+    );
+
+    const saved = await readFile(targetPath, 'utf8');
+    expect(saved).toContain(
+      '- **Unrelated**: The friction concerns the NAS shell, not this checkout.',
+    );
+    expect(saved).not.toContain('**Directory**');
+    expect(saved).not.toContain('**Repository**');
+    expect(saved).toContain('- **Session**: `ses_unrelated`');
+  });
+
   test('falls back to yadm for repository and branch in the home directory', async () => {
     const dir = await makeTempDir();
     const targetPath = join(dir, 'vents.md');

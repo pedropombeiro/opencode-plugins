@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { formatCommentBody, formatIssueBody } from './format.ts';
 import { sampleInput, sampleMetadata } from './testing.ts';
-
 describe('formatting', () => {
   test('formats structured issue body and comment body with session metadata', () => {
     const issueBody = formatIssueBody(sampleInput, sampleMetadata);
@@ -27,6 +26,36 @@ describe('formatting', () => {
       expect(body).toContain(`- **Repository**: \`${remote}\``);
       expect(body).not.toMatch(/https?:\/\//);
     }
+  });
+
+  test('records environmental provenance rows and an unrelated marker in the metadata block', () => {
+    const body = formatIssueBody(sampleInput, {
+      ...sampleMetadata,
+      pluginVersion: 'opencode-vent@0.8.0',
+      appVersion: '2.4.2',
+      host: 'nas (linux 6.12.1)',
+    });
+    expect(body).toContain('- **Plugin**: `opencode-vent@0.8.0`');
+    expect(body).toContain('- **OpenCode**: `2.4.2`');
+    expect(body).toContain('- **Host**: `nas (linux 6.12.1)`');
+    expect(body).not.toContain('**Unrelated**');
+  });
+
+  test('marks an unrelated filing in place of the omitted checkout rows', () => {
+    const body = formatIssueBody(sampleInput, {
+      ...sampleMetadata,
+      directory: undefined,
+      remote: undefined,
+      branch: undefined,
+      unrelatedReason: 'The friction concerns the NAS shell, not this checkout.',
+    });
+    expect(body).toContain(
+      '- **Unrelated**: The friction concerns the NAS shell, not this checkout.',
+    );
+    expect(body).not.toContain('**Directory**');
+    expect(body).not.toContain('**Repository**');
+    expect(body).not.toContain('**Branch**');
+    expect(body).toContain('- **Session**: `ses_12345`');
   });
 
   test('escapes standalone GitLab quick-action lines and closes unclosed fences in user text', () => {
