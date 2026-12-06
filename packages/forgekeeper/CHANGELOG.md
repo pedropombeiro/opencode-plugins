@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.8.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.7.1...opencode-forgekeeper-6.8.0) (2026-12-06)
+
+
+### Features
+
+* **forgekeeper:** recover from dropped target fields, and add prune ([#308](https://github.com/pedropombeiro/opencode-plugins/issues/308)) ([9861eb7](https://github.com/pedropombeiro/opencode-plugins/commit/9861eb78429b8100574434dd49fccbcdd7955e9f))
+
 ## [6.7.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.7.0...opencode-forgekeeper-6.7.1) (2026-12-05)
 
 
