@@ -160,7 +160,7 @@ describe('executeVent and input parsing', () => {
     const targetPath = join(dir, 'vents.md');
     const options = resolveOptions({
       defaultDestination: 'local',
-      destinations: { local: { type: 'file', path: targetPath } },
+      destinations: { local: { type: 'file', path: targetPath, acceptsUnrelated: true } },
     });
     const mockExec: Exec = async (): Promise<ExecResult> => ({
       stdout: 'origin\thttps://github.com/example/repo.git (fetch)\n',
@@ -189,6 +189,37 @@ describe('executeVent and input parsing', () => {
     expect(saved).not.toContain('**Directory**');
     expect(saved).not.toContain('**Repository**');
     expect(saved).toContain('- **Session**: `ses_unrelated`');
+  });
+
+  test('rejects an unrelated override for a destination without acceptsUnrelated', async () => {
+    const dir = await makeTempDir();
+    const targetPath = join(dir, 'vents.md');
+    const options = resolveOptions({
+      defaultDestination: 'local',
+      destinations: { local: { type: 'file', path: targetPath } },
+    });
+    const mockExec: Exec = async (): Promise<ExecResult> => ({
+      stdout: '',
+      stderr: '',
+      code: 0,
+    });
+
+    await expect(
+      executeVent(
+        {
+          ...sampleInput,
+          destination: 'local',
+          unrelatedReason: 'The friction concerns the NAS shell, not this checkout.',
+        },
+        options,
+        {
+          sessionID: 'ses_rejected',
+          directory: dir,
+          exec: mockExec,
+        },
+      ),
+    ).rejects.toThrow('Destination "local" does not accept unrelated friction');
+    expect(await Bun.file(targetPath).exists()).toBe(false);
   });
 
   test('falls back to yadm for repository and branch in the home directory', async () => {

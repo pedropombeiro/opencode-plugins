@@ -105,7 +105,7 @@ Then configure at least one destination in `~/.config/opencode/opencode.json`:
 | `category`        | No       | One of `tooling`, `documentation`, `skill`, `permissions`, `environment`, `workflow`, `other`. Applied as a label on GitLab and GitHub issues, scoped with the destination's `labels.category` prefix when configured.           |
 | `labels`          | No       | Extra labels merged with the destination's configured `labels` and `category` (GitLab and GitHub). A destination with a label scheme rejects labels outside its allowed prefixes.                                                |
 | `destination`     | No       | Named destination key. Enforced routes restrict overrides.                                                                                                                                                                       |
-| `unrelatedReason` | No       | Why the friction is unrelated to the current checkout. Requires an explicit `destination`. Required to override an enforced route, and only destinations with `acceptsUnrelated: true` accept the override.                      |
+| `unrelatedReason` | No       | Why the friction is unrelated to the current checkout. Requires an explicit `destination` that sets `acceptsUnrelated: true`, and it is required to override an enforced route.                                                  |
 | `localReason`     | No       | Deprecated alias for `unrelatedReason`.                                                                                                                                                                                          |
 | `onClosedMatch`   | No       | Only after a result reported a similar closed issue, and after asking the user. `reopen` reopens it, removes its resolution labels, and adds this occurrence as a comment. `create` files a new issue that links the closed one. |
 | `closedMatchUrl`  | No       | URL of the closed issue approved by the user when calling `vent` again with `onClosedMatch`.                                                                                                                                     |
@@ -116,7 +116,8 @@ Then configure at least one destination in `~/.config/opencode/opencode.json`:
    destination). A different destination is rejected unless it sets
    `acceptsUnrelated: true` and `unrelatedReason` explains why the friction is unrelated to the
    checkout.
-2. Explicit `destination` tool argument.
+2. Explicit `destination` tool argument. With `unrelatedReason`, the destination must set
+   `acceptsUnrelated: true`, as with enforced-route overrides.
 3. First matching non-enforced route.
 4. `defaultDestination`, or the sole destination when only one is configured.
 
@@ -128,11 +129,13 @@ git lookup fails in the home directory (as in yadm-managed setups, where the rep
 repo elsewhere), the plugin falls back to `yadm remote -v` and `yadm rev-parse` so the recorded
 metadata and remote-based routing still work; other non-git directories get no remote.
 
-Any destination can set `acceptsUnrelated: true`. It then accepts vents that an enforced route
-would otherwise send elsewhere, as long as the call names it in `destination` and gives an
-`unrelatedReason`. Unrelated overrides omit checkout-identifying metadata (`Directory`,
-`Repository`, and `Branch`) but keep the `Session` row so the original session stays findable;
-the destination sets `includeCheckoutMetadataOnUnrelated: true` to restore the checkout rows.
+Any destination can set `acceptsUnrelated: true`. It then accepts unrelated vents named in
+`destination` with an `unrelatedReason`. This applies when an enforced route would send them
+elsewhere and when the call targets the destination directly. A destination without the flag
+rejects `unrelatedReason` with an error that names it. Unrelated overrides omit
+checkout-identifying metadata (`Directory`, `Repository`, and `Branch`) but keep the `Session`
+row so the original session stays findable; the destination sets
+`includeCheckoutMetadataOnUnrelated: true` to restore the checkout rows.
 
 ## Destination types
 

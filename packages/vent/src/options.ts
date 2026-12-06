@@ -435,6 +435,23 @@ function getDestination(
   return destinations[name];
 }
 
+/**
+ * Builds the hint that names the destinations which accept unrelated friction,
+ * so a rejected override tells the caller where to send it instead.
+ */
+function unrelatedHint(
+  names: string[],
+  destinations: Record<string, DestinationConfig>,
+  exclude?: string,
+): string {
+  const accepting = names.filter(
+    (name) => name !== exclude && destinations[name]!.acceptsUnrelated,
+  );
+  return accepting.length > 0
+    ? `For friction unrelated to this checkout, set destination to one of ${accepting.map((name) => `"${name}"`).join(', ')} and explain why in unrelatedReason.`
+    : 'No configured destination accepts unrelated friction (`acceptsUnrelated`).';
+}
+
 export function selectDestination(
   options: ResolvedVentOptions,
   context: {
@@ -511,20 +528,18 @@ export function selectDestination(
       if (requested.acceptsUnrelated && context.unrelatedReason?.trim()) {
         return { name: context.requested!, config: requested, unrelatedOverride: true };
       }
-      const accepting = names.filter(
-        (name) => name !== enforced.destination && options.destinations[name]!.acceptsUnrelated,
-      );
-      const hint =
-        accepting.length > 0
-          ? `For friction unrelated to this checkout, set destination to one of ${accepting.map((name) => `"${name}"`).join(', ')} and explain why in unrelatedReason.`
-          : 'No configured destination accepts unrelated friction (`acceptsUnrelated`).';
       throw new Error(
-        `This checkout routes vents to "${enforced.destination}". Omit destination for project friction. ${hint}`,
+        `This checkout routes vents to "${enforced.destination}". Omit destination for project friction. ${unrelatedHint(names, options.destinations, enforced.destination)}`,
       );
     }
     return { name: enforced.destination, config };
   }
   if (requested) {
+    if (context.unrelatedReason?.trim() && !requested.acceptsUnrelated) {
+      throw new Error(
+        `Destination "${context.requested}" does not accept unrelated friction. Omit \`unrelatedReason\` to record it with checkout context. ${unrelatedHint(names, options.destinations, context.requested)}`,
+      );
+    }
     return {
       name: context.requested!,
       config: requested,

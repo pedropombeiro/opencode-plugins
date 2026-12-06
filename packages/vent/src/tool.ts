@@ -134,7 +134,7 @@ export function buildVentInputSchema(options?: ResolvedVentOptions) {
         type: 'string',
         minLength: 1,
         description:
-          'With an explicit destination, explain why this friction is unrelated to the current checkout. Required to override an enforced route. Never use this to bypass failed issue filing.',
+          'With an explicit destination, explain why this friction is unrelated to the current checkout. Only destinations with `acceptsUnrelated` accept it, and it is required to override an enforced route. Never use this to bypass failed issue filing.',
       },
       localReason: {
         type: 'string',
