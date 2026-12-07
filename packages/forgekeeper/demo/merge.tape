@@ -19,7 +19,7 @@ Enter
 Wait+Screen@60s /Ask anything/
 Type "I'm working on #42. Reply with one short sentence about what it changes."
 Enter
-Wait+Screen@120s /\[#17, #42\]/
+Wait+Screen@120s /\[🟡 #17, #42\]/
 Wait+Screen@120s /tok\/s\s\s/
 Sleep 10s
 Show
@@ -37,8 +37,9 @@ Up
 Wait+Screen@60s /merged into main/
 Sleep 3s
 Hide
-# The idle footer shows the demo checkout and the tracked PR on the same line.
-Wait+Screen@120s /~\/demo:17-greet-by-name +#42 · /
+# The merged PR retires to ✔️ in the title and leaves the footer; wait until the turn finishes.
+Wait+Screen@120s /\[✔️ #42\]/
+Wait+Screen@120s /~\/demo:17-greet-by-name/
 Show
 Sleep 6s
 

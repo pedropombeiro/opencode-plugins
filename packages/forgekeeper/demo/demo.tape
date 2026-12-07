@@ -27,7 +27,7 @@ Enter
 Sleep 2s
 # Skip the model's work to keep the GIF short.
 Hide
-Wait+Screen@180s /\[#263/
+Wait+Screen@180s /\[🟡 #263/
 Show
 Sleep 3s
 # Stop before the agent edits the demo repository.

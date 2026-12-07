@@ -203,7 +203,9 @@ function graphql(query: string, vars: Record<string, string | number>) {
     for (const [key, value] of Object.entries(vars)) {
       if (!/^n\d+$/.test(key)) continue;
       repository[`i${key.slice(1)}`] =
-        Number(value) === ISSUE ? { number: ISSUE, state: 'OPEN', url: ISSUE_URL } : null;
+        Number(value) === ISSUE
+          ? { number: ISSUE, state: state.merged ? 'CLOSED' : 'OPEN', url: ISSUE_URL }
+          : null;
     }
 
     return { repository };
@@ -277,7 +279,7 @@ function graphql(query: string, vars: Record<string, string | number>) {
       notFound({ repository: { issue: null } }, 'Could not resolve to an Issue.');
     }
 
-    return { repository: { issue: { state: 'OPEN', url: ISSUE_URL } } };
+    return { repository: { issue: { state: state.merged ? 'CLOSED' : 'OPEN', url: ISSUE_URL } } };
   }
 
   if (query.includes('viewer')) return { viewer: { id: VIEWER.id, login: VIEWER.login } };
@@ -380,7 +382,7 @@ function cli() {
             number: ISSUE,
             title: ISSUE_TITLE,
             url: ISSUE_URL,
-            state: 'OPEN',
+            state: state.merged ? 'CLOSED' : 'OPEN',
             body: 'hello.sh always greets the World. Let it greet whoever is named.',
           };
 
@@ -388,7 +390,7 @@ function cli() {
         }
 
         return text(
-          `${ISSUE_TITLE} #${ISSUE}\nOpen • ${VIEWER.login} opened\n\nhello.sh always greets the World. Let it greet whoever is named.`,
+          `${ISSUE_TITLE} #${ISSUE}\n${state.merged ? 'Closed' : 'Open'} • ${VIEWER.login} opened\n\nhello.sh always greets the World. Let it greet whoever is named.`,
         );
       }
 
