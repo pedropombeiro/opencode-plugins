@@ -542,7 +542,7 @@ describe('session targets', () => {
     await app.cleanup();
   });
 
-  test('removing a named URL also drops it from the retired references', async () => {
+  test('removing a named URL also drops it from the retired references without reporting it missing', async () => {
     const forge = new StatusForge();
     forge.set('group/project', '456', { state: 'merged' });
     forge.set('group/project', '789');
@@ -550,12 +550,38 @@ describe('session targets', () => {
     await app.set({ targets: [mr, nextMr] });
     await app.set({ operation: 'prune' });
     expect(app.sessions.get('one')?.title).toBe('[🟡 !789, ✔️ !456] Review changes');
-    await app.set({ target: mr, operation: 'remove' });
+    expect(await app.set({ target: mr, operation: 'remove' })).toEqual({
+      content: `Session target: ${nextMr}`,
+    });
     expect(app.sessions.get('one')?.title).toBe('[🟡 !789] Review changes');
     expect(app.storage.get('sessions/one')).toEqual({
       targets: [{ url: nextMr }],
       prefix: '[🟡 !789]',
     });
+    await app.cleanup();
+  });
+
+  test('orders newly pruned targets first so older retired references collapse into +N', async () => {
+    const forge = new StatusForge();
+    const mr1 = 'https://gitlab.com/group/project/-/merge_requests/1';
+    const mr2 = 'https://gitlab.com/group/project/-/merge_requests/2';
+    const mr3 = 'https://gitlab.com/group/project/-/merge_requests/3';
+    const mr4 = 'https://gitlab.com/group/project/-/merge_requests/4';
+    const mr5 = 'https://gitlab.com/group/project/-/merge_requests/5';
+    forge.set('group/project', '1', { state: 'merged' });
+    forge.set('group/project', '2', { state: 'merged' });
+    forge.set('group/project', '3');
+    forge.set('group/project', '4');
+    forge.set('group/project', '5');
+    const app = await harness({ status: forge, pluginOptions: quiet });
+    await app.set({ targets: [mr1, mr2, mr3, mr4, mr5] });
+    await app.set({ operation: 'prune' });
+    expect(app.sessions.get('one')?.title).toBe('[🟡 !3, !4, !5, +2] Review changes');
+    forge.set('group/project', '3', { state: 'merged' });
+    forge.set('group/project', '4', { state: 'merged' });
+    await app.set({ operation: 'prune' });
+    // !3 and !4 were retired more recently than !1 and !2, so they stay visible while !1 and !2 collapse.
+    expect(app.sessions.get('one')?.title).toBe('[🟡 !5, ✔️ !3, !4, +2] Review changes');
     await app.cleanup();
   });
 
@@ -737,19 +763,27 @@ describe('startup sweep', () => {
     });
     await app.cleanup();
 
-    // The next startup finds the new format and renames nothing.
+    // The next startup hits the directory watermark and does no scan, rename, or write.
     const reloaded = await harness({ sessions, storage });
     await settle();
     expect(reloaded.sessions.get('one')?.title).toBe('[🟡 !456] Review changes');
     expect(reloaded.renames()).toBe(0);
+    expect(reloaded.scanCalls()).toBe(0);
+    expect(reloaded.storageWrites()).toBe(0);
     await reloaded.cleanup();
   });
 
-  test('skips a fork that has no record of its own', async () => {
+  test('skips a fork that has no record of its own and avoids duplicating its prefix on later updates', async () => {
     const sessions = defaultSessions();
     sessions.get('one')!.title = '[!456] Review changes';
     sessions.set('fork', {
       title: '[!456] Review changes (fork #1)',
+      location: { directory: '/repo' },
+      parentID: undefined,
+      fork: { sessionID: 'one' },
+    });
+    sessions.set('fork-retarget', {
+      title: '[!456] Review changes (fork #2)',
       location: { directory: '/repo' },
       parentID: undefined,
       fork: { sessionID: 'one' },
@@ -763,25 +797,47 @@ describe('startup sweep', () => {
     // The fork keeps the prefix it copied, and no record is saved for it.
     expect(app.sessions.get('fork')?.title).toBe('[!456] Review changes (fork #1)');
     expect(app.storage.get('sessions/fork')).toBeUndefined();
+
+    // When the fork later updates or retargets, the ancestor's new prefix does not duplicate [!456].
+    app.emit({ type: 'session.execution.succeeded', data: { sessionID: 'fork' } });
+    await settle();
+    expect(app.sessions.get('fork')?.title).toBe('[🟡 !456] Review changes (fork #1)');
+
+    await app.set({ target: nextMr }, 'fork-retarget');
+    expect(app.sessions.get('fork-retarget')?.title).toBe('[🟡 !789] Review changes (fork #2)');
     await app.cleanup();
   });
 
-  test('skips archived sessions', async () => {
+  test('skips archived sessions until they are unarchived, and reconciles moved sessions', async () => {
     const sessions = defaultSessions();
     const one = sessions.get('one')! as { title: string; time?: { archived?: number } };
     one.title = '[!456] Review changes';
     one.time = { archived: 1 };
+    sessions.set('moved', {
+      title: '[!789] Moved session',
+      location: { directory: '/other' },
+      parentID: undefined,
+    });
     const storage = new Map<string, unknown>([
       ['sessions/one', { targets: [{ url: mr }], prefix: '[!456]' }],
+      ['sessions/moved', { targets: [{ url: nextMr }], prefix: '[!789]' }],
     ]);
     const app = await harness({ sessions, storage });
     await settle();
     expect(app.sessions.get('one')?.title).toBe('[!456] Review changes');
     expect(app.storage.get('sessions/one')).toEqual({ targets: [{ url: mr }], prefix: '[!456]' });
+
+    delete one.time;
+    app.emit({ type: 'session.unarchived', data: { sessionID: 'one' } });
+    sessions.get('moved')!.location.directory = '/repo';
+    app.emit({ type: 'session.moved', data: { sessionID: 'moved' } });
+    await settle();
+    expect(app.sessions.get('one')?.title).toBe('[🟡 !456] Review changes');
+    expect(app.sessions.get('moved')?.title).toBe('[🟡 !789] Moved session');
     await app.cleanup();
   });
 
-  test('renames every owned session across scan pages', async () => {
+  test('renames every owned session across scan pages and session.list pages', async () => {
     const sessions = defaultSessions();
     sessions.get('one')!.title = '[!456] Review changes';
     sessions.get('two')!.title = '[!789] Other session';
@@ -794,6 +850,184 @@ describe('startup sweep', () => {
     expect(app.sessions.get('one')?.title).toBe('[🟡 !456] Review changes');
     expect(app.sessions.get('two')?.title).toBe('[🟡 !789] Other session');
     await app.cleanup();
+
+    // Changing custom marks renames across paginated session.list without scanning storage.
+    const listed = await harness({
+      sessions,
+      storage,
+      sessionList: true,
+      sessionListPageSize: 1,
+      pluginOptions: { title: { active: '🔵', retired: '✅' } },
+    });
+    await settle();
+    expect(listed.sessions.get('one')?.title).toBe('[🔵 !456] Review changes');
+    expect(listed.sessions.get('two')?.title).toBe('[🔵 !789] Other session');
+    expect(listed.sessionListCalls()).toBe(2);
+    expect(listed.scanCalls()).toBe(0);
+    await listed.cleanup();
+  });
+
+  test('batches forge-backed retired-target refreshes on startup, respects cooldown, and keeps retired-only sessions cleanable', async () => {
+    const forge = new StatusForge();
+    forge.set('group/project', '456', { state: 'merged' });
+    forge.set('group/project', '789');
+    forge.issues.set('group/project#42', {
+      forge: 'gitlab',
+      open: false,
+      assignees: [],
+      labels: [],
+    });
+    let clock = 10_000;
+    const sessions = defaultSessions();
+    sessions.get('one')!.title = '[🟡 !456] Review changes';
+    sessions.get('two')!.title = '[🟡 !789, #42] Other session';
+    sessions.set('retired', {
+      title: '[✔️ !456] Already retired',
+      location: { directory: '/repo' },
+      parentID: undefined,
+    });
+    const storage = new Map<string, unknown>([
+      ['sessions/one', { targets: [{ url: mr }], prefix: '[🟡 !456]' }],
+      ['sessions/two', { targets: [{ url: nextMr }, { url: issue }], prefix: '[🟡 !789, #42]' }],
+      ['sessions/retired', { retired: [{ url: mr }], prefix: '[✔️ !456]' }],
+    ]);
+
+    const app = await harness({
+      sessions,
+      storage,
+      status: forge,
+      sessionList: true,
+      now: () => clock,
+      pluginOptions: quiet,
+    });
+    await settle();
+
+    // Both active MRs across sessions one and two were checked in a single batched call; retired-only session skipped.
+    expect(forge.stateLookups).toEqual([{ project: 'group/project', numbers: ['456', '789'] }]);
+    expect(forge.issueStateLookups).toEqual([{ project: 'group/project', numbers: ['42'] }]);
+    expect(app.sessions.get('one')?.title).toBe('[✔️ !456] Review changes');
+    expect(app.sessions.get('two')?.title).toBe('[🟡 !789, ✔️ #42] Other session');
+    expect(app.storage.get('sessions/one')).toEqual({
+      retired: [{ url: mr }],
+      prefix: '[✔️ !456]',
+    });
+    expect(app.storage.get('sessions/two')).toEqual({
+      targets: [{ url: nextMr }],
+      retired: [{ url: issue }],
+      prefix: '[🟡 !789, ✔️ #42]',
+    });
+    expect(app.notices()).toContainEqual({
+      message: 'Retired 2 merged or closed targets across 2 sessions.',
+      variant: 'info',
+    });
+
+    // Session one has only retired targets left, yet remains eligible for /forge-cleanup.
+    const candidates = await app.cleanupCandidates();
+    expect(candidates.candidates.map((candidate) => candidate.sessionID).sort()).toEqual([
+      'one',
+      'retired',
+    ]);
+    const cleaned = await app.cleanupSessions(['one']);
+    expect(cleaned.archived).toEqual(['one']);
+    // A fork whose archived ancestor has only retired targets still resolves via cleanupTargets.
+    sessions.set('retired-fork', {
+      title: '[✔️ !456] Review changes (fork #1)',
+      location: { directory: '/repo' },
+      parentID: undefined,
+      fork: { sessionID: 'one' },
+    });
+    const afterArchive = await app.cleanupCandidates();
+    expect(afterArchive.candidates.map((candidate) => candidate.sessionID).sort()).toEqual([
+      'retired',
+      'retired-fork',
+    ]);
+    await app.cleanup();
+
+    // Reloading within the cooldown performs zero forge lookups.
+    forge.stateLookups.length = 0;
+    forge.issueStateLookups.length = 0;
+    const warm = await harness({
+      sessions,
+      storage,
+      status: forge,
+      sessionList: true,
+      now: () => clock + 60_000,
+      pluginOptions: quiet,
+    });
+    await settle();
+    expect(forge.stateLookups).toEqual([]);
+    expect(forge.issueStateLookups).toEqual([]);
+    await warm.cleanup();
+
+    // After the cooldown expires, merging !789 retires it on startup.
+    forge.set('group/project', '789', { state: 'merged' });
+    clock += 2 * 60 * 60_000;
+    const cooled = await harness({
+      sessions,
+      storage,
+      status: forge,
+      sessionList: true,
+      now: () => clock,
+      pluginOptions: quiet,
+    });
+    await settle();
+    expect(forge.stateLookups).toEqual([{ project: 'group/project', numbers: ['789'] }]);
+    expect(cooled.sessions.get('two')?.title).toBe('[✔️ !789, #42] Other session');
+    expect(cooled.notices()).toContainEqual({
+      message: 'Retired 1 merged or closed target in 1 session.',
+      variant: 'info',
+    });
+    await cooled.cleanup();
+  });
+
+  test('skips forge refresh when status is disabled and preserves unread inbox items on startup', async () => {
+    const forge = new StatusForge();
+    forge.set('group/project', '456', { state: 'merged' });
+    const sessions = defaultSessions();
+    sessions.get('one')!.title = '[🟡 !456] Review changes';
+    const storage = new Map<string, unknown>([
+      ['sessions/one', { targets: [{ url: mr }], prefix: '[🟡 !456]' }],
+      [
+        `feedback-inbox/${encodeURIComponent('/repo')}`,
+        {
+          paused: false,
+          items: [
+            {
+              id: 'merged-456',
+              kind: 'merged',
+              sessionID: 'one',
+              url: mr,
+              title: '!456 merged',
+              links: [mr],
+              at: 1,
+            },
+          ],
+        },
+      ],
+    ]);
+
+    const disabled = await harness({
+      sessions,
+      storage,
+      status: forge,
+      pluginOptions: { status: false },
+    });
+    await settle();
+    expect(forge.stateLookups).toEqual([]);
+    expect(disabled.sessions.get('one')?.title).toBe('[🟡 !456] Review changes');
+    await disabled.cleanup();
+
+    // With status enabled, the unread inbox item prevents auto-retiring !456 on startup.
+    const enabled = await harness({
+      sessions,
+      storage,
+      status: forge,
+      pluginOptions: quiet,
+    });
+    await settle();
+    expect(enabled.sessions.get('one')?.title).toBe('[🟡 !456] Review changes');
+    expect((await enabled.feedback()).items).toHaveLength(1);
+    await enabled.cleanup();
   });
 });
 

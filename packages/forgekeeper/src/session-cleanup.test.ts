@@ -1318,4 +1318,54 @@ describe('closedTargetUrls', () => {
     );
     expect(result).toEqual({ closed: [mr], unchecked: ['not-a-forge-url'] });
   });
+
+  test('chunks requestStates and issueStates into 25-item batches and honors abort signal', async () => {
+    const mrBatches: number[] = [];
+    const issueBatches: number[] = [];
+    const forge = forgeStub({
+      requestStates: async (_project: unknown, numbers: readonly string[]) => {
+        mrBatches.push(numbers.length);
+        return new Map(numbers.map((iid) => [iid, requestState('merged')]));
+      },
+      issueStates: async (_project: unknown, numbers: readonly string[]) => {
+        issueBatches.push(numbers.length);
+        return new Map(numbers.map((iid) => [iid, { iid, open: false }]));
+      },
+    });
+    const manyMrs = Array.from({ length: 27 }, (_, index) => ({
+      url: `https://gitlab.com/group/project/-/merge_requests/${index + 1}`,
+    }));
+    const manyIssues = Array.from({ length: 26 }, (_, index) => ({
+      url: `https://gitlab.com/group/project/-/issues/${index + 1}`,
+    }));
+    const result = await closedTargetUrls(
+      [...manyMrs, ...manyIssues],
+      catalogStub(forge, 'gitlab'),
+      '/repo',
+    );
+    expect(mrBatches).toEqual([25, 2]);
+    expect(issueBatches).toEqual([25, 1]);
+    expect(result.closed).toHaveLength(53);
+    expect(result.unchecked).toEqual([]);
+
+    const controller = new AbortController();
+    controller.abort();
+    const abortedCalls: string[] = [];
+    const abortedForge = forgeStub({
+      requestStates: async (_project: unknown, numbers: readonly string[]) => {
+        abortedCalls.push(...numbers);
+        return new Map();
+      },
+    });
+    const aborted = await closedTargetUrls(
+      [{ url: mr }],
+      catalogStub(abortedForge, 'gitlab'),
+      '/repo',
+      {
+        signal: controller.signal,
+      },
+    );
+    expect(abortedCalls).toEqual([]);
+    expect(aborted).toEqual({ closed: [], unchecked: [] });
+  });
 });

@@ -174,10 +174,11 @@ export function applyTargetChange(
 
   if (change.operation === 'remove') {
     const removed = new Set(change.targets.map((target) => target.url));
+    const retiredUrls = new Set(retired.map((target) => target.url));
     return {
       targets: current.filter((target) => !removed.has(target.url)),
       retired: retired.filter((target) => !removed.has(target.url)),
-      missing: [...removed].filter((url) => !known.has(url)),
+      missing: [...removed].filter((url) => !known.has(url) && !retiredUrls.has(url)),
     };
   }
 
@@ -298,6 +299,43 @@ export function targetsPrefix(
   else parts.push(...retiredRefs);
   if (overflowing) parts.push(`+${combined.length - PREFIX_REFERENCES + 1}`);
   return `[${parts.join(', ')}]`;
+}
+
+// Picks the prefix to strip from `title` before applying the next prefix. For
+// a session with its own record, `state.prefix` is authoritative. A fork that
+// inherited its ancestor's record may still carry an older prefix from before
+// the ancestor was renamed or pruned; match known Forgekeeper prefix shapes
+// for the same targets so the fork doesn't accumulate duplicate prefixes.
+export function matchedPreviousPrefix(
+  title: string,
+  state: {
+    targets: readonly Target[];
+    retired: readonly Target[];
+    prefix?: string | null;
+    own?: boolean;
+  },
+  marks: TitleMarks,
+  previousMarks?: TitleMarks,
+): string | null | undefined {
+  const matches = (candidate: string | undefined) =>
+    candidate !== undefined && (title === candidate || title.startsWith(`${candidate} `));
+  if (state.prefix === undefined || state.prefix === null || matches(state.prefix))
+    return state.prefix;
+  if (state.own !== false) return state.prefix;
+  const all = [...state.targets, ...state.retired];
+  const unmarked: TitleMarks = { active: '', retired: '' };
+  const candidates = [
+    targetsPrefix(state.targets, state.retired, unmarked),
+    targetsPrefix(all, [], marks),
+    targetsPrefix(all, [], unmarked),
+    ...(previousMarks
+      ? [
+          targetsPrefix(state.targets, state.retired, previousMarks),
+          targetsPrefix(all, [], previousMarks),
+        ]
+      : []),
+  ];
+  return candidates.find(matches) ?? state.prefix;
 }
 
 const urlsOf = (target: Target) => ({

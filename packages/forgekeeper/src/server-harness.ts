@@ -9,7 +9,9 @@ import type {
   GitHubPullRequest,
   GitLabMergeRequest,
   IssueSnapshot,
+  IssueStateSnapshot,
   LinkedNote,
+  RequestStateSnapshot,
   ReviewComment,
   ReviewRef,
   ReviewRequest,
@@ -64,6 +66,11 @@ export interface Options {
   storage?: Map<string, unknown>;
   // Entries per storage scan page; unset scans everything at once.
   scanPageSize?: number;
+  failingScan?: boolean;
+  // Exposes `ctx.session.list` in tests (paginated by `sessionListPageSize`).
+  sessionList?: boolean;
+  sessionListPageSize?: number;
+  failingSessionList?: boolean;
   branch?: { current: string; default: string };
   sourceBranches?: Map<string, string>;
   failingSession?: boolean;
@@ -186,6 +193,46 @@ export class StatusForge implements Forge {
   readonly issues = new Map<string, IssueSnapshot>();
   readonly issueReads: string[] = [];
   readonly issueReadTargets: string[] = [];
+  readonly stateLookups: Array<{ project: string; numbers: string[] }> = [];
+  readonly issueStateLookups: Array<{ project: string; numbers: string[] }> = [];
+
+  async requestStates(
+    project: RemoteProject,
+    numbers: readonly string[],
+  ): Promise<ReadonlyMap<string, RequestStateSnapshot>> {
+    this.stateLookups.push({ project: project.path, numbers: [...numbers] });
+    const found = new Map<string, RequestStateSnapshot>();
+    for (const iid of numbers) {
+      const key = `${project.path}!${iid}`;
+      if (this.failingLookups.has(key)) continue;
+      const request = this.requests.get(key);
+      if (!request) continue;
+      found.set(iid, {
+        iid: request.iid,
+        title: request.title ?? '',
+        url: request.url,
+        state: request.state,
+        targetProject: request.targetProject,
+      });
+    }
+    return found;
+  }
+
+  async issueStates(
+    project: RemoteProject,
+    numbers: readonly string[],
+  ): Promise<ReadonlyMap<string, IssueStateSnapshot>> {
+    this.issueStateLookups.push({ project: project.path, numbers: [...numbers] });
+    const found = new Map<string, IssueStateSnapshot>();
+    for (const iid of numbers) {
+      const key = `${project.path}#${iid}`;
+      if (this.failingLookups.has(key)) continue;
+      const snapshot = this.issues.get(key);
+      if (!snapshot) continue;
+      found.set(iid, { iid, open: snapshot.open });
+    }
+    return found;
+  }
 
   async issue(ref: ReviewRef) {
     this.issueReads.push(ref.iid);
@@ -381,6 +428,10 @@ export async function harness(options: Options = {}) {
   }) => Promise<void> = async () => {};
   let compactionHook: Hook | undefined;
   let renames = 0;
+  let storageWrites = 0;
+  let scanCalls = 0;
+  let sessionGetCalls = 0;
+  let sessionListCalls = 0;
   let handlers: Record<string, (input: unknown) => Promise<unknown>> = {};
   const emitted: Array<{ name: string; data: unknown }> = [];
   const disposed: string[] = [];
@@ -457,12 +508,15 @@ export async function harness(options: Options = {}) {
             throw new Error('storage unavailable');
           }
         }
+        storageWrites++;
         storage.set(key, structuredClone(value));
       },
       remove: async (key: string) => void storage.delete(key),
       // Without `scanPageSize`, one page holds every entry. With it, the
       // cursor is the last key of the page, like a durable store.
       scan: async ({ prefix, after }: { prefix: string; after?: string }) => {
+        scanCalls++;
+        if (options.failingScan) throw new Error('scan unavailable');
         const keys = [...storage]
           .map(([key]) => key)
           .filter((key) => key.startsWith(prefix))
@@ -477,6 +531,45 @@ export async function harness(options: Options = {}) {
       },
     },
     session: {
+      ...(options.sessionList
+        ? {
+            list: async (input?: {
+              directory?: string;
+              parentID?: string | null;
+              archived?: boolean;
+              limit?: number;
+              cursor?: string;
+            }) => {
+              sessionListCalls++;
+              if (options.failingSessionList) throw new Error('list unavailable');
+              const all = [...sessions.entries()]
+                .map(([id, session]) => {
+                  const typed = session as {
+                    title: string;
+                    location: { directory: string };
+                    parentID?: string;
+                    fork?: { sessionID: string };
+                    metadata?: Record<string, unknown>;
+                    time?: { archived?: number; busy?: number; idle?: number; updated?: number };
+                  };
+                  return { id, time: {}, ...typed, model };
+                })
+                .filter((session) => {
+                  if (input?.directory && session.location.directory !== input.directory)
+                    return false;
+                  if (input?.parentID === null && session.parentID !== undefined) return false;
+                  if (input?.archived === false && session.time?.archived !== undefined)
+                    return false;
+                  return true;
+                });
+              const start = input?.cursor ? Number(input.cursor) : 0;
+              const size = options.sessionListPageSize ?? input?.limit ?? all.length;
+              const data = all.slice(start, start + size);
+              const next = start + size < all.length ? String(start + size) : undefined;
+              return { data, cursor: next ? { next } : {} };
+            },
+          }
+        : {}),
       wait: async () => {},
       prompt: async (input: {
         sessionID: string;
@@ -524,6 +617,7 @@ export async function harness(options: Options = {}) {
         },
       },
       get: async ({ sessionID }: { sessionID: string }) => {
+        sessionGetCalls++;
         if (options.failingSession) throw new Error('unavailable');
         const next = nextRead;
         nextRead = undefined;
@@ -725,6 +819,10 @@ export async function harness(options: Options = {}) {
       wake();
     },
     renames: () => renames,
+    storageWrites: () => storageWrites,
+    scanCalls: () => scanCalls,
+    sessionGetCalls: () => sessionGetCalls,
+    sessionListCalls: () => sessionListCalls,
     target: (sessionID = 'one') => handlers.target!({ sessionID }),
     monitoringStatus: (sessionID = 'one') =>
       handlers.monitoringStatus!({ sessionID }) as Promise<MonitoringStatus>,

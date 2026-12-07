@@ -91,8 +91,10 @@ export function buildStoredTargetsMap(entries: Array<{ key: string; value: unkno
   const map = new Map<string, readonly Target[]>();
   for (const { key, value } of entries) {
     const sessionID = key.slice('sessions/'.length);
-    const record = value as { targets?: Target[] } | undefined;
-    map.set(sessionID, Array.isArray(record?.targets) ? record.targets : []);
+    const record = value as { targets?: Target[]; retired?: Target[] } | undefined;
+    const targets = Array.isArray(record?.targets) ? record.targets : [];
+    const retired = Array.isArray(record?.retired) ? record.retired : [];
+    map.set(sessionID, targets.length ? targets : retired);
   }
   return map;
 }

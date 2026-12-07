@@ -127,16 +127,22 @@ The server normalizes and deduplicates the URLs, which can come from different p
 
 Operation `prune` takes no URLs. The server looks up each target's PR/MR or issue state,
 removes the targets that merged or closed, and keeps and reports the targets it could not
-check. Removed targets move to a retired list instead of disappearing: their references stay
-in the title prefix, headed with the retired mark `✔️` after the active ones and their `🟡`
-mark, such as `[🟡 !101, ✔️ !456, !789]`. Setting a retired URL as a target again un-retires
-it, and `target: "none"` and `operation: "remove"` clear retired references, so a deliberate
-detach still removes the prefix.
+check. Removed targets move to the front of a retired list instead of disappearing, so the
+most recently closed references stay visible when older ones collapse into `+N`. Their
+references stay in the title prefix under the retired mark `✔️` after the active ones and
+their `🟡` mark, such as `[🟡 !101, ✔️ !456, !789]`. Setting a retired URL as a target again
+un-retires it, and `target: "none"` and `operation: "remove"` clear retired references, so a
+deliberate detach still removes the prefix. A session whose targets were all retired remains
+eligible for `/forge-cleanup`.
 
-At startup, the server renames the title prefixes it wrote earlier, so titles from a version
-before the marks show the current format. Only sessions with a record the server stored take
-part: a prefix that you wrote yourself is left alone, a fork without a record of its own is
-not renamed, and archived sessions keep their titles until their next update.
+At startup, the server reconciles stored prefixes for live root sessions in the current
+directory when your mark settings change (a per-directory watermark skips this scan on steady
+restarts). When status is enabled, startup also runs a batched forge check across active
+targets (up to 100 unique URLs per startup, with a one-hour per-session cooldown) to retire
+merged or closed targets automatically. Targets with unread `/forge-feedback` items or pending
+lifecycle updates are deferred so notifications aren't lost. Only sessions with a record the
+server stored take part: user-written prefixes and forks without their own record are left
+alone, and archived sessions update when they are unarchived.
 
 A call can arrive without its `target` or `targets` field: a model's tool-call generation can
 drop the field and then repeat the same broken shape (seen with z-ai GLM-5.3-flash through

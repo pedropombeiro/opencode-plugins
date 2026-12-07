@@ -4,6 +4,8 @@ import { gitlabTraits } from './adapters/gitlab/adapter';
 import {
   applyTargetChange,
   classifyTargets,
+  DEFAULT_TITLE_MARKS,
+  matchedPreviousPrefix,
   parseTarget,
   parseTargetChange,
   targetOutput,
@@ -360,18 +362,26 @@ describe('applyTargetChange', () => {
     ).toEqual({ targets: [{ url: a, branchIssue: '5' }], retired, missing: [] });
   });
 
-  test('removing a target also drops it from the retired list', () => {
-    const retired = [{ url: b }];
+  test('removing a target also drops it from the retired list without reporting it missing', () => {
+    const retired = [{ url: c }];
+    expect(
+      applyTargetChange(current, { operation: 'remove', targets: [{ url: c }] }, retired),
+    ).toEqual({
+      targets: current,
+      retired: [],
+      missing: [],
+    });
+    const unknown = 'https://gitlab.com/group/project/-/merge_requests/999';
     expect(
       applyTargetChange(
         current,
-        { operation: 'remove', targets: [{ url: a }, { url: b }] },
+        { operation: 'remove', targets: [{ url: a }, { url: c }, { url: unknown }] },
         retired,
       ),
     ).toEqual({
-      targets: [],
+      targets: [{ url: b, issueUrl: issue }],
       retired: [],
-      missing: [],
+      missing: [unknown],
     });
   });
 
@@ -393,6 +403,57 @@ describe('applyTargetChange', () => {
     expect(() => applyTargetChange(many, { operation: 'add', targets: more })).toThrow(
       'at most 50',
     );
+  });
+});
+
+describe('matchedPreviousPrefix', () => {
+  test('keeps stored prefix for sessions with their own record', () => {
+    expect(
+      matchedPreviousPrefix(
+        '[!1] User title',
+        { targets: [{ url: a }], retired: [], prefix: '[🟡 !1]', own: true },
+        DEFAULT_TITLE_MARKS,
+      ),
+    ).toBe('[🟡 !1]');
+  });
+
+  test('matches unmarked, pre-prune, and previous custom mark prefixes for inherited forks', () => {
+    // Ancestor upgraded from unmarked to default marks.
+    expect(
+      matchedPreviousPrefix(
+        '[!1] Review changes (fork #1)',
+        { targets: [{ url: a }], retired: [], prefix: '[🟡 !1]', own: false },
+        DEFAULT_TITLE_MARKS,
+      ),
+    ).toBe('[!1]');
+
+    // Ancestor pruned !1 into retired after the fork was created.
+    expect(
+      matchedPreviousPrefix(
+        '[🟡 !1] Review changes (fork #1)',
+        { targets: [], retired: [{ url: a }], prefix: '[✔️ !1]', own: false },
+        DEFAULT_TITLE_MARKS,
+      ),
+    ).toBe('[🟡 !1]');
+
+    // Ancestor switched custom marks.
+    expect(
+      matchedPreviousPrefix(
+        '[🔵 !1] Review changes (fork #1)',
+        { targets: [{ url: a }], retired: [], prefix: '[🟢 !1]', own: false },
+        { active: '🟢', retired: '✅' },
+        { active: '🔵', retired: '☑️' },
+      ),
+    ).toBe('[🔵 !1]');
+
+    // Falls back to state.prefix when nothing matches.
+    expect(
+      matchedPreviousPrefix(
+        '[#99] Custom prefix (fork #1)',
+        { targets: [{ url: a }], retired: [], prefix: '[🟡 !1]', own: false },
+        DEFAULT_TITLE_MARKS,
+      ),
+    ).toBe('[🟡 !1]');
   });
 });
 

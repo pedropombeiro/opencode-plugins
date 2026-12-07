@@ -133,7 +133,9 @@ export async function closedTargetUrls(
   targets: readonly Target[],
   forges: ForgeCatalog,
   directory: string,
+  options?: { signal?: AbortSignal },
 ): Promise<{ closed: string[]; unchecked: string[] }> {
+  const signal = options?.signal;
   const entries: Array<{ url: string; ref: ReviewRef; issue: boolean }> = [];
   const unchecked = new Set<string>();
   for (const target of targets) {
@@ -169,6 +171,7 @@ export async function closedTargetUrls(
   const closed = new Set<string>();
   const mergedOrClosed = (state: string) => state === 'merged' || state === 'closed';
   await mapLimit([...groups.values()], CONCURRENCY, async (group) => {
+    if (signal?.aborted) return;
     const forge =
       forges.kind(group.host) === group.forge ? forges.forHost(group.host, directory) : undefined;
     if (!forge) {
@@ -177,22 +180,26 @@ export async function closedTargetUrls(
     }
     if (group.issue) {
       if (forge.issueStates) {
-        try {
-          const states = await forge.issueStates(
-            { host: group.host, path: group.project },
-            group.items.map((item) => item.ref.iid),
-          );
-          for (const item of group.items) {
-            const state = states.get(item.ref.iid);
-            if (state?.open === false) closed.add(item.url);
-            else if (!state) unchecked.add(item.url);
+        for (const chunk of chunkItems(group.items, BATCH_SIZE)) {
+          if (signal?.aborted) return;
+          try {
+            const states = await forge.issueStates(
+              { host: group.host, path: group.project },
+              chunk.map((item) => item.ref.iid),
+            );
+            for (const item of chunk) {
+              const state = states.get(item.ref.iid);
+              if (state?.open === false) closed.add(item.url);
+              else if (!state) unchecked.add(item.url);
+            }
+          } catch {
+            for (const item of chunk) unchecked.add(item.url);
           }
-        } catch {
-          for (const item of group.items) unchecked.add(item.url);
         }
         return;
       }
       for (const item of group.items) {
+        if (signal?.aborted) return;
         if (!forge.issue) {
           unchecked.add(item.url);
           continue;
@@ -208,22 +215,26 @@ export async function closedTargetUrls(
       return;
     }
     if (forge.requestStates) {
-      try {
-        const states = await forge.requestStates(
-          { host: group.host, path: group.project },
-          group.items.map((item) => item.ref.iid),
-        );
-        for (const item of group.items) {
-          const state = states.get(item.ref.iid);
-          if (state && mergedOrClosed(state.state)) closed.add(item.url);
-          else if (!state) unchecked.add(item.url);
+      for (const chunk of chunkItems(group.items, BATCH_SIZE)) {
+        if (signal?.aborted) return;
+        try {
+          const states = await forge.requestStates(
+            { host: group.host, path: group.project },
+            chunk.map((item) => item.ref.iid),
+          );
+          for (const item of chunk) {
+            const state = states.get(item.ref.iid);
+            if (state && mergedOrClosed(state.state)) closed.add(item.url);
+            else if (!state) unchecked.add(item.url);
+          }
+        } catch {
+          for (const item of chunk) unchecked.add(item.url);
         }
-      } catch {
-        for (const item of group.items) unchecked.add(item.url);
       }
       return;
     }
     for (const item of group.items) {
+      if (signal?.aborted) return;
       try {
         const request = await forge.findByNumber(
           [{ host: group.host, path: group.project }],

@@ -45,12 +45,14 @@ Run `/forge-detach` to clear all explicit targets without a model call. To remov
 targets, pass their full URLs separated by spaces. Removing the last target clears the
 Forgekeeper title prefix and PR/MR status. The agent can also clear all targets with
 `set_session_target({ target: "none" })`, or drop the ones that merged or closed with
-`set_session_target({ operation: "prune" })`. Pruned targets move to a retired list that keeps
-their references in the prefix, headed with `✔️` instead of the active `🟡`, such as
-`[🟡 !101, ✔️ !456]`. Child sessions aren't renamed. At startup, the server renames the title
-prefixes it wrote earlier, so titles from a Forgekeeper version without the marks match too.
-It leaves sessions it has no record for, such as those whose prefix you wrote yourself, and
-archived sessions, alone.
+`set_session_target({ operation: "prune" })`. Pruned targets move to a retired list, newest
+first, that keeps their references in the prefix under `✔️` after active `🟡` targets, such as
+`[🟡 !101, ✔️ !456]`. Child sessions aren't renamed. At startup, the server updates older title
+prefixes when your mark settings change and, when status is enabled, runs a batched forge check
+(cooldown-gated per session) to retire merged or closed active targets automatically. It leaves
+sessions it has no record for, archived sessions (until unarchived), and targets with unread
+inbox or pending lifecycle updates alone. Sessions whose targets are all retired remain eligible
+for `/forge-cleanup`.
 
 See the reference for [target rules](https://github.com/pedropombeiro/opencode-plugins/blob/main/packages/forgekeeper/docs/reference.md#session-targets).
 
