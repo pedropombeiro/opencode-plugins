@@ -85,6 +85,24 @@ const rpcUnavailable = (error: unknown) =>
   error !== null &&
   (error as { type?: unknown }).type === 'rpc.unavailable';
 
+// Transport failures from Bun's fetch or the browser's, such as ECONNRESET while the OpenCode
+// server restarts or drops its socket. They usually clear on a later attempt.
+const transportFailure = (error: unknown) => {
+  const message = errorMessage(error).toLowerCase();
+
+  return (
+    message.includes('econnreset') ||
+    message.includes('econnrefused') ||
+    message.includes('epipe') ||
+    message.includes('socket connection was closed') ||
+    message.includes('socket hang up') ||
+    message.includes('failed to fetch') ||
+    message.includes('networkerror')
+  );
+};
+
+const retryable = (error: unknown) => rpcUnavailable(error) || transportFailure(error);
+
 const UNAVAILABLE_RETRIES = 10;
 const UNAVAILABLE_RETRY_DELAY = 1000;
 
@@ -113,8 +131,9 @@ export function createFeedbackLoader(options: {
         return state;
       } catch (error) {
         // While OpenCode starts, the terminal part can call before the server part registers its
-        // RPC. Retry for a few seconds before reporting it.
-        if (rpcUnavailable(error) && attempt < UNAVAILABLE_RETRIES && latest()) {
+        // RPC, and transport failures such as ECONNRESET look the same from here. Retry both for
+        // a few seconds before reporting them.
+        if (retryable(error) && attempt < UNAVAILABLE_RETRIES && latest()) {
           await wait(UNAVAILABLE_RETRY_DELAY);
           if (latest()) continue;
         }

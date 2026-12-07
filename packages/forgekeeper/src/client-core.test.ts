@@ -178,6 +178,51 @@ describe('feedback loading', () => {
     expect(errors).toEqual(['RPC is unavailable: forgekeeper']);
   });
 
+  test('retries transport failures such as ECONNRESET before reporting them', async () => {
+    const reset = new Error(
+      'Transport: ECONNRESET: The socket connection was closed unexpectedly.',
+    );
+    let attempts = 0;
+    const errors: string[] = [];
+    const states: InboxState[] = [];
+    const state = { items: [], paused: false };
+    const loader = createFeedbackLoader({
+      load: async () => {
+        if (++attempts <= 2) throw reset;
+
+        return state;
+      },
+      changed: (_directory, value) => states.push(value),
+      failed: (_directory, error) => errors.push(error),
+      wait: async () => {},
+    });
+
+    expect(await loader.reload('/repo')).toEqual(state);
+    expect(attempts).toBe(3);
+    expect(states).toEqual([state]);
+    expect(errors).toEqual([]);
+  });
+
+  test('reports transport failures once the retry budget is spent', async () => {
+    let attempts = 0;
+    const errors: string[] = [];
+    const loader = createFeedbackLoader({
+      load: async () => {
+        attempts++;
+        throw new Error('Transport: ECONNRESET: The socket connection was closed unexpectedly.');
+      },
+      changed: () => {},
+      failed: (_directory, error) => errors.push(error),
+      wait: async () => {},
+    });
+
+    expect(await loader.reload('/repo')).toBeUndefined();
+    expect(attempts).toBe(11);
+    expect(errors).toEqual([
+      'Transport: ECONNRESET: The socket connection was closed unexpectedly.',
+    ]);
+  });
+
   test('ignores late responses from a previous connection or request', async () => {
     const pending = Array.from({ length: 3 }, () => deferred<InboxState>());
     let index = 0;
