@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.9.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.9.0...opencode-forgekeeper-6.9.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **forgekeeper:** retire targets after delivery and live state changes ([#321](https://github.com/pedropombeiro/opencode-plugins/issues/321)) ([2e5e27d](https://github.com/pedropombeiro/opencode-plugins/commit/2e5e27d75a82dc5a46d04201590734a5ffed5f4d))
+
 ## [6.9.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.8.0...opencode-forgekeeper-6.9.0) (2026-12-07)
 
 

@@ -139,8 +139,11 @@ At startup, the server reconciles stored prefixes for live root sessions in the 
 directory when your mark settings change (a per-directory watermark skips this scan on steady
 restarts). When status is enabled, startup also runs a batched forge check across active
 targets (up to 100 unique URLs per startup, with a one-hour per-session cooldown) to retire
-merged or closed targets automatically. Targets with unread `/forge-feedback` items or pending
-lifecycle updates are deferred so notifications aren't lost. Only sessions with a record the
+merged or closed targets automatically. A live status check also retires a PR/MR when it
+observes a merge or close, or an issue when it observes a close in an issue-only session.
+Pending lifecycle work and unread `/forge-feedback` items delay automatic retirement. A
+merge update that reached the session through `resume` or `summary` does not block it.
+Only sessions with a record the
 server stored take part: user-written prefixes and forks without their own record are left
 alone, and archived sessions update when they are unarchived.
 

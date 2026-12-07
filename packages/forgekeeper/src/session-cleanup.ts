@@ -5,6 +5,7 @@ import type {
   IssueStateSnapshot,
   RequestStateSnapshot,
   ReviewRef,
+  ReviewRequest,
 } from './forge';
 import {
   forgeScope,
@@ -1362,7 +1363,16 @@ export async function resolveLookupCleanupReady(
   lookup: Lookup,
   targets: readonly Target[],
   loadIssue: (ref: ReviewRef) => Promise<IssueSnapshot | undefined>,
-): Promise<{ lookup: Lookup; targetKey?: string; complete: boolean }> {
+  options?: {
+    retired?: readonly Target[];
+    loadRequest?: (ref: ReviewRef) => Promise<ReviewRequest | undefined>;
+  },
+): Promise<{
+  lookup: Lookup;
+  targetKey?: string;
+  complete: boolean;
+  issueStates?: Map<string, boolean>;
+}> {
   const { mergeRequests, issues, unknown } = splitCleanupTargets(targets);
 
   if (mergeRequests.length > 0) {
@@ -1413,6 +1423,13 @@ export async function resolveLookupCleanupReady(
       }),
     );
     const complete = settled.every((issue) => issue !== undefined);
+    const issueStates = new Map(
+      issues.flatMap(({ url }, index) => {
+        const issue = settled[index];
+
+        return issue ? [[url, issue.open] as const] : [];
+      }),
+    );
 
     if (complete && settled.every((issue) => issue?.open === false)) {
       const cleanupReady: CleanupReady = {
@@ -1424,13 +1441,108 @@ export async function resolveLookupCleanupReady(
         lookup: { ...lookup, cleanupReady },
         targetKey,
         complete: true,
+        issueStates,
       };
     }
 
     const next = { ...lookup };
 
     delete next.cleanupReady;
-    return { lookup: next, targetKey, complete };
+    return { lookup: next, targetKey, complete, issueStates };
+  }
+
+  const retired = options?.retired ?? [];
+
+  if (
+    targets.length === 0 &&
+    retired.length > 0 &&
+    lookup.kind === 'none' &&
+    !lookup.explicitTarget
+  ) {
+    const retiredTargets = splitCleanupTargets(retired);
+    const scope = forgeScope(retired.map((target) => parseReference(target.url)?.ref.forge));
+    const base: Lookup = {
+      kind: 'none',
+      reason:
+        retired.length === 1 ? 'The session target is retired' : 'All session targets are retired',
+      ...(scope ? { forge: scope } : {}),
+    };
+
+    if (retiredTargets.mergeRequests.length > 0) {
+      const targetKey = JSON.stringify(
+        retiredTargets.mergeRequests.map((entry) => refIdentity('merge-request', entry.ref)).sort(),
+      );
+
+      if (!options?.loadRequest) return { lookup: base, targetKey, complete: false };
+
+      const settled = await Promise.all(
+        retiredTargets.mergeRequests.map(async ({ ref }) => {
+          try {
+            return await options.loadRequest!(ref);
+          } catch {
+            return undefined;
+          }
+        }),
+      );
+      const complete = settled.every((request) => request !== undefined);
+
+      if (complete && settled.every((request) => request?.state === 'merged')) {
+        const forge = forgeScope(retiredTargets.mergeRequests.map((entry) => entry.ref.forge));
+        const cleanupReady: CleanupReady = {
+          kind: 'merged-requests',
+          reason:
+            retiredTargets.mergeRequests.length === 1
+              ? `${requestNoun(forge)} merged`
+              : `All ${requestPlural(forge)} merged`,
+        };
+
+        return {
+          lookup: { ...base, cleanupReady },
+          targetKey,
+          complete: true,
+        };
+      }
+
+      return { lookup: base, targetKey, complete };
+    }
+
+    if (retiredTargets.unknown > 0) return { lookup: base, complete: true };
+
+    if (retiredTargets.issues.length > 0) {
+      const targetKey = JSON.stringify(
+        retiredTargets.issues.map((entry) => refIdentity('issue', entry.ref)).sort(),
+      );
+      const settled = await Promise.all(
+        retiredTargets.issues.map(async ({ ref }) => {
+          try {
+            return await loadIssue(ref);
+          } catch {
+            return undefined;
+          }
+        }),
+      );
+      const complete = settled.every((issue) => issue !== undefined);
+
+      if (complete && settled.every((issue) => issue?.open === false)) {
+        const cleanupReady: CleanupReady = {
+          kind: 'closed-issues',
+          reason:
+            retiredTargets.issues.length === 1
+              ? 'Tracked issue closed'
+              : 'All tracked issues closed',
+        };
+
+        return {
+          lookup: { ...base, cleanupReady },
+          targetKey,
+          complete: true,
+        };
+      }
+
+      return { lookup: base, targetKey, complete };
+    }
+
+    return { lookup: base, complete: true };
   }
 
   return { lookup, complete: true };

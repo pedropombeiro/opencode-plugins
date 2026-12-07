@@ -500,6 +500,7 @@ export interface LifecycleWatcherOptions {
   ) => Promise<() => Promise<void>>;
   waitingIssues?: () => Promise<string[]>;
   retryIssues?: (sessionID: string) => Promise<void>;
+  onClosed?: (sessionID: string, urls: readonly string[]) => void;
   onError?: (error: unknown) => void;
   now?: () => number;
 }
@@ -580,6 +581,18 @@ export function createLifecycleWatcher(options: LifecycleWatcherOptions) {
           await flush(sessionID);
         } finally {
           await checkIssues?.();
+          // The persisted baseline also catches merges that happened offline.
+          options.onClosed?.(
+            sessionID,
+            requests
+              .filter(
+                (request) =>
+                  !failed?.has(request.url) &&
+                  stored.get(request.url)?.state === 'opened' &&
+                  (request.state === 'merged' || request.state === 'closed'),
+              )
+              .map(({ url }) => url),
+          );
         }
       }),
     // Retries every waiting event, such as after a reload or a failure.

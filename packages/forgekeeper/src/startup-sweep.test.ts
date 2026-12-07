@@ -356,6 +356,44 @@ describe('runStartupSweep', () => {
     });
   });
 
+  test('supersedes an opened lifecycle baseline when watchLifecycle is false, while still blocking on pending events', async () => {
+    const forge = new StatusForge();
+
+    forge.set('group/project', '1', { state: 'closed' });
+    forge.set('group/project', '2', { state: 'closed' });
+    const catalog = catalogFor(forge);
+    const store = makeStorage([
+      ['sessions/open-lc', { targets: [{ url: mr(1) }], prefix: '[🟡 !1]' }],
+      ['sessions/pending-lc', { targets: [{ url: mr(2) }], prefix: '[🟡 !2]' }],
+      [`status/lifecycle/open-lc/${encodeURIComponent(mr(1))}`, { state: 'opened', pending: [] }],
+      [
+        `status/lifecycle/pending-lc/${encodeURIComponent(mr(2))}`,
+        { state: 'opened', pending: [{ kind: 'merged' }] },
+      ],
+    ]);
+    const retiredCalls: { id: string; urls: string[] }[] = [];
+
+    await runStartupSweep({
+      directory: '/repo',
+      marks: DEFAULT_TITLE_MARKS,
+      storage: store.storage,
+      listSessions: async () => ({ data: [session('open-lc'), session('pending-lc')] }),
+      getSession: async () => undefined,
+      forges: catalog,
+      inboxItems: async () => [],
+      watchLifecycle: false,
+      updateTitle: async () => {},
+      retireTargets: async (id, urls) => {
+        retiredCalls.push({ id, urls: [...urls] });
+        return urls.size;
+      },
+      isClosing: () => false,
+      now: () => 50_000,
+    });
+
+    expect(retiredCalls).toEqual([{ id: 'open-lc', urls: [mr(1)] }]);
+  });
+
   test('handles storage, list, scan, session, inbox, lifecycle, rename, retire, and notice errors without throwing or advancing marks prematurely', async () => {
     const baseDeps = (overrides: Partial<StartupSweepDependencies>): StartupSweepDependencies => ({
       directory: '/repo',

@@ -681,6 +681,62 @@ describe('cleanupCandidates & cleanupSessions', () => {
       kind: 'closed-issues',
       reason: 'Tracked issue closed',
     });
+
+    const retiredMerged = await resolveLookupCleanupReady(
+      { kind: 'none', reason: 'No session target is set' },
+      [],
+      async () => undefined,
+      {
+        retired: [{ url: mrUrl('1') }],
+        loadRequest: async () => makeMr('1', 'merged'),
+      },
+    );
+
+    expect(retiredMerged.lookup).toEqual({
+      kind: 'none',
+      reason: 'The session target is retired',
+      forge: 'gitlab',
+      cleanupReady: {
+        kind: 'merged-requests',
+        reason: 'MR merged',
+      },
+    });
+
+    const retiredClosedMr = await resolveLookupCleanupReady(
+      { kind: 'none', reason: 'No session target is set' },
+      [],
+      async () => undefined,
+      {
+        retired: [{ url: mrUrl('1') }],
+        loadRequest: async () => makeMr('1', 'closed'),
+      },
+    );
+
+    expect(retiredClosedMr.lookup).toEqual({
+      kind: 'none',
+      reason: 'The session target is retired',
+      forge: 'gitlab',
+    });
+
+    const retiredClosedIssue = await resolveLookupCleanupReady(
+      { kind: 'none', reason: 'No session target is set' },
+      [],
+      async () => makeGlIssue(false),
+      {
+        retired: [{ url: glIssueUrl('10') }],
+      },
+    );
+
+    expect(retiredClosedIssue.lookup).toEqual({
+      kind: 'none',
+      reason: 'The session target is retired',
+      forge: 'gitlab',
+      cleanupReady: {
+        kind: 'closed-issues',
+        reason: 'Tracked issue closed',
+      },
+    });
+    expect(retiredClosedIssue.issueStates).toBeUndefined();
   });
 
   test('pruneForeignInboxSession prunes only when foreign instance is not active', async () => {

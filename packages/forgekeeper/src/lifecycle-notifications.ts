@@ -221,6 +221,7 @@ interface LifecycleHost {
   loadIssue?: (ref: ReviewRef) => Promise<IssueSnapshot | undefined>;
   issueItems?: (sessionID: string, issueKey: string) => Promise<FeedbackItem[]>;
   prune?: (ids: ReadonlySet<string>) => Promise<void>;
+  onClosed?: (sessionID: string, urls: readonly string[]) => void;
   notice: (notice: Notice) => void;
   error: (error: unknown) => void;
 }
@@ -457,6 +458,7 @@ export function createLifecycleNotifications(
           return waiting.filter((record) => here.includes(record.sessionID));
         },
         deliver: record,
+        onClosed: host.onClosed,
         reference,
         policy: (kind) =>
           kind === 'merged' ? settings.lifecycleExecution.parentMerged : undefined,

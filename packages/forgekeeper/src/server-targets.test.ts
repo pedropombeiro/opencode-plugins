@@ -1221,6 +1221,76 @@ describe('startup sweep', () => {
     await afterRead.cleanup();
   });
 
+  test.each(['resume', 'summary', 'passive', 'undelivered'] as const)(
+    'reconciles existing merged targets on startup with %s delivery',
+    async (mode) => {
+      const forge = new StatusForge();
+
+      forge.set('group/project', '456', { state: 'merged' });
+      const sessions = defaultSessions();
+
+      sessions.get('one')!.title = '[🟡 !456] Review changes';
+      const storage = new Map<string, unknown>([
+        ['sessions/one', { targets: [{ url: mr }], prefix: '[🟡 !456]' }],
+        [
+          'feedback-inbox/%2Frepo',
+          {
+            paused: false,
+            items: [
+              {
+                id: 'merged-456',
+                kind: 'merged',
+                sessionID: 'one',
+                url: mr,
+                title: '!456 merged',
+                links: [mr],
+                at: 0,
+                delivery: mode === 'undelivered' ? 'resume' : mode,
+                ...(mode === 'undelivered' ? {} : { notifiedAt: 0 }),
+                ...(mode === 'passive' ? { passiveContext: true } : {}),
+              },
+            ],
+          },
+        ],
+      ]);
+      const app = await harness({ status: forge, sessions, storage, pluginOptions: quiet });
+
+      try {
+        await settle();
+        const retires = mode === 'resume' || mode === 'summary';
+
+        expect(sessions.get('one')?.title).toBe(`[${retires ? '✔️' : '🟡'} !456] Review changes`);
+        expect((await app.feedback()).items).toHaveLength(retires ? 0 : 1);
+        expect(app.synthetic).toEqual([]);
+      } finally {
+        await app.cleanup();
+      }
+    },
+  );
+
+  test('retires a PR/MR that closes live but not one first seen already closed', async () => {
+    const forge = new StatusForge();
+
+    forge.set('group/project', '456');
+    const app = await harness({ status: forge });
+
+    try {
+      await app.set({ target: mr });
+      await app.watch(['one'], 'one');
+      await settle();
+      forge.set('group/project', '456', { state: 'closed' });
+      await app.refresh('one');
+      await settle();
+      expect(app.sessions.get('one')?.title).toBe('[✔️ !456] Review changes');
+      await app.set({ target: mr });
+      await app.refresh('one');
+      await settle();
+      expect(app.sessions.get('one')?.title).toBe('[🟡 !456] Review changes');
+    } finally {
+      await app.cleanup();
+    }
+  });
+
   test('defers retiring a GitHub PR whose lifecycle record or unread inbox item uses different repo casing', async () => {
     const ghLower = 'https://github.com/owner/repo/pull/42';
     const ghUpper = 'https://github.com/Owner/Repo/pull/42';
@@ -1268,6 +1338,283 @@ describe('startup sweep', () => {
     expect(app.sessions.get('one')?.title).toBe('[🟡 #42] Ship fix');
     expect(app.sessions.get('two')?.title).toBe('[🟡 #42] Follow up');
     await app.cleanup();
+  });
+
+  test('rechecks the forge before retiring a deferred issue or PR/MR on retry', async () => {
+    const forge = new StatusForge();
+
+    forge.issues.set('group/project#42', {
+      forge: 'gitlab',
+      open: true,
+      assignees: ['me'],
+      labels: [],
+    });
+    const app = await harness({ status: forge });
+
+    try {
+      await app.set({ target: issue });
+      await app.watch(['one'], 'one');
+      await settle();
+
+      // Pause monitoring, close the issue, refresh (retirement is deferred),
+      // then reopen on the forge before resuming monitoring.
+      await app.pauseFeedback(true);
+      forge.issues.set('group/project#42', {
+        forge: 'gitlab',
+        open: false,
+        assignees: ['me'],
+        labels: [],
+      });
+      await app.refresh('one');
+      await settle();
+      expect(app.sessions.get('one')?.title).toBe('[🟡 #42] Review changes');
+
+      forge.issues.set('group/project#42', {
+        forge: 'gitlab',
+        open: true,
+        assignees: ['me'],
+        labels: [],
+      });
+      forge.issueStateLookups.length = 0;
+      await app.pauseFeedback(false);
+      await settle();
+
+      expect(forge.issueStateLookups).toEqual([{ project: 'group/project', numbers: ['42'] }]);
+      expect(app.sessions.get('one')?.title).toBe('[🟡 #42] Review changes');
+      expect(await app.target('one')).toMatchObject({ url: issue });
+      expect(app.lastStatus('one')?.snapshot.lookup?.cleanupReady).toBeUndefined();
+
+      // Closing the issue again while unpaused still retires it and keeps cleanup eligibility.
+      forge.issues.set('group/project#42', {
+        forge: 'gitlab',
+        open: false,
+        assignees: ['me'],
+        labels: [],
+      });
+      await app.refresh('one');
+      await settle();
+      expect(app.sessions.get('one')?.title).toBe('[✔️ #42] Review changes');
+      expect(await app.target('one')).toEqual({});
+      expect(app.lastStatus('one')?.snapshot.lookup?.cleanupReady).toEqual({
+        kind: 'closed-issues',
+        reason: 'Tracked issue closed',
+      });
+    } finally {
+      await app.cleanup();
+    }
+
+    // A deferred retry whose forge check fails keeps the target active instead of retiring it.
+    const failingForge = new StatusForge();
+
+    failingForge.issues.set('group/project#42', {
+      forge: 'gitlab',
+      open: true,
+      assignees: ['me'],
+      labels: [],
+    });
+    const failingApp = await harness({ status: failingForge });
+
+    try {
+      await failingApp.set({ target: issue });
+      await failingApp.watch(['one'], 'one');
+      await settle();
+      await failingApp.pauseFeedback(true);
+      failingForge.issues.set('group/project#42', {
+        forge: 'gitlab',
+        open: false,
+        assignees: ['me'],
+        labels: [],
+      });
+      await failingApp.refresh('one');
+      await settle();
+      failingForge.failingLookups.add('group/project#42');
+      await failingApp.pauseFeedback(false);
+      await settle();
+      expect(failingApp.sessions.get('one')?.title).toBe('[🟡 #42] Review changes');
+      expect(await failingApp.target('one')).toMatchObject({ url: issue });
+
+      // Once the forge responds again and confirms it is still closed, the retry retires it.
+      failingForge.failingLookups.delete('group/project#42');
+      await failingApp.pauseFeedback(true);
+      await failingApp.pauseFeedback(false);
+      await settle();
+      expect(failingApp.sessions.get('one')?.title).toBe('[✔️ #42] Review changes');
+      expect(await failingApp.target('one')).toEqual({});
+    } finally {
+      await failingApp.cleanup();
+    }
+
+    // Marking an unread inbox item read rechecks a deferred MR and keeps it if reopened.
+    const reopenedMrForge = new StatusForge();
+
+    reopenedMrForge.set('group/project', '456');
+    const reopenedMrApp = await harness({
+      status: reopenedMrForge,
+      pluginOptions: { inbox: true, delivery: { lifecycle: 'inbox' } },
+    });
+
+    try {
+      await reopenedMrApp.set({ target: mr });
+      await reopenedMrApp.watch(['one'], 'one');
+      await settle();
+      reopenedMrForge.set('group/project', '456', { state: 'merged' });
+      await reopenedMrApp.refresh('one');
+      await settle();
+      expect(reopenedMrApp.sessions.get('one')?.title).toBe('[🟡 !456] Review changes');
+      const [mergedItem] = (await reopenedMrApp.feedback()).items;
+
+      expect(mergedItem?.kind).toBe('merged');
+
+      reopenedMrForge.set('group/project', '456', { state: 'opened' });
+      reopenedMrForge.stateLookups.length = 0;
+      await reopenedMrApp.markFeedbackRead([mergedItem.id]);
+      await settle();
+      expect(reopenedMrForge.stateLookups).toEqual([
+        { project: 'group/project', numbers: ['456'] },
+      ]);
+      expect(reopenedMrApp.sessions.get('one')?.title).toBe('[🟡 !456] Review changes');
+      expect(await reopenedMrApp.target('one')).toMatchObject({ url: mr });
+    } finally {
+      await reopenedMrApp.cleanup();
+    }
+  });
+
+  test('keeps cleanup eligibility available after retiring the last merged target without restarting monitoring', async () => {
+    const forge = new StatusForge();
+
+    forge.set('group/project', '456');
+    const app = await harness({
+      status: forge,
+      pluginOptions: { delivery: { lifecycle: 'resume' } },
+    });
+
+    try {
+      await app.set({ target: mr });
+      await app.watch(['one'], 'one');
+      await settle();
+
+      forge.set('group/project', '456', { state: 'merged' });
+      await app.refresh('one');
+      await settle();
+
+      expect(app.sessions.get('one')?.title).toBe('[✔️ !456] Review changes');
+      expect(await app.target('one')).toEqual({});
+      expect(app.lastStatus('one')?.snapshot.lookup).toEqual({
+        kind: 'none',
+        reason: 'The session target is retired',
+        forge: 'gitlab',
+        cleanupReady: {
+          kind: 'merged-requests',
+          reason: 'MR merged',
+        },
+      });
+      expect(
+        app
+          .notices()
+          .filter(
+            (notice) => (notice as { title?: string }).title === 'MR merged — ready to archive',
+          ),
+      ).toHaveLength(1);
+      expect((await app.cleanupCandidates()).candidates.map((c) => c.sessionID)).toEqual(['one']);
+
+      // Feedback monitoring does not restart after retirement.
+      await app.watch(['one'], undefined);
+      await settle();
+      const monitoring = await app.monitoringStatus('one');
+
+      expect(monitoring.discovered).toBe(false);
+      expect(monitoring.polling).toBe(false);
+      expect(monitoring.targets).toEqual([]);
+
+      // Clearing targets explicitly removes retired targets and cleanup eligibility.
+      await app.set({ target: 'none' });
+      await app.watch(['one'], 'one');
+      await settle();
+      expect(app.lastStatus('one')?.snapshot.lookup).toEqual({
+        kind: 'none',
+        reason: 'No session target is set',
+      });
+    } finally {
+      await app.cleanup();
+    }
+  });
+
+  test('retires a closed MR with an old opened lifecycle baseline when watch.lifecycle is disabled, while still blocking on pending events', async () => {
+    const storage = new Map<string, unknown>();
+    const sessions = defaultSessions();
+    const forge = new StatusForge();
+
+    forge.set('group/project', '456');
+
+    // First run records an opened lifecycle baseline while lifecycle watching is on.
+    const withLifecycle = await harness({ status: forge, sessions, storage });
+
+    await withLifecycle.set({ target: mr });
+    await withLifecycle.watch(['one'], 'one');
+    await settle();
+    const lifecycleKey = `status/lifecycle/one/${encodeURIComponent(mr)}`;
+
+    expect(storage.get(lifecycleKey)).toMatchObject({ state: 'opened', pending: [] });
+    await withLifecycle.cleanup();
+
+    // Disabling watch.lifecycle lets a fresh terminal lookup supersede the old baseline.
+    const withoutLifecycle = await harness({
+      status: forge,
+      sessions,
+      storage,
+      pluginOptions: { watch: { lifecycle: false } },
+    });
+
+    try {
+      await withoutLifecycle.watch(['one'], 'one');
+      await settle();
+      forge.set('group/project', '456', { state: 'closed' });
+      await withoutLifecycle.refresh('one');
+      await settle();
+      expect(sessions.get('one')?.title).toBe('[✔️ !456] Review changes');
+      expect(await withoutLifecycle.target('one')).toEqual({});
+    } finally {
+      await withoutLifecycle.cleanup();
+    }
+
+    // Pending lifecycle events still block retirement even when watch.lifecycle is disabled.
+    const pendingStorage = new Map<string, unknown>([
+      ['sessions/one', { targets: [{ url: mr }], prefix: '[🟡 !456]' }],
+      [
+        lifecycleKey,
+        {
+          sessionID: 'one',
+          url: mr,
+          reference: '!456',
+          state: 'opened',
+          pending: [{ kind: 'merged', id: 'pending-1', detectedAt: 1 }],
+        },
+      ],
+    ]);
+    const pendingSessions = defaultSessions();
+
+    pendingSessions.get('one')!.title = '[🟡 !456] Review changes';
+    const pendingForge = new StatusForge();
+
+    pendingForge.set('group/project', '456');
+    const pendingApp = await harness({
+      status: pendingForge,
+      sessions: pendingSessions,
+      storage: pendingStorage,
+      pluginOptions: { watch: { lifecycle: false } },
+    });
+
+    try {
+      await pendingApp.watch(['one'], 'one');
+      await settle();
+      pendingForge.set('group/project', '456', { state: 'closed' });
+      await pendingApp.refresh('one');
+      await settle();
+      expect(pendingSessions.get('one')?.title).toBe('[🟡 !456] Review changes');
+      expect(await pendingApp.target('one')).toMatchObject({ url: mr });
+    } finally {
+      await pendingApp.cleanup();
+    }
   });
 });
 
