@@ -89,12 +89,34 @@ jobs:
           bun test --coverage --coverage-reporter=lcov --coverage-dir="$RUNNER_TEMP/base-coverage"
 
       - name: Check test coverage
+        id: coverage
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             bun .mise/coverage.ts coverage/lcov.info "$RUNNER_TEMP/base-coverage/lcov.info"
           else
             bun .mise/coverage.ts coverage/lcov.info
           fi
+
+      - name: Stage coverage artifacts on failure
+        if: failure() && steps.coverage.outcome == 'failure'
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/coverage-artifacts"
+          if [ -f coverage/lcov.info ]; then
+            cp coverage/lcov.info "$RUNNER_TEMP/coverage-artifacts/head-lcov.info"
+          fi
+          if [ -f "$RUNNER_TEMP/base-coverage/lcov.info" ]; then
+            cp "$RUNNER_TEMP/base-coverage/lcov.info" "$RUNNER_TEMP/coverage-artifacts/base-lcov.info"
+          fi
+
+      - name: Upload coverage artifacts on failure
+        if: failure() && steps.coverage.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-lcov
+          path: ${{ runner.temp }}/coverage-artifacts
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Build
         run: mise run build
