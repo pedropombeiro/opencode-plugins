@@ -26,6 +26,7 @@ function server(id: string) {
   const data = {
     on(type: string, handler: Handler) {
       const listeners = handlers.get(type) ?? new Set<Handler>();
+
       listeners.add(handler);
       handlers.set(type, listeners);
       return () => listeners.delete(handler);
@@ -56,6 +57,7 @@ function server(id: string) {
       provider: { list: () => [], sync: async () => {} },
     },
   };
+
   return {
     id,
     data,
@@ -160,12 +162,14 @@ assert.equal(toasts.at(-1)?.title, 'This model switch rewrites the cache');
 assert.equal(toasts.length, 4, 'An actual model switch must show a tip');
 
 const command = registrations.get(gui.Command) as () => gui.Command;
+
 assert.equal(command().enabled, true);
 assert.equal(command().slash?.name, 'cache');
 setCurrent(undefined);
 assert.equal(command().enabled, false);
 
 const reconnected = server('a');
+
 setServers([reconnected, b]);
 setTabs([ref(reconnected), ref(b)]);
 setCurrent(ref(reconnected));
@@ -179,6 +183,7 @@ reconnected.emit('session.step.ended');
 assert.equal(toasts.length, 5, 'Events from the new data store must reach the coach');
 
 const missed = { input: 1000, output: 0, reasoning: 0, cache: { read: 0, write: 100_000 } };
+
 reconnected.emit('session.step.failed', { assistantMessageID: 'failed' });
 for (let index = 1; index <= 5; index += 1)
   reconnected.emit('session.step.ended', { assistantMessageID: `miss-${index}`, tokens: missed });

@@ -22,6 +22,7 @@ import {
 describe('session targets', () => {
   test('registers set_session_target as a direct tool', async () => {
     const app = await harness();
+
     expect(app.toolOptions()).toEqual({ codemode: false });
     await app.cleanup();
   });
@@ -32,6 +33,7 @@ describe('session targets', () => {
       new ProviderMessage({ role: 'user', content: [{ type: 'text', text: 'earlier work' }] }),
     ];
     const event = await app.compact('one', messages);
+
     expect(event.messages).toEqual(messages);
     await app.cleanup();
   });
@@ -49,6 +51,7 @@ describe('session targets', () => {
     };
     const messages = [new ProviderMessage({ role: 'user', content: [unreadable] })];
     const event = await app.request('one', false, messages);
+
     expect(event.messages).toEqual(messages);
     expect(app.notices()).toEqual([]);
     await app.cleanup();
@@ -56,10 +59,12 @@ describe('session targets', () => {
 
   test('writes the instruction entry when the first prompt is admitted', async () => {
     const app = await harness();
+
     await app.admit();
     expect(app.entries()['forgekeeper-session-target']).toBe('Current session target: none.');
     expect(app.entryWrites).toEqual(['put forgekeeper-session-target']);
     const first = await app.system();
+
     expect(first).toContain('call set_session_target');
     expect(first).not.toContain('Current session target');
     expect(await app.system()).toBe(first);
@@ -70,6 +75,7 @@ describe('session targets', () => {
 
   test('skips the prompt-time entry for child sessions and other directories', async () => {
     const sessions = defaultSessions();
+
     sessions.set('child', {
       title: 'Child',
       location: { directory: '/repo' },
@@ -81,6 +87,7 @@ describe('session targets', () => {
       parentID: undefined,
     });
     const app = await harness({ sessions });
+
     await app.admit('child');
     await app.admit('elsewhere');
     expect(app.entryWrites).toEqual([]);
@@ -89,6 +96,7 @@ describe('session targets', () => {
 
   test('admits the prompt when the session read fails', async () => {
     const app = await harness();
+
     app.failNextRead(new Error('unavailable'));
     await app.admit();
     expect(app.entryWrites).toEqual([]);
@@ -98,6 +106,7 @@ describe('session targets', () => {
   test('writes a missing entry from the context hook without adding system text', async () => {
     const app = await harness();
     const first = await app.system();
+
     expect(app.entries()['forgekeeper-session-target']).toBe('Current session target: none.');
     expect(first).not.toContain('Current session target');
     expect(await app.system()).toBe(first);
@@ -107,8 +116,10 @@ describe('session targets', () => {
 
   test('updates the instruction entry without changing the steady-state system prompt', async () => {
     const app = await harness();
+
     await app.admit();
     const stable = await app.system();
+
     expect(stable).not.toContain('Current session target');
     await app.set({ target: mr });
     expect(app.entries()['forgekeeper-session-target']).toContain(mr);
@@ -126,6 +137,7 @@ describe('session targets', () => {
 
   test('registers guidance and prefixes the title when a target is set', async () => {
     const app = await harness();
+
     expect(await app.context()).toContain('call set_session_target');
     await app.set({ target: mr });
     expect(app.sessions.get('one')?.title).toBe('[🟡 !456] Review changes');
@@ -138,11 +150,14 @@ describe('session targets', () => {
   test('persists the target and owned prefix across plugin reloads', async () => {
     const storage = new Map<string, unknown>();
     const first = await harness({ storage });
+
     await first.set({ target: mr, issue_url: issue });
     const title = first.sessions.get('one')!.title;
+
     await first.cleanup();
 
     const second = await harness({ storage });
+
     second.sessions.get('one')!.title = title;
     expect(await second.context()).toContain(mr);
     await second.set({ target: nextMr });
@@ -156,6 +171,7 @@ describe('session targets', () => {
     // Forks of 'one' that copied its title, like OpenCode does.
     const forked = () => {
       const sessions = defaultSessions();
+
       sessions.set('fork', {
         title: '[🟡 !456] Review changes (fork #1)',
         location: { directory: '/repo' },
@@ -173,6 +189,7 @@ describe('session targets', () => {
 
     test('inherits the source session targets and owned prefix', async () => {
       const app = await harness({ sessions: forked() });
+
       await app.set({ target: mr });
       expect(await app.context('fork')).toContain(mr);
       expect(await app.target('fork')).toEqual(await app.target());
@@ -185,6 +202,7 @@ describe('session targets', () => {
 
     test('inherits through a fork of a fork', async () => {
       const app = await harness({ sessions: forked() });
+
       await app.set({ target: mr });
       expect(await app.context('nested')).toContain(mr);
       await app.cleanup();
@@ -192,6 +210,7 @@ describe('session targets', () => {
 
     test('keeps its own targets once it has set them', async () => {
       const app = await harness({ sessions: forked() });
+
       await app.set({ target: mr });
       await app.set({ target: nextMr }, 'fork');
       expect(app.sessions.get('fork')?.title).toBe('[🟡 !789] Review changes (fork #1)');
@@ -203,6 +222,7 @@ describe('session targets', () => {
 
     test('keeps the inherited targets when the source changes later', async () => {
       const app = await harness({ sessions: forked() });
+
       await app.set({ target: mr });
       app.emit({ type: 'session.renamed', data: { sessionID: 'fork' } });
       await settle();
@@ -214,6 +234,7 @@ describe('session targets', () => {
 
     test('leaves unrelated sessions without targets', async () => {
       const app = await harness({ sessions: forked() });
+
       await app.set({ target: mr });
       expect(await app.context('two')).toContain('Current session target: none.');
       await app.cleanup();
@@ -224,9 +245,11 @@ describe('session targets', () => {
       const second = 'https://gitlab.com/group/project/-/merge_requests/2';
       const third = 'https://gitlab.com/group/project/-/merge_requests/3';
       const forge = new StatusForge();
+
       forge.set('group/project', '1', { state: 'merged' });
       forge.set('group/project', '2', { state: 'opened' });
       const sessions = defaultSessions();
+
       sessions.get('one')!.title = 'Review';
       sessions.set('fork-pruned', {
         title: '[🟡 !1, !2] Review (fork #1)',
@@ -241,6 +264,7 @@ describe('session targets', () => {
         fork: { sessionID: 'one' },
       });
       const app = await harness({ sessions, status: forge, pluginOptions: quiet });
+
       await app.set({ targets: [first, second] });
       expect(app.sessions.get('one')?.title).toBe('[🟡 !1, !2] Review');
 
@@ -271,8 +295,10 @@ describe('session targets', () => {
       lookupStarted = resolve;
     });
     const forge = new StatusForge();
+
     forge.set('group/project', '456', { state: 'merged' });
     const baseRequestStates = forge.requestStates.bind(forge);
+
     forge.requestStates = async (project, iids) => {
       lookupStarted();
       await lookupWaiting;
@@ -280,10 +306,12 @@ describe('session targets', () => {
     };
 
     const app = await harness({ status: forge, pluginOptions: quiet });
+
     await app.set({ target: mr });
     expect(app.sessions.get('one')?.title).toBe('[🟡 !456] Review changes');
 
     const pruning = app.set({ operation: 'prune' });
+
     await started;
     // The user renames the session while prune is waiting on the forge.
     app.sessions.get('one')!.title = '[🟡 !456] Follow-up notes';
@@ -296,6 +324,7 @@ describe('session targets', () => {
 
   test('clearing targets removes the prefix and updates the context', async () => {
     const app = await harness();
+
     await app.set({ target: mr });
     await app.set({ target: 'none' });
     expect(app.sessions.get('one')?.title).toBe('Review changes');
@@ -305,14 +334,17 @@ describe('session targets', () => {
 
   test('preserves user-written references when retargeting after detach and reload', async () => {
     const app = await harness();
+
     await app.set({ target: mr });
     const title = '[#12, !45] General question';
+
     app.sessions.get('one')!.title = `[🟡 !456] ${title}`;
     await app.runCommand('forge-detach');
     expect(app.sessions.get('one')?.title).toBe(title);
     await app.cleanup();
 
     const reloaded = await harness({ storage: app.storage, sessions: app.sessions });
+
     await reloaded.set({ target: nextMr });
     expect(reloaded.sessions.get('one')?.title).toBe(`[🟡 !789] ${title}`);
     await reloaded.cleanup();
@@ -323,6 +355,7 @@ describe('session targets', () => {
     async (type) => {
       const app = await harness();
       const title = '[#12, !45] Review changes';
+
       app.sessions.get('one')!.title = title;
       app.emit({ type, data: { sessionID: 'one' } });
       await settle();
@@ -331,6 +364,7 @@ describe('session targets', () => {
       await app.cleanup();
 
       const reloaded = await harness({ storage: app.storage, sessions: app.sessions });
+
       await reloaded.set({ target: mr });
       expect(reloaded.sessions.get('one')?.title).toBe(`[🟡 !456] ${title}`);
       await reloaded.cleanup();
@@ -339,6 +373,7 @@ describe('session targets', () => {
 
   test('replaces a legacy prefix when setting the first target without stored state', async () => {
     const app = await harness();
+
     app.sessions.get('one')!.title = '[#12, !45] Review changes';
     await app.set({ target: mr });
     expect(app.sessions.get('one')?.title).toBe('[🟡 !456] Review changes');
@@ -347,8 +382,10 @@ describe('session targets', () => {
 
   test('clearing a target leaves a long manual rename intact', async () => {
     const app = await harness();
+
     await app.set({ target: mr });
     const title = `General question ${'with more detail '.repeat(8).trimEnd()}`;
+
     app.sessions.get('one')!.title = title;
     await app.set({ target: 'none' });
     expect(app.sessions.get('one')?.title).toBe(title);
@@ -357,6 +394,7 @@ describe('session targets', () => {
 
   test('serializes concurrent switches and drops the previous related issue', async () => {
     const app = await harness();
+
     await Promise.all([app.set({ target: mr, issue_url: issue }), app.set({ target: nextMr })]);
     expect(app.sessions.get('one')?.title).toBe('[🟡 !789] Review changes');
     await app.cleanup();
@@ -364,6 +402,7 @@ describe('session targets', () => {
 
   test('rejects invalid targets without changing the current target', async () => {
     const app = await harness();
+
     await app.set({ target: mr });
     await expect(app.set({ target: '!789' })).rejects.toThrow();
     expect(app.sessions.get('one')?.title).toBe('[🟡 !456] Review changes');
@@ -373,6 +412,7 @@ describe('session targets', () => {
 
   test('targets a newly created MR with its issue', async () => {
     const app = await harness();
+
     expect(await app.context()).toContain('After you create a PR or MR for the current task');
     await app.set({ target: 'https://gitlab.com/group/project/-/issues/123' });
     expect(app.sessions.get('one')?.title).toBe('[🟡 #123] Review changes');
@@ -383,6 +423,7 @@ describe('session targets', () => {
 
   test('guides the agent to target existing work it reviews', async () => {
     const app = await harness();
+
     expect(await app.context()).toContain(
       'Reviewing, triaging, or addressing feedback on existing issues, PRs, or MRs makes them the primary targets.',
     );
@@ -391,6 +432,7 @@ describe('session targets', () => {
 
   test('infers the related issue from the MR source branch', async () => {
     const app = await harness({ sourceBranches: new Map([['456', '321-fix-timeout']]) });
+
     await app.set({ target: mr });
     expect(app.sourceLookups).toEqual([
       { forge: 'gitlab', host: 'gitlab.com', project: 'group/project', iid: '456' },
@@ -404,6 +446,7 @@ describe('session targets', () => {
 
   test('prefers an explicit issue and skips lookups for issue targets', async () => {
     const app = await harness({ sourceBranches: new Map([['456', '321-fix-timeout']]) });
+
     await app.set({ target: mr, issue_url: 'https://gitlab.com/group/other/-/issues/42' });
     expect(app.sessions.get('one')?.title).toBe('[🟡 #42, !456] Review changes');
     await app.set({ target: 'https://gitlab.com/group/project/-/issues/7' });
@@ -415,6 +458,7 @@ describe('session targets', () => {
   test('exposes the target over RPC and announces changes', async () => {
     const storage = new Map<string, unknown>();
     const app = await harness({ storage });
+
     expect(await app.target()).toEqual({});
     await app.set({ target: mr, issue_url: issue });
     expect(await app.target()).toEqual({
@@ -441,6 +485,7 @@ describe('session targets', () => {
     expect(app.disposed).toEqual(['command', 'tool', 'rpc']);
 
     const reloaded = await harness({ storage });
+
     await reloaded.set({ target: nextMr });
     expect(await reloaded.target()).toEqual({ url: nextMr, targets: [{ url: nextMr }] });
     await reloaded.cleanup();
@@ -451,6 +496,7 @@ describe('session targets', () => {
       ['sessions/one', { targets: [{ url: mr, branchIssue: '123' }], prefix: '[#123, !45]' }],
     ]);
     const app = await harness({ storage, sourceBranches: new Map([['456', '999-other']]) });
+
     expect(await app.target()).toEqual({ url: mr, targets: [{ url: mr }] });
     await app.set({ target: nextMr, operation: 'add' });
     // The stored target keeps its inferred issue, so only the new one is looked up.
@@ -471,6 +517,7 @@ describe('session targets', () => {
       ]),
     });
     const third = 'https://gitlab.com/group/other/-/merge_requests/101';
+
     expect(await app.set({ targets: [mr, nextMr] })).toEqual({
       content: `Session targets (2):\n- ${mr}\n- ${nextMr}`,
     });
@@ -510,6 +557,7 @@ describe('session targets', () => {
 
   test('prunes merged and closed targets without naming URLs', async () => {
     const forge = new StatusForge();
+
     forge.set('group/project', '456', { state: 'merged' });
     forge.set('group/project', '789', { state: 'closed' });
     forge.set('group/other', '101');
@@ -521,6 +569,7 @@ describe('session targets', () => {
     });
     const app = await harness({ status: forge, pluginOptions: quiet });
     const third = 'https://gitlab.com/group/other/-/merge_requests/101';
+
     await app.set({ targets: [mr, nextMr, third, issue] });
     expect(app.sessions.get('one')?.title).toBe('[🟡 !456, !789, !101, #42] Review changes');
     expect(await app.set({ operation: 'prune' })).toEqual({
@@ -533,9 +582,11 @@ describe('session targets', () => {
 
   test('keeps a prune target whose lookup fails, and says so', async () => {
     const forge = new StatusForge();
+
     forge.failingLookups.add('group/project!456');
     forge.set('group/project', '789');
     const app = await harness({ status: forge, pluginOptions: quiet });
+
     await app.set({ targets: [mr, nextMr] });
     expect(await app.set({ operation: 'prune' })).toEqual({
       content: `Session targets (2):\n- ${mr}\n- ${nextMr}\nCould not check, so kept: ${mr}`,
@@ -546,8 +597,10 @@ describe('session targets', () => {
 
   test('reports a prune that finds nothing closed', async () => {
     const forge = new StatusForge();
+
     forge.set('group/project', '456');
     const app = await harness({ status: forge, pluginOptions: quiet });
+
     await app.set({ target: mr });
     expect(await app.set({ operation: 'prune' })).toEqual({
       content: `Session target: ${mr}\nNo target merged or closed.`,
@@ -557,6 +610,7 @@ describe('session targets', () => {
 
   test('refuses to prune without forge access', async () => {
     const app = await harness();
+
     await app.set({ target: mr });
     await expect(app.set({ operation: 'prune' })).rejects.toThrow('Pruning needs forge access');
     expect(app.sessions.get('one')?.title).toBe('[🟡 !456] Review changes');
@@ -565,8 +619,10 @@ describe('session targets', () => {
 
   test('prune keeps the closed references in the title', async () => {
     const forge = new StatusForge();
+
     forge.set('group/project', '456', { state: 'merged' });
     const app = await harness({ status: forge, pluginOptions: quiet });
+
     await app.set({ target: mr });
     await app.set({ operation: 'prune' });
     // The last target left the active list, but its reference stays.
@@ -584,13 +640,16 @@ describe('session targets', () => {
 
   test('retired references survive a reload and un-retire when set again', async () => {
     const forge = new StatusForge();
+
     forge.set('group/project', '456', { state: 'merged' });
     const app = await harness({ status: forge, pluginOptions: quiet });
+
     await app.set({ target: mr });
     await app.set({ operation: 'prune' });
     await app.cleanup();
 
     const reloaded = await harness({ storage: app.storage, sessions: app.sessions });
+
     // Replacing the (empty) active target doesn't wipe the history.
     await reloaded.set({ target: nextMr });
     expect(reloaded.sessions.get('one')?.title).toBe('[🟡 !789, ✔️ !456] Review changes');
@@ -606,8 +665,10 @@ describe('session targets', () => {
 
   test('clearing every target also clears the retired references', async () => {
     const forge = new StatusForge();
+
     forge.set('group/project', '456', { state: 'merged' });
     const app = await harness({ status: forge, pluginOptions: quiet });
+
     await app.set({ target: mr });
     await app.set({ operation: 'prune' });
     await app.set({ target: 'none' });
@@ -618,9 +679,11 @@ describe('session targets', () => {
 
   test('removing a named URL also drops it from the retired references without reporting it missing', async () => {
     const forge = new StatusForge();
+
     forge.set('group/project', '456', { state: 'merged' });
     forge.set('group/project', '789');
     const app = await harness({ status: forge, pluginOptions: quiet });
+
     await app.set({ targets: [mr, nextMr] });
     await app.set({ operation: 'prune' });
     expect(app.sessions.get('one')?.title).toBe('[🟡 !789, ✔️ !456] Review changes');
@@ -642,12 +705,14 @@ describe('session targets', () => {
     const mr3 = 'https://gitlab.com/group/project/-/merge_requests/3';
     const mr4 = 'https://gitlab.com/group/project/-/merge_requests/4';
     const mr5 = 'https://gitlab.com/group/project/-/merge_requests/5';
+
     forge.set('group/project', '1', { state: 'merged' });
     forge.set('group/project', '2', { state: 'merged' });
     forge.set('group/project', '3');
     forge.set('group/project', '4');
     forge.set('group/project', '5');
     const app = await harness({ status: forge, pluginOptions: quiet });
+
     await app.set({ targets: [mr1, mr2, mr3, mr4, mr5] });
     await app.set({ operation: 'prune' });
     expect(app.sessions.get('one')?.title).toBe('[🟡 !3, !4, !5, +2] Review changes');
@@ -662,6 +727,7 @@ describe('session targets', () => {
   test('tells the agent to set every target of a task, even ones it has to find', async () => {
     const app = await harness();
     const guidance = await app.context();
+
     expect(guidance).toContain('with all of their full URLs in targets');
     expect(guidance).toContain(
       'If the user describes them instead of linking them, find them first',
@@ -673,6 +739,7 @@ describe('session targets', () => {
 
   test('relates a batch of MRs to one issue and shows it first in the title', async () => {
     const app = await harness();
+
     await app.set({ targets: [mr, nextMr], issue_url: issue });
     expect(app.storage.get('sessions/one')).toMatchObject({
       targets: [
@@ -686,6 +753,7 @@ describe('session targets', () => {
 
   test('rejects invalid batches without changing the targets', async () => {
     const app = await harness();
+
     await app.set({ targets: [mr, nextMr] });
     await expect(app.set({ targets: [mr, 'branch'] })).rejects.toThrow();
     await expect(app.set({ targets: [mr, issue], issue_url: issue })).rejects.toThrow();
@@ -695,6 +763,7 @@ describe('session targets', () => {
 
   test('skips child sessions and sessions in another location', async () => {
     const app = await harness();
+
     app.sessions.get('one')!.parentID = 'parent';
     expect(await app.context()).toBe('');
     await expect(app.set({ target: mr })).rejects.toThrow('root session');
@@ -707,6 +776,7 @@ describe('session targets', () => {
   test('keeps targets and titles but serves no status with status off', async () => {
     const forge = new StatusForge();
     const app = await harness({ status: forge, pluginOptions: { status: false } });
+
     await app.set({ target: mr });
     expect(app.sessions.get('one')?.title).toBe('[🟡 !456] Review changes');
     expect(await app.watch(['one'], 'one')).toEqual({ enabled: false, statuses: {} });
@@ -750,6 +820,7 @@ describe('session targets', () => {
         },
       ],
     });
+
     for (const messages of [
       [earlier, tagged],
       // Without the tag, such as after a compaction, the stored record and
@@ -760,6 +831,7 @@ describe('session targets', () => {
       [earlier, tagged, partial, continuation],
     ]) {
       const request = await app.request('one', false, messages);
+
       expect(request.tools).toEqual({});
       expect(request.options.maxTokens).toBe(SUMMARY_MAX_TOKENS);
       expect(request.messages).toHaveLength(1);
@@ -777,11 +849,13 @@ describe('session targets', () => {
       undefined,
       { maxTokens: 4_096 },
     );
+
     expect(capped.options.maxTokens).toBe(4_096);
     expect(capped.messages).toHaveLength(1);
     // A user prompt ends the step, and later requests run as usual.
     app.prompt();
     const ordinary = await app.request('one', false, [earlier]);
+
     expect(Object.keys(ordinary.tools)).toEqual(['read', 'bash']);
     expect(await app.toolCall()).toBeUndefined();
     expect(await app.permission()).toBe('allow');
@@ -802,14 +876,17 @@ describe('session targets', () => {
     ]);
     const app = await harness({ storage, transcripts, pluginOptions: { status: false } });
     const work = new ProviderMessage({ role: 'user', content: [{ type: 'text', text: 'work' }] });
+
     await app.compact();
     transcripts.set('one', [{ type: 'compaction', id: 'msg_compacted', time: { created: 1_000 } }]);
     const request = await app.request('one', false, [work]);
+
     expect(Object.keys(request.tools)).toEqual(['read', 'bash']);
     expect(await app.toolCall()).toBeUndefined();
     // Without a recorded turn, the step may be a summary.
     storage.delete('status/turns/one');
     const unknown = await app.request('one', false, [work]);
+
     expect(unknown.tools).toEqual({});
     expect(textOf(unknown)).toContain('The review text is unavailable');
     await app.cleanup();
@@ -817,6 +894,7 @@ describe('session targets', () => {
 
   test("never blocks the model request when the session can't be read", async () => {
     const app = await harness({ failingSession: true });
+
     expect(await app.context()).toBe('');
     await app.cleanup();
   });
@@ -825,11 +903,13 @@ describe('session targets', () => {
 describe('startup sweep', () => {
   test('renames the prefixes of earlier runs to the current format on startup', async () => {
     const sessions = defaultSessions();
+
     sessions.get('one')!.title = '[!456] Review changes';
     const storage = new Map<string, unknown>([
       ['sessions/one', { targets: [{ url: mr }], prefix: '[!456]' }],
     ]);
     const app = await harness({ sessions, storage });
+
     await settle();
     expect(app.sessions.get('one')?.title).toBe('[🟡 !456] Review changes');
     expect(app.storage.get('sessions/one')).toEqual({
@@ -840,6 +920,7 @@ describe('startup sweep', () => {
 
     // The next startup hits the directory watermark and does no scan, rename, or write.
     const reloaded = await harness({ sessions, storage });
+
     await settle();
     expect(reloaded.sessions.get('one')?.title).toBe('[🟡 !456] Review changes');
     expect(reloaded.renames()).toBe(0);
@@ -850,6 +931,7 @@ describe('startup sweep', () => {
 
   test('skips a fork that has no record of its own and avoids duplicating its prefix on later updates', async () => {
     const sessions = defaultSessions();
+
     sessions.get('one')!.title = '[!456] Review changes';
     sessions.set('fork', {
       title: '[!456] Review changes (fork #1)',
@@ -867,6 +949,7 @@ describe('startup sweep', () => {
       ['sessions/one', { targets: [{ url: mr }], prefix: '[!456]' }],
     ]);
     const app = await harness({ sessions, storage });
+
     await settle();
     expect(app.sessions.get('one')?.title).toBe('[🟡 !456] Review changes');
     // The fork keeps the prefix it copied, and no record is saved for it.
@@ -886,6 +969,7 @@ describe('startup sweep', () => {
   test('skips archived sessions until they are unarchived, and reconciles moved sessions', async () => {
     const sessions = defaultSessions();
     const one = sessions.get('one')! as { title: string; time?: { archived?: number } };
+
     one.title = '[!456] Review changes';
     one.time = { archived: 1 };
     sessions.set('moved', {
@@ -898,6 +982,7 @@ describe('startup sweep', () => {
       ['sessions/moved', { targets: [{ url: nextMr }], prefix: '[!789]' }],
     ]);
     const app = await harness({ sessions, storage });
+
     await settle();
     expect(app.sessions.get('one')?.title).toBe('[!456] Review changes');
     expect(app.storage.get('sessions/one')).toEqual({ targets: [{ url: mr }], prefix: '[!456]' });
@@ -914,6 +999,7 @@ describe('startup sweep', () => {
 
   test('renames every owned session across scan pages and session.list pages', async () => {
     const sessions = defaultSessions();
+
     sessions.get('one')!.title = '[!456] Review changes';
     sessions.get('two')!.title = '[!789] Other session';
     const storage = new Map<string, unknown>([
@@ -921,6 +1007,7 @@ describe('startup sweep', () => {
       ['sessions/two', { targets: [{ url: nextMr }], prefix: '[!789]' }],
     ]);
     const app = await harness({ sessions, storage, scanPageSize: 1 });
+
     await settle();
     expect(app.sessions.get('one')?.title).toBe('[🟡 !456] Review changes');
     expect(app.sessions.get('two')?.title).toBe('[🟡 !789] Other session');
@@ -934,6 +1021,7 @@ describe('startup sweep', () => {
       sessionListPageSize: 1,
       pluginOptions: { title: { active: '🔵', retired: '✅' } },
     });
+
     await settle();
     expect(listed.sessions.get('one')?.title).toBe('[🔵 !456] Review changes');
     expect(listed.sessions.get('two')?.title).toBe('[🔵 !789] Other session');
@@ -944,6 +1032,7 @@ describe('startup sweep', () => {
 
   test('batches forge-backed retired-target refreshes on startup, respects cooldown, and keeps retired-only sessions cleanable', async () => {
     const forge = new StatusForge();
+
     forge.set('group/project', '456', { state: 'merged' });
     forge.set('group/project', '789');
     forge.issues.set('group/project#42', {
@@ -954,6 +1043,7 @@ describe('startup sweep', () => {
     });
     let clock = 10_000;
     const sessions = defaultSessions();
+
     sessions.get('one')!.title = '[🟡 !456] Review changes';
     sessions.get('two')!.title = '[🟡 !789, #42] Other session';
     sessions.set('retired', {
@@ -975,6 +1065,7 @@ describe('startup sweep', () => {
       now: () => clock,
       pluginOptions: quiet,
     });
+
     await settle();
 
     // Both active MRs across sessions one and two were checked in a single batched call; retired-only session skipped.
@@ -998,11 +1089,13 @@ describe('startup sweep', () => {
 
     // Session one has only retired targets left, yet remains eligible for /forge-cleanup.
     const candidates = await app.cleanupCandidates();
+
     expect(candidates.candidates.map((candidate) => candidate.sessionID).sort()).toEqual([
       'one',
       'retired',
     ]);
     const cleaned = await app.cleanupSessions(['one']);
+
     expect(cleaned.archived).toEqual(['one']);
     // A fork whose archived ancestor has only retired targets still resolves via cleanupTargets.
     sessions.set('retired-fork', {
@@ -1012,6 +1105,7 @@ describe('startup sweep', () => {
       fork: { sessionID: 'one' },
     });
     const afterArchive = await app.cleanupCandidates();
+
     expect(afterArchive.candidates.map((candidate) => candidate.sessionID).sort()).toEqual([
       'retired',
       'retired-fork',
@@ -1029,6 +1123,7 @@ describe('startup sweep', () => {
       now: () => clock + 60_000,
       pluginOptions: quiet,
     });
+
     await settle();
     expect(forge.stateLookups).toEqual([]);
     expect(forge.issueStateLookups).toEqual([]);
@@ -1045,6 +1140,7 @@ describe('startup sweep', () => {
       now: () => clock,
       pluginOptions: quiet,
     });
+
     await settle();
     expect(forge.stateLookups).toEqual([{ project: 'group/project', numbers: ['789'] }]);
     expect(cooled.sessions.get('two')?.title).toBe('[✔️ !789, #42] Other session');
@@ -1057,8 +1153,10 @@ describe('startup sweep', () => {
 
   test('skips forge refresh when status is disabled and preserves unread inbox items on startup', async () => {
     const forge = new StatusForge();
+
     forge.set('group/project', '456', { state: 'merged' });
     const sessions = defaultSessions();
+
     sessions.get('one')!.title = '[🟡 !456] Review changes';
     const storage = new Map<string, unknown>([
       ['sessions/one', { targets: [{ url: mr }], prefix: '[🟡 !456]' }],
@@ -1087,6 +1185,7 @@ describe('startup sweep', () => {
       status: forge,
       pluginOptions: { status: false },
     });
+
     await settle();
     expect(forge.stateLookups).toEqual([]);
     expect(disabled.sessions.get('one')?.title).toBe('[🟡 !456] Review changes');
@@ -1099,6 +1198,7 @@ describe('startup sweep', () => {
       status: forge,
       pluginOptions: quiet,
     });
+
     await settle();
     expect(enabled.sessions.get('one')?.title).toBe('[🟡 !456] Review changes');
     expect((await enabled.feedback()).items).toHaveLength(1);
@@ -1115,6 +1215,7 @@ describe('startup sweep', () => {
       status: forge,
       pluginOptions: quiet,
     });
+
     await settle();
     expect(afterRead.sessions.get('one')?.title).toBe('[✔️ !456] Review changes');
     await afterRead.cleanup();
@@ -1124,8 +1225,10 @@ describe('startup sweep', () => {
     const ghLower = 'https://github.com/owner/repo/pull/42';
     const ghUpper = 'https://github.com/Owner/Repo/pull/42';
     const ghForge = new StatusForge('github');
+
     ghForge.set('Owner/Repo', '42', { state: 'merged' });
     const sessions = defaultSessions();
+
     sessions.get('one')!.title = '[🟡 #42] Ship fix';
     sessions.get('two')!.title = '[🟡 #42] Follow up';
     const storage = new Map<string, unknown>([
@@ -1160,6 +1263,7 @@ describe('startup sweep', () => {
       status: ghForge,
       pluginOptions: quiet,
     });
+
     await settle();
     expect(app.sessions.get('one')?.title).toBe('[🟡 #42] Ship fix');
     expect(app.sessions.get('two')?.title).toBe('[🟡 #42] Follow up');
@@ -1171,6 +1275,7 @@ describe('state shared across instances and reloads', () => {
   // Two sessions in two checkouts, whose instances share storage.
   function sharedSessions() {
     const sessions = defaultSessions();
+
     sessions.set('three', {
       title: 'Elsewhere',
       location: { directory: '/other' },
@@ -1183,6 +1288,7 @@ describe('state shared across instances and reloads', () => {
     const storage = new Map<string, unknown>();
     const sessions = sharedSessions();
     const forge = new StatusForge();
+
     forge.set('group/a', '1', { duoReviewState: 'REVIEW_STARTED' });
     forge.set('group/b', '1', { duoReviewState: 'REVIEW_STARTED' });
     let ready = false;
@@ -1200,6 +1306,7 @@ describe('state shared across instances and reloads', () => {
     };
     const here = await harness(options);
     const there = await harness({ ...options, directory: '/other' });
+
     await here.set({ target: projectA });
     await there.set({ target: projectB }, 'three');
     await here.watch(['one'], 'one');
@@ -1224,14 +1331,17 @@ describe('state shared across instances and reloads', () => {
   test("never lets an old instance's title update overwrite a target set after a reload", async () => {
     const storage = new Map<string, unknown>([['sessions/one', { prefix: '[!45]' }]]);
     const sessions = defaultSessions();
+
     sessions.get('one')!.title = '[!45] Review changes';
     const old = await harness({ storage, sessions });
     const release = old.holdNextGet('sessions/one');
+
     old.emit({ type: 'session.execution.succeeded', data: { sessionID: 'one' } });
     await settle();
     const stopping = old.cleanup();
 
     const replacement = await harness({ storage, sessions });
+
     await replacement.set({ target: mr });
     release();
     await stopping;
@@ -1243,6 +1353,7 @@ describe('state shared across instances and reloads', () => {
 
   test('never restores old targets from a read that overlapped a target change', async () => {
     const forge = new StatusForge();
+
     forge.set('group/a', '1');
     forge.set('group/b', '1');
     const reader = {
@@ -1259,6 +1370,7 @@ describe('state shared across instances and reloads', () => {
         return { complete: true, viewerID: 'me', comments: reader.comments };
       },
     });
+
     await app.set({ target: projectA });
     await app.watch(['one'], 'one');
     await settle();
@@ -1283,6 +1395,7 @@ describe('state shared across instances and reloads', () => {
     // A slow read of the targets returns A after the change to B.
     const release = app.holdNextGet('sessions/one');
     const reading = app.target();
+
     await settle();
     await app.set({ target: projectB });
     release();
@@ -1295,8 +1408,10 @@ describe('state shared across instances and reloads', () => {
 
   test('never resumes a session for the automated review of a merged MR', async () => {
     const forge = new StatusForge();
+
     forge.set('group/a', '1', { duoReviewState: 'REVIEW_STARTED' });
     const app = await harness({ status: forge, pluginOptions: quiet });
+
     await app.set({ target: projectA });
     await app.watch(['one'], 'one');
     await settle();

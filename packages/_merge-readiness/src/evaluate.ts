@@ -62,19 +62,23 @@ function automatedReviewSummary(
 ): ReadinessFacts['automatedReview'] | undefined {
   if (request.forge === 'gitlab') {
     const state = request.duoReviewState;
+
     if (!state) return undefined;
 
     let mapped: 'running' | 'feedback' | 'settled';
+
     if (state === 'REVIEW_STARTED') mapped = 'running';
     else mapped = DUO_FEEDBACK.has(state) ? 'feedback' : 'settled';
     return { name: 'GitLab Duo', state: mapped, label: humanize(state) };
   }
 
   const review: CopilotReview | undefined = request.copilotReview;
+
   if (!review) return undefined;
 
   const feedback = review.comments > 0 && !review.dismissed;
   let label: string;
+
   if (review.dismissed) label = 'dismissed';
   else label = feedback ? 'commented' : 'no comments';
   if (review.requested) return { name: 'GitHub Copilot', state: 'running', label: 'reviewing' };
@@ -95,6 +99,7 @@ function isPendingHumanReviewer(request: ReviewRequest, identity: ViewerIdentity
   if (!identity.username) return false;
 
   const target = identity.username.toLowerCase();
+
   return request.awaitingReviewers.some((username) => username.toLowerCase() === target);
 }
 
@@ -106,6 +111,7 @@ export function resolveViewerContext(
   const verified = Boolean(identity?.id || identity?.username);
 
   let isAuthenticatedAccount: boolean;
+
   if (options.viewerMatchesAuthenticated !== undefined) {
     isAuthenticatedAccount = options.viewerMatchesAuthenticated;
   } else if (verified) {
@@ -128,6 +134,7 @@ export function resolveViewerContext(
       : false;
 
   const eligibleForMissingRules: string[] = [];
+
   if (
     request.forge === 'gitlab' &&
     request.approvalRequirementsSatisfied !== true &&
@@ -135,16 +142,19 @@ export function resolveViewerContext(
     identity?.username
   ) {
     const target = identity.username.toLowerCase();
+
     for (const rule of request.missingRules ?? []) {
       const matchesReviewer = rule.eligibleReviewers.some(
         (username) => username.toLowerCase() === target,
       );
       const matchesShortlist = rule.eligible.some((username) => username.toLowerCase() === target);
+
       if (matchesReviewer || matchesShortlist) eligibleForMissingRules.push(rule.name);
     }
   }
 
   let perspective: ViewerPerspective;
+
   if (options.role) {
     perspective = options.role;
   } else if (isAuthor) {
@@ -229,6 +239,7 @@ function assessThreads(
     const allBotNotes = !incomplete && notes.length > 0 && notes.every((note) => note.bot);
     const lastNote = incomplete ? undefined : notes[notes.length - 1];
     let lastSpeakerRole: ThreadSpeakerRole = 'unknown';
+
     if (lastNote) {
       if (lastNote.bot) lastSpeakerRole = 'bot';
       else if (request.authorID && lastNote.authorID && lastNote.authorID === request.authorID) {
@@ -242,6 +253,7 @@ function assessThreads(
       viewer.verified &&
       notes.some((note) => sameIdentity(viewer, { id: note.authorID, username: note.username }));
     const firstPositioned = notes.find((note) => note.path);
+
     return {
       id: discussion.id,
       ...(discussion.url ? { url: discussion.url } : {}),
@@ -316,6 +328,7 @@ function computeCompleteness(
 
 function isStaleOnlyPipeline(pipeline: ReviewRequest['pipeline']): boolean {
   const label = pipeline?.label?.toLowerCase() ?? '';
+
   return label.includes('stale') && !label.includes('cancelled') && !label.includes('canceled');
 }
 
@@ -364,6 +377,7 @@ function buildSummary(
   todos: readonly TodoItem[],
 ): string {
   const noun = forgeNoun(request.forge);
+
   switch (stage) {
     case 'merged':
       return `${noun} is already merged.`;
@@ -393,6 +407,7 @@ function buildSummary(
 
       if (request.forge === 'github') {
         const passingChecks = request.pipeline?.status === 'SUCCESS';
+
         if (approvalsSatisfiedState === true && passingChecks) {
           return `${noun} is approved with passing checks; merge permissions and branch protection are not verified.`;
         }
@@ -413,6 +428,7 @@ function buildSummary(
       if (ciUncertain && completenessComplete && request.conflictsKnown) {
         if (request.forge === 'github') {
           const reason = isStaleOnlyPipeline(request.pipeline) ? 'are stale' : 'were cancelled';
+
           return `${noun} readiness is indeterminate because checks ${reason} (${request.pipeline?.label ?? 'cancelled'}) and required checks are unknown.`;
         }
 
@@ -442,12 +458,14 @@ function buildSummary(
           viewer.eligibleForMissingRules.length === 1
             ? `rule "${viewer.eligibleForMissingRules[0]}"`
             : `${viewer.eligibleForMissingRules.length} missing approval rules`;
+
         return `You can approve ${rulesLabel}.`;
       }
 
       return todos.find((todo) => todo.blocking)?.summary ?? `${noun} is awaiting review.`;
     case 'blocked': {
       const blocking = todos.filter((todo) => todo.blocking);
+
       if (blocking.length === 1) return blocking[0].summary;
 
       if (blocking.length > 1) {
@@ -562,6 +580,7 @@ export function evaluateMergeReadiness(
 
   // Determine ReadinessStage.
   let stage: ReadinessStage;
+
   if (request.state === 'merged') {
     stage = 'merged';
   } else if (request.state !== 'opened') {
@@ -594,6 +613,7 @@ export function evaluateMergeReadiness(
 
   // Build ordered todos list for open requests.
   const todos: TodoItem[] = [];
+
   if (request.state === 'opened') {
     if (request.draft) {
       todos.push({
@@ -635,6 +655,7 @@ export function evaluateMergeReadiness(
     if (ciFailed) {
       const failedNames = request.pipeline?.failedJobs?.map((job) => job.name) ?? [];
       let ciDetail: string | undefined;
+
       if (failedNames.length) ciDetail = `Failed: ${failedNames.join(', ')}`;
       else if (request.pipeline?.label) ciDetail = request.pipeline.label;
       todos.push({
@@ -720,9 +741,11 @@ export function evaluateMergeReadiness(
     if (request.unresolvedThreads > 0 || threadsBlocking) {
       const count = request.unresolvedThreads;
       let countText = 'unresolved threads';
+
       if (count > 0) {
         const suffix = request.threadsComplete ? '' : '+';
         const nounWord = count === 1 && request.threadsComplete ? 'thread' : 'threads';
+
         countText = `${count}${suffix} unresolved ${nounWord}`;
       }
 
@@ -733,6 +756,7 @@ export function evaluateMergeReadiness(
         Boolean(viewer.id && request.reviewerIDs?.includes(viewer.id)) ||
         Boolean(threads?.some((thread) => thread.viewerParticipated));
       let threadSummary: string;
+
       if (threadsBlocking) {
         threadSummary =
           perspective === 'reviewer' ? `Inspect and resolve ${countText}` : `Resolve ${countText}`;
@@ -743,6 +767,7 @@ export function evaluateMergeReadiness(
       }
 
       let threadActionable: TriState = 'unknown';
+
       if (viewer.verified && viewerInvolved) threadActionable = true;
       todos.push({
         code: 'unresolved-threads',
@@ -818,6 +843,7 @@ export function evaluateMergeReadiness(
             !viewer.username || username.toLowerCase() !== viewer.username.toLowerCase(),
         );
         let detail: string | undefined;
+
         if (awaitingReviewBlocks) {
           detail = others.length ? `Also awaiting ${formatMentions(others)}` : undefined;
         } else {
@@ -838,6 +864,7 @@ export function evaluateMergeReadiness(
         });
       } else {
         const mentions = formatMentions(request.awaitingReviewers);
+
         todos.push({
           code: 'awaiting-review',
           blocking: awaitingReviewBlocks,
@@ -860,6 +887,7 @@ export function evaluateMergeReadiness(
       request.forge === 'gitlab' && request.approvalRequirementsSatisfied !== true
         ? (request.missingRules ?? [])
         : [];
+
     for (const rule of missingRules) {
       const viewerEligible = viewer.verified && viewer.eligibleForMissingRules.includes(rule.name);
       const remainingIsOne =
@@ -869,6 +897,7 @@ export function evaluateMergeReadiness(
         (rule.eligibleCount ?? rule.eligible.length) > rule.eligible.length;
 
       let ruleActionable: TriState;
+
       if (!viewer.verified) {
         ruleActionable = 'unknown';
       } else if (viewerEligible) {
@@ -882,6 +911,7 @@ export function evaluateMergeReadiness(
       }
 
       let ruleSummary: string;
+
       if (viewerEligible) {
         ruleSummary = remainingIsOne
           ? `Your approval can satisfy rule: ${rule.name}`
@@ -893,11 +923,13 @@ export function evaluateMergeReadiness(
       }
 
       let ruleDetail: string | undefined;
+
       if (rule.eligibleReviewers.length > 0) {
         ruleDetail = `Assigned eligible reviewers: ${formatMentions(rule.eligibleReviewers)}`;
       } else if (rule.eligible.length > 0) {
         const extra = (rule.eligibleCount ?? rule.eligible.length) - rule.eligible.length;
         const suffix = extra > 0 ? ` (+${extra} more)` : '';
+
         ruleDetail = `Eligible approvers: ${formatMentions(rule.eligible)}${suffix}`;
       }
 
@@ -953,6 +985,7 @@ export function evaluateMergeReadiness(
 
     if (ciCancelled && request.pipeline) {
       const stateWord = isStaleOnlyPipeline(request.pipeline) ? 'stale' : 'cancelled';
+
       todos.push({
         code: 'ci-cancelled',
         blocking: false,

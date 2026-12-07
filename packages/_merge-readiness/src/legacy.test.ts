@@ -171,8 +171,10 @@ describe('legacy GitLab approval status & readiness projections', () => {
     const polls = [ready, transientUnknown, ready];
     let remembered: boolean | undefined;
     const emissions: number[] = [];
+
     for (const [index, poll] of polls.entries()) {
       const observed = readyToMerge(poll);
+
       if (observed === true && remembered !== true) emissions.push(index);
       remembered = observed ?? remembered;
     }
@@ -188,6 +190,7 @@ describe('legacy GitLab approval status & readiness projections', () => {
       autoMergeAvailable: undefined,
       canMerge: undefined,
     });
+
     expect(readyToMergeState({ ...base, autoMergeAvailable: true, canMerge: true })).toBe(
       'auto-merge',
     );
@@ -212,6 +215,7 @@ describe('legacy GitLab approval status & readiness projections', () => {
       mergeStatus: 'CI_STILL_RUNNING',
       pipeline: { status: 'RUNNING', label: 'running' },
     });
+
     expect(readyToMergeState({ ...running, autoMergeAvailable: false, canMerge: true })).toBe(
       'none',
     );
@@ -326,8 +330,10 @@ describe('legacy mergeBlockedState, mergeBlockedReason, mergeNextStep, and newes
     const polls = [blocked, transient, blocked];
     let remembered: ReturnType<typeof mergeBlockedState>;
     const emissions: number[] = [];
+
     for (const [index, poll] of polls.entries()) {
       const observed = mergeBlockedState(poll);
+
       if (observed && observed !== 'none' && remembered !== observed) emissions.push(index);
       remembered = observed ?? remembered;
     }
@@ -342,6 +348,7 @@ describe('legacy mergeBlockedState, mergeBlockedReason, mergeNextStep, and newes
       discussionResolutionRequired: true,
       autoMergeEnabled: false,
     });
+
     expect(mergeNextStep(blockedMr)).toEqual({
       text: 'resolve threads → Set to auto-merge',
       compact: 'threads → auto-merge',
@@ -358,6 +365,7 @@ describe('legacy mergeBlockedState, mergeBlockedReason, mergeNextStep, and newes
       unresolvedThreads: 1,
       discussionResolutionRequired: true,
     });
+
     expect(mergeNextStep(blockedPr, { canReviewThreads: false })).toEqual({
       text: 'resolve threads',
       compact: 'resolve threads',
@@ -367,6 +375,7 @@ describe('legacy mergeBlockedState, mergeBlockedReason, mergeNextStep, and newes
     });
 
     const readyMr = gitlabMr({ autoMergeEnabled: false, autoMergeAvailable: true });
+
     expect(mergeNextStep(readyMr)).toEqual({
       text: 'Set to auto-merge',
       tone: 'warning',
@@ -381,6 +390,7 @@ describe('legacy mergeBlockedState, mergeBlockedReason, mergeNextStep, and newes
       canMerge: true,
       mergeStatus: 'MERGEABLE',
     });
+
     expect(mergeNextStep(mergeNowMr)).toEqual({
       text: 'ready to merge',
       tone: 'warning',
@@ -395,6 +405,7 @@ describe('legacy mergeBlockedState, mergeBlockedReason, mergeNextStep, and newes
       canMerge: false,
       mergeStatus: 'MERGEABLE',
     });
+
     expect(mergeNextStep(maintainerMr)).toEqual({
       text: 'ready for maintainer merge',
       compact: 'needs maintainer merge',
@@ -412,6 +423,7 @@ describe('legacy mergeBlockedState, mergeBlockedReason, mergeNextStep, and newes
     const older = gitlabMr({ iid: '1', updatedAt: '2026-01-01T00:00:00Z' });
     const newer = gitlabMr({ iid: '2', updatedAt: '2026-02-01T00:00:00Z' });
     const missing = gitlabMr({ iid: '3', updatedAt: undefined });
+
     expect(newestRequestsFirst([missing, older, newer]).map((item) => item.iid)).toEqual([
       '2',
       '1',
@@ -522,6 +534,7 @@ describe('legacy approvalDetails and approvalStatusData serialization', () => {
     ];
 
     const data = approvalStatusData(request, approvers, discussions) as Record<string, unknown>;
+
     expect(Object.keys(data)).toEqual([
       'url',
       'title',
@@ -588,6 +601,7 @@ describe('legacy approvalDetails and approvalStatusData serialization', () => {
       },
       approvers,
     );
+
     expect(enrichedDigest).toBe(baselineDigest);
   });
 });
@@ -616,6 +630,7 @@ describe('approvalCount', () => {
 
   test('ignores bot approvals and says nothing when nothing is missing', () => {
     const bot = { username: 'GitLabDuo', bot: true };
+
     expect(approvalCount(baseMr({ approvalsLeft: 1, approvers: [bot] }))?.text).toBe(
       '1 approval needed',
     );
@@ -696,6 +711,7 @@ describe('waitingOn', () => {
     ['merge blocked', { ...ready, mergeStatus: 'BLOCKED_STATUS' }],
   ] as [string, Partial<GitLabMergeRequest>][])('says %s', (expected, overrides) => {
     const indicator = waitingOn(baseMr(overrides));
+
     expect(indicator?.text).toBe(expected);
     if (expected === 'auto-merge blocked') {
       expect(indicator?.compact).toBe('auto-merge ⛔');

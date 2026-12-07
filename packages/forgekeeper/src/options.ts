@@ -178,6 +178,7 @@ class Reader {
       return { reason: 'must be a nonempty list of "provider/model" IDs' };
 
     const invalid = value.filter((entry) => typeof entry !== 'string' || !MODEL.test(entry));
+
     if (invalid.length)
       return { reason: `has ${JSON.stringify(invalid)}, but entries must be "provider/model" IDs` };
 
@@ -188,6 +189,7 @@ class Reader {
   // dropped, so the rules that name it are too.
   modelGroups(value: unknown): Map<string, string[]> {
     const groups = new Map<string, string[]>();
+
     if (value === undefined) return groups;
 
     if (!isObject(value)) {
@@ -206,6 +208,7 @@ class Reader {
       }
 
       const parsed = this.modelList(models);
+
       if (!Array.isArray(parsed)) {
         this.ignore(`automation.modelGroups.${name}`, parsed.reason, 'no group');
         continue;
@@ -225,6 +228,7 @@ class Reader {
     groups: ReadonlyMap<string, string[]>,
   ): string[] | undefined | null {
     const { allowedModels: listed, allowedModelGroup: group } = rule;
+
     if (listed !== undefined && group !== undefined) {
       this.ignore(path, 'can set allowedModels or allowedModelGroup, not both', 'no rule');
       return null;
@@ -232,6 +236,7 @@ class Reader {
 
     if (group !== undefined) {
       const models = typeof group === 'string' ? groups.get(group) : undefined;
+
       if (models) return models;
 
       this.ignore(
@@ -245,6 +250,7 @@ class Reader {
     if (listed === undefined) return undefined;
 
     const parsed = this.modelList(listed);
+
     if (Array.isArray(parsed)) return parsed;
 
     this.ignore(path, `allowedModels ${parsed.reason}`, 'no rule');
@@ -276,6 +282,7 @@ class Reader {
   automation(value: unknown): { rules: AutomationRule[] } {
     const source = this.object('automation', value, ['rules', 'modelGroups']);
     const groups = this.modelGroups(source.modelGroups);
+
     if (source.rules === undefined) return { rules: [] };
 
     if (!Array.isArray(source.rules)) {
@@ -284,8 +291,10 @@ class Reader {
     }
 
     const rules: AutomationRule[] = [];
+
     source.rules.forEach((rule: unknown, index: number) => {
       const path = `automation.rules[${index}]`;
+
       if (!isObject(rule) || (rule.on !== 'review' && rule.on !== 'job-failed')) {
         this.ignore(path, 'must set "on" to "review" or "job-failed"', 'no rule');
         return;
@@ -304,6 +313,7 @@ class Reader {
         typeof rule.host === 'string' &&
         HOST.test(rule.host.toLowerCase()) &&
         exactList(rule.projects, PROJECT_PATTERN);
+
       if (rule.on === 'job-failed') {
         if (
           Object.keys(rule).some((key) => !RULE_KEYS.includes(key)) ||
@@ -321,9 +331,11 @@ class Reader {
         const allowedModels = this.allowedModels(path, rule, groups);
         const authors = this.authors(path, rule);
         const excluded = this.excludeProjects(path, rule);
+
         if (allowedModels === null || authors === null || excluded === null) return;
 
         const execution = this.execution(path, rule.execution);
+
         if (execution === null) return;
 
         rules.push({
@@ -358,9 +370,11 @@ class Reader {
       const allowedModels = this.allowedModels(path, rule, groups);
       const authors = this.authors(path, rule);
       const excluded = this.excludeProjects(path, rule);
+
       if (allowedModels === null || authors === null || excluded === null) return;
 
       const execution = this.execution(path, rule.execution);
+
       if (execution === null) return;
 
       rules.push({
@@ -469,8 +483,10 @@ class Reader {
       return fail('must map hosts to lists of usernames, such as {"gitlab.com": ["name"]}');
 
     const bots: Record<string, string[]> = {};
+
     for (const [key, names] of Object.entries(value)) {
       const host = key.toLowerCase();
+
       if (!HOST.test(host)) return fail(`has ${JSON.stringify(key)}, which isn't a host name`);
 
       if (!Array.isArray(names) || names.some((name) => typeof name !== 'string'))
@@ -478,6 +494,7 @@ class Reader {
 
       const wanted = (names as string[]).map((name) => name.toLowerCase());
       const invalid = wanted.filter((name) => !USERNAME.test(name));
+
       if (invalid.length)
         return fail(
           `lists ${JSON.stringify(invalid)} for ${key}, but usernames must be exact, without wildcards`,
@@ -491,6 +508,7 @@ class Reader {
 
   policy(event: keyof LifecycleExecution, value: unknown): EventPolicy {
     const path = `lifecycleExecution.${event}`;
+
     if (value === undefined) return NOTIFY;
 
     const fail = (reason: string) => {
@@ -506,17 +524,20 @@ class Reader {
 
     const mode = value.mode as ExecutionMode;
     const listed = value.actions ?? [];
+
     if (!Array.isArray(listed)) return fail('actions must be a list');
 
     const unsupported = listed.filter(
       (action) => !ACTIONS[event].includes(action as ExecutionAction),
     );
+
     if (unsupported.length)
       return fail(
         `actions has ${JSON.stringify(unsupported)}, but supports only ${quoted(ACTIONS[event])}`,
       );
 
     const actions = [...new Set(listed as ExecutionAction[])];
+
     if (mode === 'notify') {
       if (actions.length) this.ignore(path, 'mode "notify" takes no actions', 'no actions');
       return NOTIFY;
@@ -531,6 +552,7 @@ class Reader {
 export function statusOptions(options: unknown): StatusOptions {
   const read = new Reader();
   const source = isObject(options) ? options : {};
+
   read.unknown('', source, OPTIONS);
   const watch = read.object('watch', source.watch, Object.keys(DEFAULT_WATCH));
   const delivery = read.object('delivery', source.delivery, Object.keys(DEFAULT_DELIVERY));
@@ -539,6 +561,7 @@ export function statusOptions(options: unknown): StatusOptions {
     source.lifecycleExecution,
     Object.keys(ACTIONS),
   );
+
   read.hosts('hosts', source.hosts);
   read.hosts('githubHosts', source.githubHosts);
   const watched = (key: keyof Watch) =>
@@ -546,6 +569,7 @@ export function statusOptions(options: unknown): StatusOptions {
   const delivered = (key: keyof Delivery) =>
     read.choice(`delivery.${key}`, delivery[key], DELIVERIES, DEFAULT_DELIVERY[key]);
   const title = read.object('title', source.title, ['active', 'retired']);
+
   return {
     enabled: read.boolean('status', source.status, true),
     inbox: read.boolean('inbox', source.inbox, false),
@@ -582,10 +606,12 @@ export function coversProject(
   project: string,
 ): boolean {
   const path = project.toLowerCase();
+
   if (rule.excludeProjects?.some((entry) => entry.toLowerCase() === path)) return false;
 
   return rule.projects.some((raw) => {
     const entry = raw.toLowerCase();
+
     if (entry === '*') return true;
     if (entry.endsWith('/*')) return path.startsWith(entry.slice(0, -1));
 

@@ -11,9 +11,11 @@ export function linkedPermissionDenial(action: string, resources: readonly strin
   // Omit arguments: they may contain credentials or other sensitive values.
   const commands = new Set<string>();
   let truncated = false;
+
   for (const resource of resources) {
     const match = /^([\w-]{1,40})(?:\s|$)/.exec(resource);
     const command = match?.[1] ?? '(unrecognized command)';
+
     if (commands.has(command)) continue;
     if (commands.size >= MAX_COMMANDS) {
       truncated = true;
@@ -26,5 +28,6 @@ export function linkedPermissionDenial(action: string, resources: readonly strin
   const displayed = [...commands].join(', ');
   const remaining = truncated ? ', …' : '';
   const detail = displayed ? ` Shell commands checked: ${displayed}${remaining}.` : '';
+
   return `${LINKED_DENIAL}${detail} ${NEXT_STEP}`;
 }

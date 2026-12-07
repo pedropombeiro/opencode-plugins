@@ -95,6 +95,7 @@ export function worktreeName(
     /[^A-Za-z0-9_.-]+/g,
     '-',
   );
+
   return `forgekeeper-${project}-${request.iid}-${creation}`;
 }
 
@@ -125,6 +126,7 @@ export function inCheckout(location: string, root: string, checkouts: readonly s
   const nested = checkouts
     .flatMap(forms)
     .filter((other) => roots.some((path) => other !== path && within(other, path)));
+
   return forms(location).some(
     (path) =>
       roots.some((root) => within(path, root)) && !nested.some((other) => within(path, other)),
@@ -133,6 +135,7 @@ export function inCheckout(location: string, root: string, checkouts: readonly s
 
 async function git(run: Exec, directory: string, args: string[]) {
   const result = await run('git', args, directory);
+
   return result.code === 0;
 }
 
@@ -146,11 +149,13 @@ export async function prepareWorktree(
   const { exec, ownerDirectory } = deps;
   const owner = await checkoutState(exec, ownerDirectory);
   const entries = await listWorktrees(exec, ownerDirectory);
+
   if (!owner || !entries) throw new Error("Could not read the repository's worktrees");
   const remote = await remoteFor(exec, ownerDirectory, {
     host: request.host,
     path: request.sourceProject,
   });
+
   if (!(await hasCommit(exec, ownerDirectory, request.headSha))) {
     if (!remote)
       throw new Ineligible(
@@ -179,6 +184,7 @@ export async function prepareWorktree(
       (entry) => !ours(entry) && (!entry.branch || entry.branch === request.sourceBranch),
     ),
   ];
+
   for (const entry of candidates) {
     if (!(await deps.claims.locks.acquire(entry.directory, holder))) continue;
     // Checked while the attempt holds the worktree, so no other attempt
@@ -187,12 +193,14 @@ export async function prepareWorktree(
     const refusal =
       (await worktreeMismatch(exec, deps.repository, entry.directory, request)) ??
       (await worktreeAdmission(deps, entry.directory, request.url));
+
     if (refusal) {
       await deps.claims.locks.release(holder);
       continue;
     }
 
     const createdByUs = await ownedFor(deps.claims, entry.directory, request.url);
+
     if (createdByUs) {
       await recordKnownHead(deps.claims, entry.directory, request.headSha);
     }
@@ -214,6 +222,7 @@ export async function prepareWorktree(
     owner.top,
     remote,
   );
+
   if (advanced) return advanced;
 
   return createWorktree(deps, request, holder, entries, remote);
@@ -221,9 +230,11 @@ export async function prepareWorktree(
 
 async function recordKnownHead(claims: Claims, directory: string, headSha: string): Promise<void> {
   const row = await claims.worktrees.read(directory);
+
   if (row?.state !== 'ready') return;
 
   const existing = row.knownHeads ?? [];
+
   if (existing.includes(headSha)) return;
 
   await claims.worktrees.save({ ...row, knownHeads: [...existing, headSha] }, row);
@@ -249,20 +260,24 @@ async function advanceOwnedWorktree(
       entry.head !== request.headSha &&
       created.some((row) => row.directory === entry.directory && row.url === request.url),
   );
+
   if (reusable.length === 0) return undefined;
 
   let attemptsCache: AutomationRecord[] | undefined;
   const getAttempts = async () => (attemptsCache ??= await claims.records.list());
+
   for (const entry of reusable) {
     if (!(await claims.locks.acquire(entry.directory, holder))) continue;
     try {
       const row = await claims.worktrees.read(entry.directory);
+
       if (row?.state !== 'ready' || row.url !== request.url) {
         await claims.locks.release(holder);
         continue;
       }
 
       const sessions = await deps.sessions(entry.directory);
+
       if (sessions.some(isBusy) || sessions.some((session) => !linkedTree(session, sessions))) {
         await claims.locks.release(holder);
         continue;
@@ -274,6 +289,7 @@ async function advanceOwnedWorktree(
       }
 
       const state = await checkoutState(exec, entry.directory);
+
       if (!state) {
         await claims.locks.release(holder);
         continue;
@@ -284,12 +300,14 @@ async function advanceOwnedWorktree(
         host: request.host,
         path: request.sourceProject,
       });
+
       if (!worktreeRemote) {
         await claims.locks.release(holder);
         continue;
       }
 
       const known = await knownHeadsFor(row, getAttempts);
+
       if (
         !known.has(state.head) &&
         !(await isAncestor(exec, entry.directory, state.head, request.headSha))
@@ -311,6 +329,7 @@ async function advanceOwnedWorktree(
         otherEntries,
         remote,
       ));
+
       if (await worktreeMismatch(exec, deps.repository, entry.directory, request)) {
         await claims.locks.release(holder);
         continue;
@@ -324,6 +343,7 @@ async function advanceOwnedWorktree(
         activeAttempt: undefined,
         externalChanges: false,
       };
+
       if (!(await claims.worktrees.save(updated, row))) {
         await claims.locks.release(holder);
         continue;
@@ -353,11 +373,13 @@ export async function recordWorktreeTurnStart(
   attemptKey: string,
 ): Promise<void> {
   const row = await deps.claims.worktrees.read(directory);
+
   if (row?.state !== 'ready' || row.externalChanges) return;
   if (row.activeAttempt === attemptKey) return;
 
   const digest = await workingTreeDigest(deps.exec, directory);
   const expected = row.preparedDiffHash ?? '';
+
   if (digest === undefined || (digest !== '' && digest !== expected)) {
     const updated: RecordedWorktree = {
       ...row,
@@ -365,6 +387,7 @@ export async function recordWorktreeTurnStart(
       preparedDiffHash: undefined,
       activeAttempt: undefined,
     };
+
     await deps.claims.worktrees.save(updated, row);
     return;
   }
@@ -374,6 +397,7 @@ export async function recordWorktreeTurnStart(
     preparedDiffHash: undefined,
     activeAttempt: attemptKey,
   };
+
   await deps.claims.worktrees.save(updated, row);
 }
 
@@ -386,6 +410,7 @@ export async function recordWorktreeTurnEnd(
   attemptKey: string,
 ): Promise<void> {
   const row = await deps.claims.worktrees.read(directory);
+
   if (row?.state !== 'ready' || row.externalChanges || row.activeAttempt !== attemptKey) return;
 
   const digest = await workingTreeDigest(deps.exec, directory);
@@ -394,6 +419,7 @@ export async function recordWorktreeTurnEnd(
     preparedDiffHash: digest,
     activeAttempt: undefined,
   };
+
   await deps.claims.worktrees.save(updated, row);
 }
 
@@ -401,6 +427,7 @@ export async function recordWorktreeTurnEnd(
 // are an earlier batch's.
 async function ownedFor(claims: Claims, directory: string, url: string) {
   const row = await claims.worktrees.read(directory);
+
   return row?.state === 'ready' && row.url === url;
 }
 
@@ -415,6 +442,7 @@ export async function worktreeAdmission(
   except?: string,
 ): Promise<string | undefined> {
   const sessions = await deps.sessions(directory);
+
   if (sessions.some((session) => session.id !== except && isBusy(session)))
     return `Another session is running in ${directory}`;
 
@@ -446,10 +474,12 @@ async function createWorktree(
     knownHeads: [request.headSha],
     preparedDiffHash: '',
   };
+
   if (!(await claims.worktrees.save(intent)))
     throw new Error('Another instance is creating this worktree');
   const before = new Set((await deps.worktree.list({ projectID })).map((entry) => entry.directory));
   let directory: string;
+
   try {
     directory = (await deps.worktree.create({ projectID, branch: request.headSha, name }))
       .directory;
@@ -462,6 +492,7 @@ async function createWorktree(
       (entry) =>
         entry.strategy && !before.has(entry.directory) && nameMatches(entry.directory, name),
     );
+
     if (after)
       await claims.worktrees.replace(
         intent,
@@ -479,12 +510,14 @@ async function createWorktree(
     (await claims.worktrees.replace(intent, [
       { ...intent, key: directory, directory, state: 'ready' },
     ])) ?? [];
+
   if (!recorded) throw new Error('The new worktree is recorded for another creation already');
   // Fails once the attempt ended during the creation, such as when its
   // owning session was deleted. The worktree stays recorded for cleanup.
   if (!(await claims.locks.acquire(directory, holder)))
     throw new Error('The attempt ended, or another took the new worktree, while it was created');
   const state = await checkoutState(exec, directory);
+
   if (!state)
     throw new Error(
       'The configured OpenCode worktree strategy did not create a compatible Git checkout',
@@ -494,6 +527,7 @@ async function createWorktree(
       `The new worktree isn't at the ${requestNoun(parseReference(request.url)?.ref.forge)}'s head commit`,
     );
   const detached = !(await switchToBranch(deps, directory, request, entries, remote));
+
   return { directory, created: true, ...(remote ? { remote } : {}), detached };
 }
 
@@ -510,9 +544,11 @@ async function switchToBranch(
 ): Promise<boolean> {
   const { exec } = deps;
   const branch = request.sourceBranch;
+
   if (entries.some((entry) => entry.branch === branch)) return false;
 
   const local = await localBranch(exec, directory, branch);
+
   if (local) {
     if (local !== request.headSha || !(await git(exec, directory, ['switch', branch])))
       return false;
@@ -545,6 +581,7 @@ export async function worktreeMismatch(
 ): Promise<string | undefined> {
   const noun = requestNoun(parseReference(request.url)?.ref.forge);
   const state = await checkoutState(exec, directory);
+
   if (!state) return "The worktree isn't a Git checkout anymore";
   if (state.head !== request.headSha) return `The worktree isn't at the ${noun}'s head commit`;
 
@@ -553,10 +590,12 @@ export async function worktreeMismatch(
       host: request.host,
       path: request.sourceProject,
     });
+
     return remote ? undefined : `No remote of the worktree points to ${request.sourceProject}`;
   }
 
   const lookup = await repository(directory);
+
   if (
     lookup.kind !== 'repository' ||
     lookup.repository.source.host !== request.host ||
@@ -618,8 +657,10 @@ async function knownHeadsFor(
 ): Promise<Set<string>> {
   const heads = new Set<string>(row.knownHeads ?? []);
   const attempts = await getAttempts();
+
   for (const record of attempts) {
     const execution = record.execution;
+
     if (
       execution?.provider === 'local-worktree' &&
       execution.state.directory === row.directory &&
@@ -649,6 +690,7 @@ async function matchesPreparedDiff(exec: Exec, row: RecordedWorktree): Promise<b
   if (row.externalChanges || !row.preparedDiffHash) return false;
 
   const digest = await workingTreeDigest(exec, row.directory);
+
   return digest === row.preparedDiffHash;
 }
 
@@ -664,10 +706,12 @@ export async function sweepWorktrees(deps: SweepDependencies): Promise<string[]>
   const removed: string[] = [];
   const rows = (await claims.worktrees.list()).filter((row) => row.projectID === projectID);
   const entries = await listWorktrees(deps.exec, deps.ownerDirectory);
+
   if (!entries) return removed;
 
   let attemptsCache: AutomationRecord[] | undefined;
   const getAttempts = async () => (attemptsCache ??= await claims.records.list());
+
   for (const row of rows) {
     if (row.state === 'creating') {
       await adoptLeftovers(deps, row, rows);
@@ -683,10 +727,13 @@ export async function sweepWorktrees(deps: SweepDependencies): Promise<string[]>
     }
 
     const request = await deps.request(row.url).catch(() => undefined);
+
     if (!request || request.state === 'opened') continue;
     const removing = await claims.worktrees.reserveRemoval(row, deps.now());
+
     if (!removing) continue;
     const check = await removable(deps, row, request.headSha, getAttempts).catch(() => undefined);
+
     if (!check) {
       await claims.worktrees.cancelRemoval(removing);
       continue;
@@ -720,17 +767,21 @@ async function removable(
 ): Promise<{ linked: DirectorySession[]; force: boolean } | undefined> {
   const { directory } = row;
   const sessions = await deps.sessions(directory);
+
   if (sessions.some(isBusy) || sessions.some((session) => !linkedTree(session, sessions)))
     return undefined;
 
   const state = await checkoutState(deps.exec, directory);
+
   if (!state) return undefined;
 
   const known = await knownHeadsFor(row, getAttempts);
+
   if (await hasUnmergedLocalCommits(deps.exec, directory, state.head, known, headSha))
     return undefined;
 
   const linked = sessions.filter((session) => !session.parentID);
+
   if (await isClean(deps.exec, directory)) return { linked, force: false };
   if (await matchesPreparedDiff(deps.exec, row)) return { linked, force: true };
 
@@ -739,6 +790,7 @@ async function removable(
 
 function worktreeReference(row: RecordedWorktree): string {
   const parsed = parseReference(row.url);
+
   return parsed ? traitsOf(parsed.ref).reference(parsed.ref.iid) : row.name;
 }
 
@@ -752,21 +804,27 @@ export async function inspectWorktrees(
   const rows = (await claims.worktrees.list()).filter(
     (row): row is RecordedWorktree => row.projectID === projectID && row.state !== 'creating',
   );
+
   if (rows.length === 0) return [];
 
   const entries = await listWorktrees(deps.exec, deps.ownerDirectory);
+
   if (!entries) return [];
 
   let attemptsCache: AutomationRecord[] | undefined;
   const getAttempts = async () => (attemptsCache ??= await claims.records.list());
   const candidates: WorktreeCleanupCandidate[] = [];
+
   for (const row of rows) {
     if (!entries.some((entry) => entry.directory === row.directory)) continue;
     const request = await deps.request(row.url).catch(() => undefined);
+
     if (!request) continue;
     const state = await checkoutState(deps.exec, row.directory);
+
     if (!state) continue;
     let mrState: 'merged' | 'closed' | 'opened' = 'opened';
+
     if (request.state === 'merged') mrState = 'merged';
     else if (request.state === 'closed') mrState = 'closed';
     const superseded =
@@ -774,6 +832,7 @@ export async function inspectWorktrees(
       Boolean(request.headSha) &&
       state.head !== request.headSha &&
       !(await isAncestor(deps.exec, row.directory, request.headSha!, state.head));
+
     if (mrState === 'opened' && !superseded) continue;
 
     const sessions = await deps.sessions(row.directory).catch(() => undefined);
@@ -813,6 +872,7 @@ export async function inspectWorktrees(
       (clean || preparedMatch);
 
     const reasons: WorktreeBlockReason[] = [];
+
     if (superseded) reasons.push('superseded');
     if (busy) reasons.push('busy');
     if (!clean) reasons.push('dirty');
@@ -855,20 +915,24 @@ export async function removeWorktrees(
   const failed: WorktreeCleanupFailure[] = [];
   const entries = await listWorktrees(deps.exec, deps.ownerDirectory);
   const unique = [...new Set(directories)];
+
   for (const directory of unique) {
     const row = await claims.worktrees.read(directory);
+
     if (!row || row.state === 'creating' || row.projectID !== projectID) {
       failed.push({ directory, reason: 'Not a Forgekeeper worktree for this project' });
       continue;
     }
 
     const removing = await claims.worktrees.reserveRemoval(row, deps.now());
+
     if (!removing) {
       failed.push({ directory, reason: 'Worktree is currently in use' });
       continue;
     }
 
     const sessions = await deps.sessions(directory).catch(() => undefined);
+
     if (!sessions) {
       await claims.worktrees.cancelRemoval(removing);
       failed.push({ directory, reason: 'Could not inspect sessions in worktree' });
@@ -882,6 +946,7 @@ export async function removeWorktrees(
     }
 
     const stillPresent = entries ? entries.some((entry) => entry.directory === directory) : true;
+
     if (stillPresent) {
       try {
         await deps.worktree.remove({ projectID, directory, force: true });
@@ -894,10 +959,12 @@ export async function removeWorktrees(
 
     await claims.worktrees.completeRemoval(removing);
     const roots = sessions.filter((session) => !session.parentID);
+
     for (const session of roots) {
       sessionDirectories[session.id] = session.directory ?? directory;
       if (deps.archiveSession) {
         const outcome = await deps.archiveSession(session.id).catch(() => undefined);
+
         if (outcome === 'unsupported') needsClientArchive.push(session.id);
         else archivedSessions.push(session.id);
       } else {
@@ -923,6 +990,7 @@ export async function removeWorktrees(
 function linkedTree(session: DirectorySession, sessions: readonly DirectorySession[]) {
   const byID = new Map(sessions.map((entry) => [entry.id, entry]));
   let current: DirectorySession | undefined = session;
+
   for (let depth = 0; current?.parentID && depth < sessions.length; depth++)
     current = byID.get(current.parentID);
   return !!current && !current.parentID && !!linkedOwner(current);
@@ -941,6 +1009,7 @@ async function adoptLeftovers(
   if (deps.now() - intent.at < CREATION_TIME) return;
 
   const listed = await deps.worktree.list({ projectID: deps.projectID }).catch(() => undefined);
+
   if (!listed) return;
 
   const known = new Set(rows.map((row) => row.directory));
@@ -952,6 +1021,7 @@ async function adoptLeftovers(
           nameMatches(entry.directory, intent.name),
       )
     : [];
+
   await deps.claims.worktrees.replace(
     intent,
     left.map((entry) => ({

@@ -29,12 +29,14 @@ describe('PR/MR status lifecycle', () => {
       mergeStatus: 'CI_STILL_RUNNING',
       pipeline: { status: 'RUNNING', label: 'running' },
     };
+
     forge.set('group/a', '1', {
       ...ready,
       mergeStatus: 'DISCUSSIONS_NOT_RESOLVED',
       unresolvedThreads: 1,
     });
     const { app } = await watchedTargets([projectA], { status: forge });
+
     try {
       const update = async (changes = {}) => {
         forge.set('group/a', '1', { ...ready, ...changes });
@@ -47,6 +49,7 @@ describe('PR/MR status lifecycle', () => {
       expect(await update()).toEqual([]);
       expect(await update({ autoMergeAvailable: false })).toEqual([]);
       const [nudge] = await update({ autoMergeAvailable: true });
+
       expect(nudge).toMatchObject({
         kind: 'ready-to-merge',
         title: '!1 is ready to set to auto-merge',
@@ -78,6 +81,7 @@ describe('PR/MR status lifecycle', () => {
     };
 
     const mergeForge = new StatusForge();
+
     mergeForge.set('group/a', '1', {
       ...base,
       conflictsKnown: false,
@@ -87,6 +91,7 @@ describe('PR/MR status lifecycle', () => {
       status: mergeForge,
       pluginOptions: { delivery: { lifecycle: 'summary' } },
     });
+
     try {
       expect((await mergeApp.feedback()).items).toEqual([]);
       mergeForge.set('group/a', '1', {
@@ -130,6 +135,7 @@ describe('PR/MR status lifecycle', () => {
     }
 
     const maintainerForge = new StatusForge();
+
     maintainerForge.set('group/a', '1', {
       ...base,
       conflictsKnown: false,
@@ -138,6 +144,7 @@ describe('PR/MR status lifecycle', () => {
     const { app: maintainerApp } = await watchedTargets([projectA], {
       status: maintainerForge,
     });
+
     try {
       expect((await maintainerApp.feedback()).items).toEqual([]);
       maintainerForge.set('group/a', '1', {
@@ -180,6 +187,7 @@ describe('PR/MR status lifecycle', () => {
       unresolvedThreads: 0,
       autoMergeEnabled: false,
     };
+
     forge.set('group/a', '1', {
       ...base,
       mergeStatus: 'CI_STILL_RUNNING',
@@ -188,8 +196,10 @@ describe('PR/MR status lifecycle', () => {
       autoMergeAvailable: true,
     });
     const { app } = await watchedTargets([projectA], { status: forge });
+
     try {
       const [first] = (await app.feedback()).items;
+
       expect(first).toMatchObject({
         kind: 'ready-to-merge',
         readyMode: 'auto-merge',
@@ -208,6 +218,7 @@ describe('PR/MR status lifecycle', () => {
       await app.refresh();
       await settle();
       const afterCi = (await app.feedback()).items;
+
       expect(afterCi).toHaveLength(1);
       expect(afterCi[0]).toMatchObject({
         kind: 'ready-to-merge',
@@ -228,8 +239,10 @@ describe('PR/MR status lifecycle', () => {
 
   test('announces a target that starts to conflict, once, and clears it once the conflict ends', async () => {
     const forge = new StatusForge();
+
     forge.set('group/a', '1');
     const { app } = await watchedTargets([projectA], { status: forge });
+
     expect((await app.feedback()).items).toEqual([]);
     forge.set('group/a', '1', { conflicts: true });
     await app.refresh();
@@ -250,6 +263,7 @@ describe('PR/MR status lifecycle', () => {
 
   test('announces an approved MR that is blocked by unresolved threads, marks it actionable, and clears it when resolved', async () => {
     const forge = new StatusForge();
+
     forge.set('group/a', '1', {
       draft: false,
       approved: true,
@@ -264,8 +278,10 @@ describe('PR/MR status lifecycle', () => {
       pipeline: { status: 'SUCCESS', label: 'passed' },
     });
     const { app } = await watchedTargets([projectA], { status: forge });
+
     try {
       const inbox = await app.feedback();
+
       expect(inbox.items).toMatchObject([
         {
           kind: 'merge-blocked',
@@ -308,6 +324,7 @@ describe('PR/MR status lifecycle', () => {
   test('surfaces auto-merge state in merge-blocked notifications for GitHub PRs', async () => {
     const forge = new StatusForge('github');
     const prUrl = 'https://github.com/owner/repo/pull/42';
+
     forge.setPR('owner/repo', '42', {
       draft: false,
       approved: true,
@@ -321,8 +338,10 @@ describe('PR/MR status lifecycle', () => {
       pipeline: { status: 'SUCCESS', label: '1 check passed' },
     });
     const { app } = await watchedTargets([prUrl], { status: forge });
+
     try {
       const inbox = await app.feedback();
+
       expect(inbox.items).toMatchObject([
         {
           kind: 'merge-blocked',
@@ -353,6 +372,7 @@ describe('PR/MR status lifecycle', () => {
     'reports the manual %s blocker without offering thread resolution',
     async (mergeStatus, reason, title, detail) => {
       const forge = new StatusForge();
+
       forge.set('group/a', '1', {
         mergeStatus,
         approvalRequirementsSatisfied: true,
@@ -360,8 +380,10 @@ describe('PR/MR status lifecycle', () => {
         threadsComplete: true,
       });
       const { app } = await watchedTargets([projectA], { status: forge });
+
       try {
         const [item] = (await app.feedback()).items;
+
         expect(item).toMatchObject({ kind: 'merge-blocked', mergeBlocker: reason, canAct: false });
         expect(item.title).toContain(title);
         expect(item.details?.join(' ')).toContain(detail);
@@ -420,6 +442,7 @@ describe('PR/MR status lifecycle', () => {
     reviewers.set('alice', 'REQUESTED_CHANGES');
     mergeStatus = 'REQUESTED_CHANGES';
     const original = await refresh();
+
     expect(original).toMatchObject([
       {
         kind: 'changes-requested',
@@ -436,6 +459,7 @@ describe('PR/MR status lifecycle', () => {
     incomplete = true;
     reviewers.set('bob', 'REQUESTED_CHANGES');
     const both = await refresh();
+
     expect(both).toMatchObject([
       {
         kind: 'changes-requested',
@@ -455,6 +479,7 @@ describe('PR/MR status lifecycle', () => {
     incomplete = false;
     reviewers.set('alice', 'UNREVIEWED');
     const bobOnly = await refresh();
+
     expect(bobOnly).toMatchObject([
       {
         kind: 'changes-requested',
@@ -474,6 +499,7 @@ describe('PR/MR status lifecycle', () => {
     expect(await refresh()).toEqual([]);
     reviewers.set('alice', 'REQUESTED_CHANGES');
     const next = await refresh();
+
     expect(next).toHaveLength(1);
     expect(next[0]).toMatchObject({
       title: '@alice requested changes on !1',
@@ -597,8 +623,10 @@ describe('PR/MR status lifecycle', () => {
       status: forge,
       viewerID: () => viewerGate,
     });
+
     reviewState = 'REQUESTED_CHANGES';
     const refreshing = app.refresh();
+
     await settle();
     await app.set({ target: 'none' });
     resolveViewer('gid://gitlab/User/pedro');
@@ -650,6 +678,7 @@ describe('PR/MR status lifecycle', () => {
 
     reviewID = 'first';
     const original = await refresh();
+
     expect(original).toMatchObject([
       {
         kind: 'changes-requested',
@@ -672,6 +701,7 @@ describe('PR/MR status lifecycle', () => {
     expect(await refresh()).toEqual([]);
     reviewID = 'second';
     const next = await refresh();
+
     expect(next).toMatchObject([
       {
         kind: 'changes-requested',
@@ -767,6 +797,7 @@ describe('PR/MR status lifecycle', () => {
       author: { __typename: 'User', id: '', login: 'dave' },
     };
     const daveItems = (await refresh()).filter((item) => item.reviewers?.includes('dave'));
+
     expect(daveItems).toMatchObject([
       { title: '@dave requested changes on #1', changeReviewID: 'r-dave-2' },
     ]);
@@ -810,6 +841,7 @@ describe('PR/MR status lifecycle', () => {
     }));
     const storage = new Map<string, unknown>();
     const { app } = await watchedTargets([projectA], { status: forge, storage });
+
     duoState = 'REQUESTED_CHANGES';
     await app.refresh();
     await settle();
@@ -829,6 +861,7 @@ describe('PR/MR status lifecycle', () => {
       changeRequesters?: string[];
       changesRequested?: boolean;
     };
+
     storage.set(recordKey, {
       ...storedRecord,
       changesRequested: true,
@@ -897,6 +930,7 @@ describe('PR/MR status lifecycle', () => {
     reviewers.set('alice', 'REQUESTED_CHANGES');
     reviewers.set('bob', null);
     const partial = await refresh();
+
     expect(partial).toMatchObject([
       {
         kind: 'changes-requested',
@@ -1011,16 +1045,19 @@ describe('PR/MR status lifecycle', () => {
       hasActiveMilestones: true,
     };
     const forge = new StatusForge();
+
     forge.set('group/a', '1');
     forge.issues.set('group/a#9', { ...complete, status: 'In dev', milestone: undefined });
     const app = await harness({
       status: forge,
       pluginOptions: { delivery: { lifecycle: 'resume' } },
     });
+
     await app.set({ target: projectA, issue_url: issueUrl });
     await app.watch(['one'], 'one');
     await settle();
     const [item] = (await app.feedback()).items;
+
     expect(item).toMatchObject({
       kind: 'issue-outdated',
       url: projectA,
@@ -1057,9 +1094,11 @@ describe('PR/MR status lifecycle', () => {
 
   test('reads no issue when issue watching is off', async () => {
     const forge = new StatusForge();
+
     forge.set('group/a', '1');
     forge.issues.set('group/a#9', { forge: 'gitlab', open: true, assignees: [], labels: [] });
     const app = await harness({ status: forge, pluginOptions: { watch: { issues: false } } });
+
     await app.set({ target: projectA, issue_url: 'https://gitlab.com/group/a/-/issues/9' });
     await app.watch(['one'], 'one');
     await settle();
@@ -1092,9 +1131,11 @@ describe('PR/MR status lifecycle', () => {
       now: () => clock,
       pluginOptions: { delivery: { lifecycle: 'inbox' } },
     };
+
     forge.set('group/a', '1');
     forge.issues.set('group/a#9', completeIssue);
     const app = await harness(options);
+
     try {
       await app.set({ target: projectA, issue_url: issueUrl });
       await app.watch(['one'], 'one');
@@ -1109,6 +1150,7 @@ describe('PR/MR status lifecycle', () => {
 
     const issue = forge.issue.bind(forge);
     let attempts = 0;
+
     forge.issue = async (ref: ReviewRef) => {
       attempts++;
       if (attempts === 1) throw new Error('Issue lookup unavailable');
@@ -1117,6 +1159,7 @@ describe('PR/MR status lifecycle', () => {
 
     forge.failingLookups.add('group/a!1');
     const reloaded = await harness(options);
+
     try {
       const recheck = async () => {
         await reloaded.pauseFeedback(true);
@@ -1152,11 +1195,13 @@ describe('PR/MR status lifecycle', () => {
   test('settles terminal issue warnings using a snapshot just fetched by another session', async () => {
     let clock = 1_000_000;
     const forge = new StatusForge();
+
     forge.set('group/a', '1');
     forge.set('group/a', '2');
     forge.set('group/a', '3');
     forge.issues.set('group/a#9', { ...completeIssue, assignees: [] });
     const app = await harness({ status: forge, now: () => clock });
+
     try {
       await app.set({ targets: [projectA, child], issue_url: issueUrl });
       await app.set(
@@ -1180,6 +1225,7 @@ describe('PR/MR status lifecycle', () => {
       await app.refresh('two');
       await settle();
       const reads = forge.issueReads.length;
+
       await app.pauseFeedback(true);
       await app.pauseFeedback(false);
       await settle();
@@ -1197,15 +1243,18 @@ describe('PR/MR status lifecycle', () => {
     'announces the last tracked merge once and retains the warning after refresh (%s, %s)',
     async (first, second) => {
       const forge = new StatusForge();
+
       forge.set('group/a', '1');
       forge.set('group/a', '2');
       forge.issues.set('group/a#9', { ...completeIssue, milestone: undefined });
       const app = await harness({ status: forge });
+
       try {
         await app.set({ targets: [first, second], issue_url: issueUrl });
         await app.watch(['one'], 'one');
         await settle();
         const initial = await issueUpdates(app);
+
         expect(initial).toHaveLength(1);
         await app.acknowledgeFeedback(initial[0].id);
         forge.set('group/a', '1', { state: 'merged' });
@@ -1216,6 +1265,7 @@ describe('PR/MR status lifecycle', () => {
         await app.refresh();
         await settle();
         const updates = await issueUpdates(app);
+
         expect(updates).toHaveLength(1);
         expect(updates[0]).toMatchObject({ url: child, links: [issueUrl, child] });
         expect(updates[0].details?.[0]).toContain('all MRs this session tracks');
@@ -1230,8 +1280,10 @@ describe('PR/MR status lifecycle', () => {
 
   test('announces a new issue after a failed first read on an existing MR record', async () => {
     const forge = new StatusForge();
+
     forge.set('group/a', '1');
     const app = await harness({ status: forge });
+
     try {
       await app.set({ target: projectA });
       await app.watch(['one'], 'one');
@@ -1242,12 +1294,14 @@ describe('PR/MR status lifecycle', () => {
       expect(forge.issueReads).toContain('9');
       expect(await issueUpdates(app)).toEqual([]);
       const incomplete = { ...completeIssue, milestone: undefined };
+
       forge.issues.set('group/a#9', incomplete);
       await app.refresh();
       await settle();
       expect((await issueUpdates(app)).map((item) => item.links[0])).toEqual([issueUrl]);
 
       const otherUrl = issueUrl.replace('/9', '/10');
+
       forge.issues.set('group/a#10', incomplete);
       await app.set({ target: projectA, issue_url: otherUrl });
       await app.refresh();
@@ -1275,11 +1329,13 @@ describe('PR/MR status lifecycle', () => {
 
   test('retries a failed final-merge issue read after reload without another status refresh', async () => {
     const forge = new StatusForge();
+
     forge.set('group/a', '1');
     forge.issues.set('group/a#9', completeIssue);
     const storage = new Map<string, unknown>();
     const app = await harness({ status: forge, storage });
     const issue = forge.issue.bind(forge);
+
     try {
       await app.set({ target: projectA, issue_url: issueUrl });
       await app.watch(['one'], 'one');
@@ -1298,6 +1354,7 @@ describe('PR/MR status lifecycle', () => {
 
     forge.issue = issue;
     const reloaded = await harness({ status: forge, storage });
+
     try {
       await settle();
       expect((await issueUpdates(reloaded))[0]?.details?.[0]).toContain(
@@ -1312,10 +1369,12 @@ describe('PR/MR status lifecycle', () => {
     'does not announce an all-merged issue for an unconfirmed group (%s)',
     async (state) => {
       const forge = new StatusForge();
+
       forge.set('group/a', '1', { state: state === 'merged' ? 'merged' : 'opened' });
       if (state !== 'unresolved') forge.set('group/a', '2', { state });
       forge.issues.set('group/a#9', completeIssue);
       const app = await harness({ status: forge });
+
       try {
         await app.set({ targets: [projectA, child], issue_url: issueUrl });
         await app.watch(['one'], 'one');
@@ -1348,10 +1407,12 @@ describe('PR/MR status lifecycle', () => {
     'checks a GitHub issue only on the final tracked PR merge and retains the warning (%s, %s)',
     async (first, second) => {
       const forge = new StatusForge('github');
+
       forge.setPR('acme/app', '41');
       forge.setPR('acme/app', '42');
       forge.issues.set('acme/platform#9', ghOpenIssue());
       const app = await harness({ status: forge });
+
       try {
         await app.set({ targets: [first, second], issue_url: ghIssueUrl });
         await app.watch(['one'], 'one');
@@ -1375,6 +1436,7 @@ describe('PR/MR status lifecycle', () => {
         await settle();
         expect(forge.issueReadTargets).toEqual(['acme/platform#9']);
         const updates = await issueUpdates(app);
+
         expect(updates).toHaveLength(1);
         expect(updates[0]).toMatchObject({
           kind: 'issue-outdated',
@@ -1407,6 +1469,7 @@ describe('PR/MR status lifecycle', () => {
         await settle();
         expect(forge.issueReadTargets).toEqual(['acme/platform#9', 'acme/platform#9']);
         const followUp = await issueUpdates(app);
+
         expect(followUp).toHaveLength(2);
         expect(followUp.find((item) => item.id !== updates[0].id)).toMatchObject({
           kind: 'issue-outdated',
@@ -1422,10 +1485,12 @@ describe('PR/MR status lifecycle', () => {
 
   test('stays silent when a GitHub issue is closed, already merged, or the last open PR is dropped', async () => {
     const closedForge = new StatusForge('github');
+
     closedForge.setPR('acme/app', '41');
     closedForge.setPR('acme/app', '42');
     closedForge.issues.set('acme/platform#9', ghClosedIssue());
     const closedApp = await harness({ status: closedForge });
+
     try {
       await closedApp.set({ targets: [ghPr41, ghPr42], issue_url: ghIssueUrl });
       await closedApp.watch(['one'], 'one');
@@ -1447,9 +1512,11 @@ describe('PR/MR status lifecycle', () => {
 
     let clock = 1_000_000;
     const postMergeForge = new StatusForge('github');
+
     postMergeForge.setPR('acme/app', '41');
     postMergeForge.issues.set('acme/platform#9', ghOpenIssue());
     const postMergeApp = await harness({ status: postMergeForge, now: () => clock });
+
     try {
       await postMergeApp.set({ target: ghPr41, issue_url: ghIssueUrl });
       await postMergeApp.watch(['one'], 'one');
@@ -1470,10 +1537,12 @@ describe('PR/MR status lifecycle', () => {
     }
 
     const discoveredForge = new StatusForge('github');
+
     discoveredForge.setPR('acme/app', '41', { state: 'merged' });
     discoveredForge.setPR('acme/app', '42', { state: 'merged' });
     discoveredForge.issues.set('acme/platform#9', ghOpenIssue());
     const discoveredApp = await harness({ status: discoveredForge });
+
     try {
       await discoveredApp.set({ targets: [ghPr41, ghPr42], issue_url: ghIssueUrl });
       await discoveredApp.watch(['one'], 'one');
@@ -1485,10 +1554,12 @@ describe('PR/MR status lifecycle', () => {
     }
 
     const droppedForge = new StatusForge('github');
+
     droppedForge.setPR('acme/app', '41');
     droppedForge.setPR('acme/app', '42');
     droppedForge.issues.set('acme/platform#9', ghOpenIssue());
     const droppedApp = await harness({ status: droppedForge });
+
     try {
       await droppedApp.set({ targets: [ghPr41, ghPr42], issue_url: ghIssueUrl });
       await droppedApp.watch(['one'], 'one');
@@ -1508,10 +1579,12 @@ describe('PR/MR status lifecycle', () => {
 
   test('does not read a GitHub issue when a sibling closed unmerged or had a failed lookup, and handles recovery', async () => {
     const closedSibling = new StatusForge('github');
+
     closedSibling.setPR('acme/app', '41');
     closedSibling.setPR('acme/app', '42', { state: 'closed' });
     closedSibling.issues.set('acme/platform#9', ghOpenIssue());
     const closedApp = await harness({ status: closedSibling });
+
     try {
       await closedApp.set({ targets: [ghPr41, ghPr42], issue_url: ghIssueUrl });
       await closedApp.watch(['one'], 'one');
@@ -1527,10 +1600,12 @@ describe('PR/MR status lifecycle', () => {
 
     for (const recoveredState of ['opened', 'merged'] as const) {
       const forge = new StatusForge('github');
+
       forge.setPR('acme/app', '41');
       forge.setPR('acme/app', '42', { state: 'merged' });
       forge.issues.set('acme/platform#9', ghOpenIssue());
       const app = await harness({ status: forge });
+
       try {
         await app.set({ targets: [ghPr41, ghPr42], issue_url: ghIssueUrl });
         await app.watch(['one'], 'one');
@@ -1567,11 +1642,13 @@ describe('PR/MR status lifecycle', () => {
     }
 
     const partialForge = new StatusForge('github');
+
     partialForge.setPR('acme/app', '41');
     partialForge.setPR('acme/app', '42', { state: 'closed' });
     partialForge.setPR('acme/app', '43', { state: 'merged' });
     partialForge.issues.set('acme/platform#9', ghOpenIssue());
     const partialApp = await harness({ status: partialForge });
+
     try {
       await partialApp.set({ targets: [ghPr41, ghPr42, ghPr43], issue_url: ghIssueUrl });
       await partialApp.watch(['one'], 'one');
@@ -1600,6 +1677,7 @@ describe('PR/MR status lifecycle', () => {
     }
 
     const retryPartialForge = new StatusForge('github');
+
     retryPartialForge.setPR('acme/app', '41');
     retryPartialForge.setPR('acme/app', '42', { state: 'closed' });
     retryPartialForge.setPR('acme/app', '43', { state: 'merged' });
@@ -1609,6 +1687,7 @@ describe('PR/MR status lifecycle', () => {
       status: retryPartialForge,
       storage: retryPartialStorage,
     });
+
     try {
       await retryPartialFirst.set({ targets: [ghPr41, ghPr42, ghPr43], issue_url: ghIssueUrl });
       await retryPartialFirst.watch(['one'], 'one');
@@ -1627,6 +1706,7 @@ describe('PR/MR status lifecycle', () => {
       status: retryPartialForge,
       storage: retryPartialStorage,
     });
+
     try {
       await settle();
       expect(retryPartialForge.issueReadTargets).toEqual([]);
@@ -1644,6 +1724,7 @@ describe('PR/MR status lifecycle', () => {
 
   test('prefers explicit cross-repo GitHub issues, infers distinct issue numbers, and ignores PR numbers', async () => {
     const forge = new StatusForge('github');
+
     forge.setPR('acme/app', '41');
     forge.issues.set('acme/platform#9', ghOpenIssue());
     forge.issues.set('acme/app#9', ghOpenIssue('https://github.com/acme/app/issues/9'));
@@ -1651,6 +1732,7 @@ describe('PR/MR status lifecycle', () => {
       status: forge,
       sourceBranches: new Map([['41', '9-branch-issue']]),
     });
+
     try {
       await explicitApp.set({ target: ghPr41, issue_url: ghIssueUrl });
       await explicitApp.watch(['one'], 'one');
@@ -1671,12 +1753,14 @@ describe('PR/MR status lifecycle', () => {
 
     const inferredForge = new StatusForge('github');
     const appIssue9 = 'https://github.com/acme/app/issues/9';
+
     inferredForge.setPR('acme/app', '41');
     inferredForge.issues.set('acme/app#9', ghOpenIssue(appIssue9));
     const inferredApp = await harness({
       status: inferredForge,
       sourceBranches: new Map([['41', '9-fix-bug']]),
     });
+
     try {
       await inferredApp.set({ target: ghPr41 });
       await inferredApp.watch(['one'], 'one');
@@ -1697,11 +1781,13 @@ describe('PR/MR status lifecycle', () => {
     }
 
     const unassociatedForge = new StatusForge('github');
+
     unassociatedForge.setPR('acme/app', '41');
     const unassociatedApp = await harness({
       status: unassociatedForge,
       sourceBranches: new Map([['41', '41-fix-bug']]),
     });
+
     try {
       await unassociatedApp.set({ target: ghPr41 });
       await unassociatedApp.watch(['one'], 'one');
@@ -1718,11 +1804,13 @@ describe('PR/MR status lifecycle', () => {
 
   test('retries a failed GitHub final-merge issue read after reload, and cancels stale retries on removal or reassignment', async () => {
     const forge = new StatusForge('github');
+
     forge.setPR('acme/app', '41');
     forge.issues.set('acme/platform#9', ghOpenIssue());
     const storage = new Map<string, unknown>();
     const issue = forge.issue.bind(forge);
     const app = await harness({ status: forge, storage });
+
     try {
       await app.set({ target: ghPr41, issue_url: ghIssueUrl });
       await app.watch(['one'], 'one');
@@ -1741,6 +1829,7 @@ describe('PR/MR status lifecycle', () => {
 
     forge.issue = issue;
     const reloaded = await harness({ status: forge, storage });
+
     try {
       await settle();
       expect(forge.issueReadTargets).toEqual(['acme/platform#9']);
@@ -1760,11 +1849,13 @@ describe('PR/MR status lifecycle', () => {
 
     for (const action of ['remove', 'reassign'] as const) {
       const staleForge = new StatusForge('github');
+
       staleForge.setPR('acme/app', '41');
       staleForge.issues.set('acme/platform#9', ghOpenIssue());
       const staleStorage = new Map<string, unknown>();
       const readIssue = staleForge.issue.bind(staleForge);
       const firstRun = await harness({ status: staleForge, storage: staleStorage });
+
       try {
         await firstRun.set({ target: ghPr41, issue_url: ghIssueUrl });
         await firstRun.watch(['one'], 'one');
@@ -1788,6 +1879,7 @@ describe('PR/MR status lifecycle', () => {
 
       staleForge.issue = readIssue;
       const retryRun = await harness({ status: staleForge, storage: staleStorage });
+
       try {
         await settle();
         expect(staleForge.issueReadTargets).toEqual([]);
@@ -1800,12 +1892,14 @@ describe('PR/MR status lifecycle', () => {
 
   test('respects watch.issues, watch.lifecycle, and delivery.lifecycle for GitHub issues', async () => {
     const noIssuesForge = new StatusForge('github');
+
     noIssuesForge.setPR('acme/app', '41');
     noIssuesForge.issues.set('acme/platform#9', ghOpenIssue());
     const noIssuesApp = await harness({
       status: noIssuesForge,
       pluginOptions: { watch: { issues: false } },
     });
+
     try {
       await noIssuesApp.set({ target: ghPr41, issue_url: ghIssueUrl });
       await noIssuesApp.watch(['one'], 'one');
@@ -1820,12 +1914,14 @@ describe('PR/MR status lifecycle', () => {
     }
 
     const noLifecycleForge = new StatusForge('github');
+
     noLifecycleForge.setPR('acme/app', '41');
     noLifecycleForge.issues.set('acme/platform#9', ghOpenIssue());
     const noLifecycleApp = await harness({
       status: noLifecycleForge,
       pluginOptions: { watch: { lifecycle: false } },
     });
+
     try {
       await noLifecycleApp.set({ target: ghPr41, issue_url: ghIssueUrl });
       await noLifecycleApp.watch(['one'], 'one');
@@ -1840,12 +1936,14 @@ describe('PR/MR status lifecycle', () => {
     }
 
     const summaryForge = new StatusForge('github');
+
     summaryForge.setPR('acme/app', '41');
     summaryForge.issues.set('acme/platform#9', ghOpenIssue());
     const summaryApp = await harness({
       status: summaryForge,
       pluginOptions: { delivery: { lifecycle: 'summary' } },
     });
+
     try {
       await summaryApp.set({ target: ghPr41, issue_url: ghIssueUrl });
       await summaryApp.watch(['one'], 'one');
@@ -1855,9 +1953,11 @@ describe('PR/MR status lifecycle', () => {
       await settle();
       expect(summaryApp.synthetic).toHaveLength(2);
       const mergeSummary = await summaryApp.request();
+
       expect(mergeSummary.tools).toEqual({});
       expect(textOf(mergeSummary)).toContain(`<mr-event kind="merged" link="${ghPr41}">`);
       const issueSummary = await summaryApp.request();
+
       expect(issueSummary.tools).toEqual({});
       expect(textOf(issueSummary)).toContain(`<mr-event kind="issue-outdated" link="${ghPr41}">`);
       expect(textOf(issueSummary)).toContain(
@@ -1884,16 +1984,19 @@ describe('PR/MR status lifecycle', () => {
       },
     });
     const forge = new StatusForge();
+
     forge.set('group/a', '1', running('p1', []));
     const { app } = await watchedTargets([projectA], {
       status: forge,
       pluginOptions: { delivery: { lifecycle: 'summary' } },
     });
+
     expect((await app.feedback()).items).toEqual([]);
     forge.set('group/a', '1', running('p1', ['rspec']));
     await app.refresh();
     await settle();
     const [item] = (await app.feedback()).items;
+
     expect(item).toMatchObject({
       kind: 'ci-failed',
       pipeline: 'p1',
@@ -1903,6 +2006,7 @@ describe('PR/MR status lifecycle', () => {
     });
     // The summary sees only the forge's facts, without tools.
     const summary = await app.request();
+
     expect(summary.tools).toEqual({});
     expect(textOf(summary)).toContain(`<mr-event kind="ci-failed" link="${projectA}">`);
     expect(textOf(summary)).toContain('<mr-detail>rspec failed in stage test.</mr-detail>');
@@ -1912,6 +2016,7 @@ describe('PR/MR status lifecycle', () => {
     await app.refresh();
     await settle();
     const updates = (await app.feedback()).items;
+
     expect(updates).toHaveLength(1);
     expect(updates[0]).toMatchObject({
       title: '!1: job lint failed in its pipeline, which is still running',
@@ -1948,8 +2053,10 @@ describe('PR/MR status lifecycle', () => {
       },
     });
     const forge = new StatusForge();
+
     forge.set('group/a', '1', unread('RUNNING'));
     const { app } = await watchedTargets([projectA], { status: forge });
+
     forge.set('group/a', '1', unread('FAILED'));
     await app.refresh();
     await settle();
@@ -1967,11 +2074,13 @@ describe('PR/MR status lifecycle', () => {
 
   test('summarizes a lifecycle event from forge facts in a tool-free turn', async () => {
     const forge = new StatusForge();
+
     forge.set('group/a', '1');
     const { app } = await watchedTargets([projectA], {
       status: forge,
       pluginOptions: { delivery: { lifecycle: 'summary' } },
     });
+
     forge.set('group/a', '1', { conflicts: true });
     await app.refresh();
     await settle();
@@ -1981,6 +2090,7 @@ describe('PR/MR status lifecycle', () => {
       'Forgekeeper summarizes this merge request change without tools.',
     );
     const summary = await app.request();
+
     expect(summary.tools).toEqual({});
     expect(summary.system[0].text).toContain('change to one of their merge requests');
     expect(summary.messages).toHaveLength(1);
@@ -1989,11 +2099,13 @@ describe('PR/MR status lifecycle', () => {
     await app.cleanup();
 
     const passiveForge = new StatusForge();
+
     passiveForge.set('group/a', '1');
     const { app: passiveApp } = await watchedTargets([projectA], {
       status: passiveForge,
       pluginOptions: { delivery: { lifecycle: 'passive' } },
     });
+
     passiveForge.set('group/a', '1', { conflicts: true });
     await passiveApp.refresh();
     await settle();
@@ -2004,11 +2116,13 @@ describe('PR/MR status lifecycle', () => {
 
   test('resumes the session with an ordinary message when delivery is resume', async () => {
     const forge = new StatusForge();
+
     forge.set('group/a', '1');
     const { app } = await watchedTargets([projectA], {
       status: forge,
       pluginOptions: { delivery: { lifecycle: 'resume' } },
     });
+
     forge.set('group/a', '1', { state: 'merged' });
     await app.refresh();
     await settle();
@@ -2045,12 +2159,14 @@ describe('PR/MR status lifecycle', () => {
       ],
     ]);
     const forge = new StatusForge();
+
     forge.set('group/a', '1');
     const app = await harness({
       storage,
       status: forge,
       pluginOptions: { delivery: { reviews: 'resume' } },
     });
+
     await settle();
     expect(app.synthetic).toHaveLength(1);
     expect(app.synthetic[0].resume).toBe(true);
@@ -2067,6 +2183,7 @@ describe('PR/MR status lifecycle', () => {
       links: [],
       at: 0,
     } as FeedbackItem;
+
     expect(resumeLabel({ ...item, kind: 'merged' }, undefined)).toBe('Merged');
     expect(resumeLabel({ ...item, kind: undefined }, '!1')).toBe('New review feedback on !1');
     expect(resumeLabel({ ...item, kind: 'merged' }, '!1')).toBe('!1 merged');
@@ -2074,16 +2191,20 @@ describe('PR/MR status lifecycle', () => {
 
   test('summarizes a lifecycle event recorded in inbox mode when asked to', async () => {
     const forge = new StatusForge();
+
     forge.set('group/a', '1');
     const { app } = await watchedTargets([projectA], { status: forge });
+
     forge.set('group/a', '1', { state: 'merged' });
     await app.refresh();
     await settle();
     expect(app.passive).toEqual([]);
     const [item] = (await app.feedback()).items;
+
     await app.summarizeFeedback(item.id);
     expect(app.synthetic).toHaveLength(1);
     const summary = await app.request();
+
     expect(summary.tools).toEqual({});
     expect(textOf(summary)).toContain(`<mr-event kind="merged" link="${projectA}">`);
     await app.cleanup();
@@ -2091,8 +2212,10 @@ describe('PR/MR status lifecycle', () => {
 
   test('records no lifecycle events while monitoring is paused', async () => {
     const forge = new StatusForge();
+
     forge.set('group/a', '1');
     const { app } = await watchedTargets([projectA], { status: forge });
+
     await app.pauseFeedback(true);
     forge.set('group/a', '1', { conflicts: true });
     await app.refresh();
@@ -2103,6 +2226,7 @@ describe('PR/MR status lifecycle', () => {
 
   test('proposes retargeting a dependent target once its parent merges, when enabled', async () => {
     const forge = new StatusForge();
+
     forge.set('group/a', '1');
     forge.set('group/a', '2', { targetBranch: 'branch-1' });
     const { app } = await watchedTargets([projectA, child], {
@@ -2111,6 +2235,7 @@ describe('PR/MR status lifecycle', () => {
         lifecycleExecution: { parentMerged: { mode: 'prepare', actions: ['retarget'] } },
       },
     });
+
     forge.set('group/a', '1', { state: 'merged' });
     await app.refresh();
     await settle();
@@ -2127,6 +2252,7 @@ describe('PR/MR status lifecycle', () => {
   test('leaves out targets that the session drops while it reads their dependents', async () => {
     for (const dropped of [projectA, child]) {
       const forge = new StatusForge();
+
       forge.set('group/a', '1');
       forge.set('group/a', '2', { targetBranch: 'branch-1' });
       const { app } = await watchedTargets([projectA, child], {
@@ -2140,6 +2266,7 @@ describe('PR/MR status lifecycle', () => {
       const release = deferred();
       const lookup = forge.findByNumber.bind(forge);
       let reads = 0;
+
       forge.findByNumber = async (projects, number) => {
         if (number === '2' && ++reads === 2) {
           reading.resolve();
@@ -2156,6 +2283,7 @@ describe('PR/MR status lifecycle', () => {
       release.resolve();
       await settle();
       const items = (await app.feedback()).items;
+
       if (dropped === projectA) expect(items).toEqual([]);
       else {
         expect(items).toMatchObject([{ kind: 'merged', url: projectA }]);
@@ -2168,9 +2296,11 @@ describe('PR/MR status lifecycle', () => {
 
   test('only describes the dependents by default', async () => {
     const forge = new StatusForge();
+
     forge.set('group/a', '1');
     forge.set('group/a', '2', { targetBranch: 'branch-1' });
     const { app } = await watchedTargets([projectA, child], { status: forge });
+
     forge.set('group/a', '1', { state: 'merged' });
     await app.refresh();
     await settle();
@@ -2182,6 +2312,7 @@ describe('PR/MR status lifecycle', () => {
 
   test('does not propose retargets when enabled only after the merge', async () => {
     const forge = new StatusForge();
+
     forge.set('group/a', '1', { state: 'merged' });
     forge.set('group/a', '2', { targetBranch: 'branch-1' });
     const record = (iid: string, overrides: Record<string, unknown>) => ({
@@ -2213,6 +2344,7 @@ describe('PR/MR status lifecycle', () => {
     ]);
     // Preparing was enabled after the merge, which nothing polls anymore.
     const app = await harness({ storage, status: forge, pluginOptions: preparing });
+
     await settle();
     expect((await app.feedback()).items).toMatchObject([
       { id, kind: 'merged', at: 5, details: ['!2 builds on !1: it targets branch-1.'] },
@@ -2244,6 +2376,7 @@ describe('PR/MR status lifecycle', () => {
       ...overrides,
     });
     const id = JSON.stringify(['one', projectA, 'merged']);
+
     storage.set('sessions/one', { targets: targets.map((url) => ({ url })) });
     storage.set(
       lifecycleRecord(projectA),
@@ -2254,6 +2387,7 @@ describe('PR/MR status lifecycle', () => {
       record('2', { targetBranch: 'branch-1', parent: projectA }),
     );
     const forge = new StatusForge();
+
     forge.set('group/a', '1', { state: 'merged' });
     forge.set('group/a', '2', { targetBranch: 'branch-1' });
     return { storage, forge, id };
@@ -2271,6 +2405,7 @@ describe('PR/MR status lifecycle', () => {
       status: forge,
       pluginOptions: { lifecycleExecution: { parentMerged: { mode: 'notify' } } },
     });
+
     await settle();
     expect((await app.feedback()).items).toMatchObject([
       { kind: 'merged', details: ['!2 builds on !1: it targets branch-1.'] },
@@ -2282,9 +2417,11 @@ describe('PR/MR status lifecycle', () => {
     // The child's record outlives its removal from the targets.
     const { storage, forge } = mergedStack([projectA]);
     const app = await harness({ storage, status: forge, pluginOptions: preparing });
+
     await settle();
     expect(storage.has(lifecycleRecord(child))).toBe(true);
     const [item] = (await app.feedback()).items;
+
     expect(item).toMatchObject({ kind: 'merged' });
     expect(item.details).toBeUndefined();
     await app.cleanup();
@@ -2293,8 +2430,10 @@ describe('PR/MR status lifecycle', () => {
   test('reads the dependent again, so one GitLab already retargeted gets no proposal', async () => {
     // GitLab retargets dependents itself when the merge deletes the branch.
     const { storage, forge } = mergedStack([projectA, child]);
+
     forge.set('group/a', '2', { targetBranch: 'main' });
     const app = await harness({ storage, status: forge, pluginOptions: preparing });
+
     await settle();
     expect((await app.feedback()).items).toMatchObject([
       { kind: 'merged', details: ['!2 already targets main.'] },
@@ -2313,6 +2452,7 @@ describe('PR/MR status lifecycle', () => {
         lifecycleExecution: { parentMerged: { mode: 'apply', actions: ['retarget'] } },
       },
     });
+
     await settle();
     expect(forge.requests.get('group/a!2')?.targetBranch).toBe('branch-1');
     expect((await app.feedback()).items).toMatchObject([
@@ -2337,8 +2477,10 @@ describe('PR/MR status lifecycle', () => {
       status: forge,
       pluginOptions: { delivery: { lifecycle: 'summary' } },
     });
+
     await settle();
     const [item] = (await app.feedback()).items;
+
     expect(item).toMatchObject({ kind: 'merged' });
     expect(item.delivery).toBeUndefined();
     expect(app.passive).toEqual([]);
@@ -2368,12 +2510,14 @@ describe('PR/MR status lifecycle', () => {
       ],
     ]);
     const forge = new StatusForge();
+
     forge.set('group/a', '1');
     const off = await harness({
       storage,
       status: forge,
       pluginOptions: { delivery: { reviews: 'inbox', lifecycle: 'summary' } },
     });
+
     await settle();
     expect(off.passive).toEqual([]);
     // It waits, undelivered, rather than counting as delivered.
@@ -2385,6 +2529,7 @@ describe('PR/MR status lifecycle', () => {
       status: forge,
       pluginOptions: { delivery: { reviews: 'summary' } },
     });
+
     await settle();
     expect(on.synthetic).toHaveLength(1);
     await on.cleanup();
@@ -2397,6 +2542,7 @@ describe('PR/MR status lifecycle', () => {
         lifecycleExecution: { parentMerged: { mode: 'prepare', actions: ['push'] } },
       },
     });
+
     await settle();
     expect(app.notices()).toContainEqual(
       expect.objectContaining({
@@ -2414,6 +2560,7 @@ describe('PR/MR status lifecycle', () => {
       status: new StatusForge(),
       pluginOptions: { status: false, delivery: { reviews: 'invalid' } },
     });
+
     await settle();
     expect(app.notices()).toContainEqual(
       expect.objectContaining({
@@ -2426,10 +2573,12 @@ describe('PR/MR status lifecycle', () => {
 
   test('keeps updates across a reload until a finished lookup shows them stale', async () => {
     const { app, reader } = await watchedFeedback();
+
     await app.refresh();
     await settle();
     await app.cleanup();
     const forge = new StatusForge();
+
     forge.set('group/a', '1');
     forge.gated = true;
     const reloaded = await harness({
@@ -2438,6 +2587,7 @@ describe('PR/MR status lifecycle', () => {
       feedback: reader.read,
       now: reader.now,
     });
+
     await reloaded.watch(['one'], 'one');
     await settle();
     // The lookup is still running, so the targets aren't known yet.
@@ -2450,6 +2600,7 @@ describe('PR/MR status lifecycle', () => {
 
   test('records passive review feedback without admitting a session message', async () => {
     const { app } = await watchedFeedback({ pluginOptions: { delivery: { reviews: 'passive' } } });
+
     await app.refresh();
     await settle();
     expect(app.syntheticStarted()).toBe(0);

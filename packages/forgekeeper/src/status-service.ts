@@ -127,6 +127,7 @@ export function createStatusService(options: StatusServiceOptions) {
     if (feedbackPaused) return false;
 
     const lookup = store.get(key).lookup;
+
     if (options.automated) {
       if (targets(key, lookup).some((request) => automatedReview(request)?.state === 'running'))
         return true;
@@ -162,6 +163,7 @@ export function createStatusService(options: StatusServiceOptions) {
           targets(key, store.get(key).lookup).some((request) => request.state === 'opened'))) ||
       (live.length > 0 && (live.some((lease) => lease.visible) || unknown(key) || needsWatch(key)));
     const release = holds.get(key);
+
     if (wanted && !release) holds.set(key, store.acquire(key));
     else if (!wanted && release) {
       release();
@@ -202,16 +204,19 @@ export function createStatusService(options: StatusServiceOptions) {
       if (failedUrls.has(url)) return true;
 
       const ref = parseUrl(url);
+
       return !!ref && failedRefs.some((candidate) => sameRef(candidate, ref));
     };
 
     const freshApprovals = failed.length
       ? current.filter((request) => !isFailed(request.url))
       : current;
+
     if (!feedbackPaused && options.lifecycle && current.length) {
       const unavailable = new Set(
         current.filter((request) => isFailed(request.url)).map((request) => request.url),
       );
+
       track(options.lifecycle.observe(key, current, unavailable).catch(report));
     }
 
@@ -230,8 +235,10 @@ export function createStatusService(options: StatusServiceOptions) {
 
   function sweep() {
     const at = now();
+
     for (const key of new Set([...leases.keys(), ...holds.keys()])) {
       const clients = leases.get(key);
+
       for (const [clientID, lease] of clients ?? [])
         if (lease.until <= at) clients?.delete(clientID);
       if (clients?.size === 0) leases.delete(key);
@@ -251,6 +258,7 @@ export function createStatusService(options: StatusServiceOptions) {
 
   function forget(clientID: string, keep: ReadonlySet<string> = new Set()) {
     const changed: string[] = [];
+
     for (const [key, clients] of leases) {
       if (keep.has(key) || !clients.delete(clientID)) continue;
       if (clients.size === 0) leases.delete(key);
@@ -267,6 +275,7 @@ export function createStatusService(options: StatusServiceOptions) {
     },
     discover(keys: string[]) {
       const changed = new Set([...discovered, ...keys]);
+
       discovered = new Set(keys);
       for (const key of changed) sync(key);
     },
@@ -276,8 +285,10 @@ export function createStatusService(options: StatusServiceOptions) {
       const listed = new Set(keys);
       const changed = new Set([...forget(clientID, listed), ...listed]);
       const until = now() + leaseTime;
+
       for (const key of listed) {
         const clients = leases.get(key) ?? new Map<string, Lease>();
+
         leases.set(key, clients);
         clients.set(clientID, { until, visible: key === visible });
       }
@@ -348,6 +359,7 @@ export function createStatusService(options: StatusServiceOptions) {
       if (wait <= 0 || tasks.size === 0) return;
 
       let timer: unknown;
+
       await Promise.race([
         Promise.allSettled([...tasks]),
         new Promise<void>((resolve) => (timer = setTimer(resolve, wait))),

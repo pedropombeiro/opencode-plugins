@@ -26,6 +26,7 @@ export function cableSocket(url: string, credential: string, origin: string): Ca
     onclose: null,
     onresponse: null,
   };
+
   ws.onopen = () => {
     opened = true;
   };
@@ -45,6 +46,7 @@ export function cableSocket(url: string, credential: string, origin: string): Ca
 
     probing = true;
     const endpoint = new URL(url);
+
     endpoint.protocol = endpoint.protocol === 'wss:' ? 'https:' : 'http:';
     try {
       const response = await fetch(endpoint, {
@@ -59,6 +61,7 @@ export function cableSocket(url: string, credential: string, origin: string): Ca
           'Sec-WebSocket-Protocol': 'actioncable-v1-json',
         },
       });
+
       try {
         if (!abort.signal.aborted) socket.onresponse?.(response.status, response.headers);
       } finally {

@@ -37,6 +37,7 @@ function harness() {
     setTimer: (callback) => timers.push(callback),
     clearTimer: () => {},
   });
+
   return {
     client,
     watches,
@@ -62,6 +63,7 @@ describe('createStatusClient', () => {
       onChange: () => changes++,
       setTimer: (callback) => timers.push(callback),
     });
+
     client.show({ directory: '/repo', key: 'one' });
     await flush();
     client.dispose();
@@ -73,6 +75,7 @@ describe('createStatusClient', () => {
 
   test("moves a session's lease when the session moves to another directory", async () => {
     const app = harness();
+
     app.statuses.set('/a', { ses_1: found('1') });
     app.client.show({ directory: '/a', key: 'ses_1' });
     await app.settle();
@@ -101,6 +104,7 @@ describe('createStatusClient', () => {
 
   test("keeps each directory's home status, which is not a session", async () => {
     const app = harness();
+
     app.client.show({ directory: '/a', key: HOME });
     app.client.show({ directory: '/b', key: HOME });
     await app.settle();
@@ -115,6 +119,7 @@ describe('createStatusClient', () => {
 
   test("follows each directory's own status setting", async () => {
     const app = harness();
+
     app.enabled.set('/off', false);
     app.client.show({ directory: '/off', key: 'ses_1' });
     app.client.show({ directory: '/on', key: 'ses_2' });
@@ -131,6 +136,7 @@ describe('createStatusClient', () => {
 
   test('keeps the last status, marked stale, while the server is unavailable, and retries', async () => {
     const app = harness();
+
     app.statuses.set('/a', { ses_1: found('1') });
     app.client.show({ directory: '/a', key: 'ses_1' });
     await app.settle();
@@ -163,6 +169,7 @@ describe('createStatusClient', () => {
       release: async () => {},
       onChange: () => {},
     });
+
     client.show({ directory: '/gh', key: 'ses_1' });
     await flush();
     expect(client.forge('/gh')).toBe('github');
@@ -177,6 +184,7 @@ describe('createStatusClient', () => {
   test('keeps whether a failure concerns explicit targets while the server is unavailable', async () => {
     const app = harness();
     const error = { kind: 'auth' as const, message: 'GitLab authentication failed', at: 0 };
+
     app.statuses.set('/a', {
       ses_1: { loading: false, error, targeted: true },
       ses_2: { loading: false, error },
@@ -201,9 +209,11 @@ describe('createStatusClient', () => {
       onChange: () => {},
     });
     const place = { directory: '/a', key: 'ses_1' };
+
     client.show(place);
     await flush();
     const done = { ...found('1'), revision: 12 };
+
     client.receive('/a', 'ses_1', done);
     answer({ enabled: true, statuses: { ses_1: { loading: true, revision: 11 } } });
     await flush();
@@ -217,6 +227,7 @@ describe('createStatusClient', () => {
 
   test("ignores status events for keys it hasn't shown, and releases its leases", async () => {
     const app = harness();
+
     app.client.show({ directory: '/a', key: 'ses_1' });
     await app.settle();
     app.client.receive('/a', 'ses_2', found('2'));

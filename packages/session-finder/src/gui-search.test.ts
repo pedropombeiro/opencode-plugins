@@ -13,11 +13,13 @@ function setup() {
   const search = createDesktopSearch(
     (request, signal) => {
       const { promise, resolve, reject } = Promise.withResolvers<Result>();
+
       calls.push({ ...request, signal, complete: resolve, fail: reject });
       return promise;
     },
     (state) => states.push(state),
   );
+
   return { search, calls, states };
 }
 
@@ -48,6 +50,7 @@ function result(...ids: string[]): Result {
 test('shows title matches while searching, then keeps them first in the full results', async () => {
   const { search, states, calls } = setup();
   const pending = search.run(' term ');
+
   await Promise.resolve();
   expect(calls[0]).toMatchObject({ query: 'term', limit: 30 });
   expect(calls[1]).toMatchObject({ query: 'term', limit: 30, titles: true });
@@ -65,8 +68,10 @@ test('shows title matches while searching, then keeps them first in the full res
 test('cancels both search requests and ignores late responses', async () => {
   const { search, states, calls } = setup();
   const stale = search.run('old');
+
   await Promise.resolve();
   const fresh = search.run('new');
+
   await Promise.resolve();
   expect(calls.slice(0, 2).map(({ signal }) => signal.aborted)).toEqual([true, true]);
   calls[1].complete(result('old title'));
@@ -85,6 +90,7 @@ test('cancels both search requests and ignores late responses', async () => {
 test('shows the RPC error without dropping available title matches', async () => {
   const { search, states, calls } = setup();
   const pending = search.run('term');
+
   await Promise.resolve();
   calls[1].complete(result('title'));
   await Bun.sleep(0);

@@ -121,6 +121,7 @@ export function createReviewAutomation(host: AutomationHost) {
     record.execution ? providerOf(record).exists(record) : host.exists(record.item.sessionID);
   const outcomeOf = async (claim: ExecutionClaim) => {
     const record = await host.read(claim.batch);
+
     return record?.execution && sameAttempt(claim, record)
       ? providerOf(record).outcome(record)
       : host.outcome(claim);
@@ -128,12 +129,14 @@ export function createReviewAutomation(host: AutomationHost) {
 
   const ruleReviewers = (item: FeedbackItem) => {
     const ref = host.ref(item.url);
+
     return ref ? automationReviewers(host.rules, ref) : [];
   };
 
   // Whether a rule lets the update start a turn on its own.
   const ruleCovers = (item: FeedbackItem) => {
     const ref = host.ref(item.url);
+
     if (!ref) return false;
     if (isJobFailure(item)) return investigatesJobs(host.rules, ref);
 
@@ -153,20 +156,24 @@ export function createReviewAutomation(host: AutomationHost) {
     rules: readonly AutomationRule[],
   ): { reviewers?: string[]; tagged?: string[] } => {
     const ref = host.ref(item.url);
+
     if (!manual) return { reviewers: ref ? automationReviewers(rules, ref) : [] };
 
     const tagged = ref ? restrictedReviewers(host.rules, ref) : [];
+
     return tagged.length ? { tagged } : {};
   };
 
   const readFindings = (item: FeedbackItem, manual: boolean, rules: readonly AutomationRule[]) => {
     const policy = findingsPolicy(item, manual, rules);
+
     return host.findings(item, policy.reviewers, policy.tagged);
   };
 
   const readApprovals = (item: FeedbackItem, rules: readonly AutomationRule[]) => {
     if (!host.approvals) throw new Error('Approval automation is unavailable');
     const ref = host.ref(item.url);
+
     return host.approvals(item, ref ? automationReviewers(rules, ref) : []);
   };
 
@@ -189,9 +196,11 @@ export function createReviewAutomation(host: AutomationHost) {
       (isJobFailure(item)
         ? investigationModels(rules, ref)
         : allowedModelsFor(rules, ref, findings));
+
     if (!allowed) return undefined;
 
     const refusal = modelRefusal(allowed, await host.model(item.sessionID), 'act');
+
     if (refusal) throw new Ineligible(refusal);
     return allowed;
   }
@@ -214,6 +223,7 @@ export function createReviewAutomation(host: AutomationHost) {
   ): Promise<AutomationRecord | undefined> {
     for (let retry = 0; retry < 3; retry++) {
       const current = await host.read(record.batch);
+
       if (
         !current ||
         current.messageID !== record.messageID ||
@@ -223,6 +233,7 @@ export function createReviewAutomation(host: AutomationHost) {
         return undefined;
 
       const next: AutomationRecord = { ...current, state, at: now() };
+
       if (reason) next.reason = reason;
       else delete next.reason;
       if (!(await (options.release ? host.finish(next, current) : host.save(next, current))))
@@ -242,6 +253,7 @@ export function createReviewAutomation(host: AutomationHost) {
   // records its outcome itself.
   async function settleUnclaimed(record: AutomationRecord, state: AutomationState, reason: string) {
     const claim = await host.claim.read(record.item.url).catch(() => undefined);
+
     if (sameAttempt(claim, record)) return;
 
     await transitionAttempt(record, state, reason, { from: 'queued' });
@@ -254,6 +266,7 @@ export function createReviewAutomation(host: AutomationHost) {
     if (record.state !== 'queued' && record.state !== 'running') return;
 
     const linked = record.execution;
+
     if (
       record.state === 'running' &&
       linked?.stage === 'submitting' &&
@@ -276,10 +289,12 @@ export function createReviewAutomation(host: AutomationHost) {
   // always stays. Returns what still holds the PR/MR.
   async function reconcileClaim(url: string, force = false): Promise<ClaimHolder> {
     const claim = await host.claim.read(url);
+
     if (!claim) return 'free';
 
     const owner = await host.read(claim.batch);
     const attempt = sameAttempt(claim, owner) ? owner : undefined;
+
     // A deleted session runs nothing, so its attempt ends and its claim goes.
     // A linked session runs the turn, so it's the one that counts.
     if (!(await (attempt ? executionExists(attempt) : host.exists(claim.sessionID)))) {
@@ -292,9 +307,11 @@ export function createReviewAutomation(host: AutomationHost) {
     if (attempt?.state === 'queued' || attempt?.state === 'running') return 'live';
 
     const outcome = await outcomeOf(claim);
+
     if (outcome === 'running') return 'running';
 
     const unstarted = attempt?.state === 'failed' && attempt.startedAt === undefined;
+
     if (
       !force &&
       outcome !== 'completed' &&
@@ -309,12 +326,14 @@ export function createReviewAutomation(host: AutomationHost) {
 
   async function isQueuedAttempt(record: AutomationRecord) {
     const current = await host.read(record.batch);
+
     return current?.state === 'queued' && current.messageID === record.messageID;
   }
 
   async function assertPendingInboxItem(item: FeedbackItem) {
     if (host.closing()) throw new Error('The plugin stopped');
     const state = await host.inbox();
+
     if (state.paused) throw new Error('Feedback monitoring is paused');
     if (!state.items.some((entry) => sameUpdate(entry, item)))
       throw new Error('The update was acknowledged or is no longer in the inbox');
@@ -323,6 +342,7 @@ export function createReviewAutomation(host: AutomationHost) {
   // Why the item's session doesn't own the PR/MR, or undefined when it does.
   async function ownershipConflictReason(item: FeedbackItem): Promise<string | undefined> {
     const sessions = [...new Set(await host.associations(item.url))];
+
     if (sessions.length !== 1 || sessions[0] !== item.sessionID)
       return `Expected exactly one associated session; found ${sessions.length}. Automatic action is skipped for this batch.`;
   }
@@ -337,6 +357,7 @@ export function createReviewAutomation(host: AutomationHost) {
     const batch = automationBatch(item);
     const attempt = (previous?.attempt ?? 0) + 1;
     const messageID = preparationMessageID(batch, attempt);
+
     return persistAutomationStatus(
       {
         batch,
@@ -360,6 +381,7 @@ export function createReviewAutomation(host: AutomationHost) {
   ): Promise<PreparedExecution | { skip: string }> {
     await assertPendingInboxItem(record.item);
     const conflict = await ownershipConflictReason(record.item);
+
     if (conflict) return { skip: conflict };
 
     if (isApproval(record.item) && host.watchesApproval && !host.watchesApproval(record.item))
@@ -373,10 +395,12 @@ export function createReviewAutomation(host: AutomationHost) {
       !record.manual || isApproval(record.item),
     );
     let prepared: Omit<PreparedExecution, 'placement'>;
+
     if (isJobFailure(record.item)) {
       const models = await assertAllowedModel(record.item, rules);
       const failures = await host.failures(record.item);
       const prompt = investigationPrompt(record.item.url, failures);
+
       prepared = {
         digest: failuresDigest(failures.jobs),
         text: prompt.text,
@@ -386,12 +410,14 @@ export function createReviewAutomation(host: AutomationHost) {
       };
     } else if (isApproval(record.item)) {
       const { request, approvers } = await readApprovals(record.item, rules);
+
       if (!approvers.length)
         return { skip: 'No active approval from authorized non-human reviewers.' };
 
       const models = await assertAllowedModel(record.item, rules, approvers);
       const statusApprovers = approversOf(request).length ? approversOf(request) : approvers;
       const prompt = approvalPrompt(request, statusApprovers);
+
       prepared = {
         digest: approvalDigest(approvers),
         readiness: readinessDigest(request, statusApprovers),
@@ -401,15 +427,18 @@ export function createReviewAutomation(host: AutomationHost) {
       };
     } else if (isMergeBlocked(record.item)) {
       const { request, discussions, complete } = await readUnblock(record.item);
+
       if (!discussions.length)
         return { skip: 'No unresolved discussions are blocking this merge.' };
 
       const eligible = discussions.filter((thread) => !thread.incomplete && thread.notes.length);
+
       if (!request.headSha || !eligible.length)
         return { skip: 'Could not verify the current head and complete replies of any thread.' };
 
       const statusApprovers = approversOf(request);
       const prompt = unblockPrompt(request, statusApprovers, discussions, complete);
+
       prepared = {
         digest: discussionsDigest(discussions),
         reviewedThreads: {
@@ -427,11 +456,13 @@ export function createReviewAutomation(host: AutomationHost) {
     } else {
       const policy = findingsPolicy(record.item, !!record.manual, rules);
       const findings = await host.findings(record.item, policy.reviewers, policy.tagged);
+
       if (!findings.length)
         return { skip: 'No current unresolved findings from authorized reviewers.' };
 
       const models = await assertAllowedModel(record.item, rules, findings);
       const prompt = preparationPrompt(record.item.url, findings);
+
       prepared = {
         digest: findingsDigest(findings),
         text: prompt.text,
@@ -456,6 +487,7 @@ export function createReviewAutomation(host: AutomationHost) {
       if (host.closing()) return undefined;
 
       const current = await host.read(record.batch);
+
       if (current?.state !== 'queued' || current.messageID !== record.messageID) return undefined;
       if (now() - current.item.at >= INVESTIGATION_QUIET_TIME) return current;
       // A failed read only means waiting out the quiet time.
@@ -475,6 +507,7 @@ export function createReviewAutomation(host: AutomationHost) {
     if (!(await isQueuedAttempt(record))) return undefined;
 
     const conflict = await ownershipConflictReason(record.item);
+
     if (conflict) {
       await transitionAttempt(record, 'skipped', conflict);
       return undefined;
@@ -484,6 +517,7 @@ export function createReviewAutomation(host: AutomationHost) {
       record.item,
       !record.manual || isApproval(record.item),
     );
+
     // The owning checkout moved, so the attempt waits where it now runs.
     if (placement !== prepared.placement) return 'replaced';
 
@@ -492,6 +526,7 @@ export function createReviewAutomation(host: AutomationHost) {
     // failed, mustn't keep later feedback from running.
     await reconcileClaim(record.item.url).catch(() => undefined);
     const current = await host.read(record.batch);
+
     if (current?.state !== 'queued' || current.messageID !== record.messageID) return undefined;
     if (current.item.id !== record.item.id) return 'replaced';
 
@@ -506,8 +541,10 @@ export function createReviewAutomation(host: AutomationHost) {
       ...(prepared.readiness ? { readiness: prepared.readiness } : {}),
       ...(placement === 'environment' ? { placement } : {}),
     };
+
     if (placement === 'environment') {
       const provider = environmentProvider(host.environments);
+
       running.execution = {
         stage: 'provisioning',
         provider: provider.id,
@@ -520,6 +557,7 @@ export function createReviewAutomation(host: AutomationHost) {
       // The stored attempt changed, rather than another execution holding
       // the PR/MR: a later failure replaced its update.
       const latest = await host.read(record.batch);
+
       if (
         latest?.state === 'queued' &&
         latest.messageID === record.messageID &&
@@ -540,9 +578,11 @@ export function createReviewAutomation(host: AutomationHost) {
     admitting();
     await host.status(running.item, running);
     const submittedAt = now();
+
     if (!(await submitPrompt(running, () => host.submit(running, prepared.text)))) return undefined;
 
     const currentAfter = await host.read(running.batch);
+
     if (
       currentAfter &&
       currentAfter.state === 'running' &&
@@ -550,6 +590,7 @@ export function createReviewAutomation(host: AutomationHost) {
       currentAfter.submittedAt === undefined
     ) {
       const saved = { ...currentAfter, submittedAt };
+
       if (await host.save(saved, currentAfter)) return saved;
     }
 
@@ -573,6 +614,7 @@ export function createReviewAutomation(host: AutomationHost) {
     const save = async (change: (current: AutomationRecord) => AutomationRecord) => {
       for (let retry = 0; retry < 3; retry++) {
         const current = await host.read(stored.batch);
+
         if (
           !current ||
           JSON.stringify({ ...current, item: stored.item }) !== JSON.stringify(stored) ||
@@ -581,6 +623,7 @@ export function createReviewAutomation(host: AutomationHost) {
         )
           throw new Error('Review automation changed while preparing its environment');
         const next = change(current);
+
         if (await host.save(next, current)) return (stored = next);
       }
 
@@ -612,6 +655,7 @@ export function createReviewAutomation(host: AutomationHost) {
         });
       stored = await provider.provision(stored, update);
       const { execution } = stored;
+
       if (execution?.stage !== 'provisioning')
         throw new Error("The execution environment wasn't prepared");
       const next: LinkedRecord = {
@@ -623,11 +667,14 @@ export function createReviewAutomation(host: AutomationHost) {
           prompt: formatAutomationPrompt(prepared),
         },
       };
+
       if (prepared.models) next.models = prepared.models;
       await providerOf(next).verify(next);
       const latest = await host.read(stored.batch);
+
       await assertPendingInboxItem(latest?.item ?? stored.item);
       const conflict = await ownershipConflictReason(stored.item);
+
       if (conflict) throw new Error(conflict);
       await save((current) => ({ ...next, item: current.item }));
     } catch (error) {
@@ -637,6 +684,7 @@ export function createReviewAutomation(host: AutomationHost) {
         release: !(error instanceof EnvironmentUncertain),
       });
       const ended = await host.read(stored.batch).catch(() => undefined);
+
       if (ended?.execution) await host.notify?.(ended, 'ended').catch(() => {});
       return undefined;
     }
@@ -655,6 +703,7 @@ export function createReviewAutomation(host: AutomationHost) {
     } catch (error) {
       if (!(error instanceof PromptRefused)) throw error;
       const ended = await transitionAttempt(record, 'failed', error.message, { release: true });
+
       if (ended?.execution) await host.notify?.(ended, 'ended').catch(() => {});
       return false;
     }
@@ -668,9 +717,11 @@ export function createReviewAutomation(host: AutomationHost) {
     pending: number,
   ): Promise<'running' | 'pending' | 'over'> {
     const current = await host.read(record.batch);
+
     if (current?.state !== 'running' || current.messageID !== record.messageID) return 'over';
 
     const claim = await host.claim.read(record.item.url);
+
     if (!claim || !sameAttempt(claim, record)) {
       await transitionAttempt(
         record,
@@ -681,6 +732,7 @@ export function createReviewAutomation(host: AutomationHost) {
     }
 
     const outcome = await outcomeOf(claim);
+
     if (outcome === 'running') return 'running';
     if (outcome === 'pending' && pending < ADMISSION_CHECKS) return 'pending';
 
@@ -709,6 +761,7 @@ export function createReviewAutomation(host: AutomationHost) {
     const turnDescription = (): string => {
       if (outcome === 'failed') {
         let kind = 'coding';
+
         if (isJobFailure(record.item)) kind = 'investigation';
         else if (isApproval(record.item)) kind = 'approval follow-up';
         else if (isMergeBlocked(record.item)) kind = 'merge-unblock follow-up';
@@ -739,6 +792,7 @@ export function createReviewAutomation(host: AutomationHost) {
   // can't reach the owning session's inbox, so the owner's instance does.
   async function linkedEnded(record: AutomationRecord) {
     const ended = await host.read(record.batch);
+
     if (!ended || ended.messageID !== record.messageID || !ended.execution) return;
     if (ended.state === 'queued' || ended.state === 'running') return;
 
@@ -753,6 +807,7 @@ export function createReviewAutomation(host: AutomationHost) {
   // is retried a few times before the attempt fails.
   async function monitorExecution(record: AutomationRecord) {
     const stored = await host.read(record.batch);
+
     if (
       stored?.state === 'running' &&
       stored.messageID === record.messageID &&
@@ -760,6 +815,7 @@ export function createReviewAutomation(host: AutomationHost) {
     ) {
       await providerOf(stored).recover(stored);
       const prepared = await prepareExecution(stored);
+
       if ('skip' in prepared) {
         await transitionAttempt(stored, 'failed', prepared.skip, { release: true });
         return;
@@ -786,6 +842,7 @@ export function createReviewAutomation(host: AutomationHost) {
       }
 
       const resumed = await submitLinked(stored, prepared, () => {});
+
       if (resumed) await monitorExecution(resumed);
       return;
     }
@@ -799,6 +856,7 @@ export function createReviewAutomation(host: AutomationHost) {
         if (host.closing()) return;
 
         const state = await checkExecution(record, pending);
+
         if (state === 'over') {
           if (record.execution) await linkedEnded(record);
           return;
@@ -824,15 +882,18 @@ export function createReviewAutomation(host: AutomationHost) {
     const validation = await host
       .validate(record.item, isApproval(record.item))
       .catch(() => undefined);
+
     if (validation?.placement !== 'environment') return record;
 
     const placed: AutomationRecord = { ...record, placement: 'environment' };
+
     return (await host.save(placed, record)) ? placed : record;
   }
 
   async function execute(queued: AutomationRecord) {
     let admitted = false;
     let record = queued;
+
     try {
       record = await placeManual(record);
       // A later failure that replaces a failed-job batch's update before the
@@ -840,6 +901,7 @@ export function createReviewAutomation(host: AutomationHost) {
       for (;;) {
         if (isJobFailure(record.item)) {
           const quiet = await awaitQuietPipeline(record);
+
           if (!quiet) return;
 
           record = quiet;
@@ -848,12 +910,15 @@ export function createReviewAutomation(host: AutomationHost) {
         // A turn in a worktree doesn't wait for the owning session.
         if (record.placement !== 'environment') await host.wait(record.item.sessionID);
         const current = await host.read(record.batch);
+
         if (current?.state !== 'queued' || current.messageID !== record.messageID) return;
 
         const replaced = current.item.id !== record.item.id;
+
         record = current;
         if (replaced) continue;
         const prepared = await prepareExecution(record);
+
         if ('skip' in prepared) {
           await settleUnclaimed(record, 'skipped', prepared.skip);
           return;
@@ -861,6 +926,7 @@ export function createReviewAutomation(host: AutomationHost) {
 
         if (prepared.placement !== (record.placement ?? 'session')) {
           const moved: AutomationRecord = { ...record, placement: prepared.placement };
+
           if (prepared.placement === 'session') delete moved.placement;
           if (!(await host.save(moved, record))) return;
 
@@ -869,6 +935,7 @@ export function createReviewAutomation(host: AutomationHost) {
         }
 
         const running = await submitExecution(record, prepared, () => (admitted = true));
+
         if (running === 'replaced') continue;
         if (running) await monitorExecution(running);
         return;
@@ -877,6 +944,7 @@ export function createReviewAutomation(host: AutomationHost) {
       if (host.closing()) return;
 
       const reason = `${message(error)}${admitted ? ' Inspect the session before retrying.' : ''}`;
+
       if (admitted) await transitionAttempt(record, 'failed', reason);
       else
         await settleUnclaimed(record, error instanceof Ineligible ? 'skipped' : 'failed', reason);
@@ -902,6 +970,7 @@ export function createReviewAutomation(host: AutomationHost) {
     const task = work()
       .catch(host.error)
       .finally(() => tasks.delete(batch));
+
     tasks.set(batch, task);
   };
 
@@ -917,14 +986,17 @@ export function createReviewAutomation(host: AutomationHost) {
     // inbox retries, while session ownership can't be established.
     async selectAutomatic(item: FeedbackItem): Promise<boolean> {
       const allowed = !!item.automationAllowed && ruleCovers(item);
+
       // A failed-job update can replace one of a batch that already exists,
       // such as a manual investigation on a project without a rule, so its
       // batch is looked up before the rule decides about a new one.
       if (!allowed && !isJobFailure(item)) return false;
 
       const batch = automationBatch(item);
+
       return queue.run(batch, async () => {
         let existing = await host.read(batch);
+
         if (!existing && !allowed) return false;
 
         // A later failure in a pipeline batch whose turn hasn't reached its
@@ -939,6 +1011,7 @@ export function createReviewAutomation(host: AutomationHost) {
           item.at >= existing.item.at
         ) {
           const updated = { ...existing, item };
+
           if (await host.save(updated, existing)) existing = updated;
         }
 
@@ -952,6 +1025,7 @@ export function createReviewAutomation(host: AutomationHost) {
         // Stored before reading findings, which can fail, so an ambiguous
         // batch stays skipped even if the other association goes away.
         const conflict = await ownershipConflictReason(item);
+
         if (conflict) {
           await startAttempt(item, undefined, { manual: false, skip: conflict });
           return false;
@@ -962,6 +1036,7 @@ export function createReviewAutomation(host: AutomationHost) {
         // gets its normal delivery right away. The rules that apply to the
         // PR/MR's author decide whose findings count.
         let validation: Validation;
+
         try {
           validation = await host.validate(item, true);
           if (isJobFailure(item)) await assertAllowedModel(item, validation.rules);
@@ -972,9 +1047,11 @@ export function createReviewAutomation(host: AutomationHost) {
         }
 
         const { rules, placement } = validation;
+
         if (isJobFailure(item)) {
           // The failed jobs are read once the pipeline goes quiet.
           const record = await startAttempt(item, undefined, { manual: false, placement });
+
           if (record) resume(record);
           return true;
         }
@@ -989,6 +1066,7 @@ export function createReviewAutomation(host: AutomationHost) {
           }
 
           let approval: ApprovalContext;
+
           try {
             approval = await readApprovals(item, rules);
           } catch (error) {
@@ -1014,11 +1092,13 @@ export function createReviewAutomation(host: AutomationHost) {
           }
 
           const record = await startAttempt(item, undefined, { manual: false, placement });
+
           if (record) resume(record);
           return true;
         }
 
         const findings = await readFindings(item, false, rules);
+
         if (!findings.length) {
           await startAttempt(item, undefined, {
             manual: false,
@@ -1036,6 +1116,7 @@ export function createReviewAutomation(host: AutomationHost) {
         }
 
         const record = await startAttempt(item, undefined, { manual: false, placement });
+
         if (record) resume(record);
         return true;
       });
@@ -1066,8 +1147,10 @@ export function createReviewAutomation(host: AutomationHost) {
       }
 
       const batch = automationBatch(item);
+
       await queue.run(batch, async () => {
         let existing = await host.read(batch);
+
         // A skipped batch never ran, so another session may take it over, as
         // may any session once the batch's session is deleted. The ownership
         // check below still applies.
@@ -1090,12 +1173,14 @@ export function createReviewAutomation(host: AutomationHost) {
         // An earlier attempt's claim, of this batch or another, is freed
         // once its turn is over, or on explicit retry once it's uncertain.
         const holder = await reconcileClaim(item.url, retry);
+
         if (holder !== 'free') throw new Error(claimHeldMessage(holder, item.url));
         const conflict = await ownershipConflictReason(item);
         const record = await startAttempt(item, existing, {
           manual: true,
           ...(conflict ? { skip: conflict } : {}),
         });
+
         if (!record) throw new Error('Another instance selected this batch first');
         resume(record);
       });
@@ -1125,6 +1210,7 @@ export function createReviewAutomation(host: AutomationHost) {
             (entry) =>
               entry.id === record.execution?.provider && entry.version === record.execution.version,
           );
+
           if (!provider?.matchesSession(record, sessionID)) continue;
         } else if (record.item.sessionID !== sessionID) continue;
         await host.save({ ...record, ended: { outcome, at } }, record);

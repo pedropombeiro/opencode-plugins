@@ -59,6 +59,7 @@ Options:
 
 function requireOptionValue(argv: readonly string[], index: number, flag: string): string {
   const value = argv[index];
+
   if (!value || value.startsWith('-')) {
     throw new Error(`Missing value for ${flag}`);
   }
@@ -77,6 +78,7 @@ export function parseCliArgs(argv: readonly string[]): CliArgs {
 
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index];
+
     switch (arg) {
       case '-h':
       case '--help':
@@ -87,6 +89,7 @@ export function parseCliArgs(argv: readonly string[]): CliArgs {
         break;
       case '--role': {
         const value = requireOptionValue(argv, ++index, '--role') as ViewerPerspective;
+
         if (!VALID_ROLES.has(value)) {
           throw new Error('Invalid --role value (expected author, reviewer, or observer)');
         }
@@ -125,6 +128,7 @@ export function parseCliArgs(argv: readonly string[]): CliArgs {
 
 export function normalizeEnvHost(value: string | undefined, fallback: string): string {
   const trimmed = value?.trim();
+
   if (!trimmed) return fallback.toLowerCase();
 
   if (/^https?:\/\//i.test(trimmed)) {
@@ -159,12 +163,14 @@ function createGlabCliTransport(
 ): GraphQLTransport<GitLabVariables> {
   return async (host, queryText, variables) => {
     const args = ['api', 'graphql', '--hostname', host, '-f', `query=${queryText}`];
+
     for (const [name, value] of Object.entries(variables)) args.push('-f', `${name}=${value}`);
     const result = await execFn('glab', args, {
       cwd,
       ...(stripTokens ? { env: STRIPPED_GITLAB_ENV } : {}),
     });
     let body: { data?: object | null; errors?: { message?: unknown }[] };
+
     try {
       body = JSON.parse(result.stdout) as {
         data?: object | null;
@@ -176,6 +182,7 @@ function createGlabCliTransport(
 
     if (body.errors?.length) {
       const firstMessage = body.errors[0]?.message;
+
       throw classifyGitLabError(typeof firstMessage === 'string' ? firstMessage : '', result.code);
     }
 
@@ -192,6 +199,7 @@ function createGhCliTransport(
 ): GraphQLTransport<GitHubVariables> {
   return async (host, queryText, variables) => {
     const args = ['api', 'graphql', '--hostname', host, '-f', `query=${queryText}`];
+
     for (const [name, value] of Object.entries(variables)) {
       args.push(typeof value === 'number' ? '-F' : '-f', `${name}=${value}`);
     }
@@ -201,6 +209,7 @@ function createGhCliTransport(
       ...(stripTokens ? { env: STRIPPED_GITHUB_ENV } : {}),
     });
     let body: { data?: object | null; errors?: { type?: string; message?: unknown }[] };
+
     try {
       body = JSON.parse(result.stdout) as {
         data?: object | null;
@@ -211,8 +220,10 @@ function createGhCliTransport(
     }
 
     const errors = (body.errors ?? []).filter((error) => error.type !== 'NOT_FOUND');
+
     if (!body.data || errors.length || (result.code !== 0 && !body.errors?.length)) {
       const firstMessage = errors[0]?.message;
+
       throw classifyGitHubError(
         typeof firstMessage === 'string' ? firstMessage : result.stderr,
         result.code,
@@ -240,6 +251,7 @@ export function createCliSource(ref: ReviewRef, runtime: CliRuntime = {}): Merge
             fetch: runtime.fetch,
           })
         : createGlabCliTransport(cwd, execFn, !hostMatches);
+
     return createGitLabSource(transport);
   }
 
@@ -255,6 +267,7 @@ export function createCliSource(ref: ReviewRef, runtime: CliRuntime = {}): Merge
           fetch: runtime.fetch,
         })
       : createGhCliTransport(cwd, execFn, !hostMatches);
+
   return createGitHubSource(transport);
 }
 
@@ -263,6 +276,7 @@ export async function runCli(argv: readonly string[], runtime: CliRuntime = {}):
   const stderr = runtime.stderr ?? ((chunk: string) => process.stderr.write(chunk));
 
   let parsed: CliArgs;
+
   try {
     parsed = parseCliArgs(argv);
   } catch (error) {
@@ -281,6 +295,7 @@ export async function runCli(argv: readonly string[], runtime: CliRuntime = {}):
   }
 
   const ref = parseReviewUrl(parsed.url);
+
   if (!ref) {
     stderr(`Unsupported MR/PR URL: ${parsed.url}\n`);
     return 2;
@@ -295,6 +310,7 @@ export async function runCli(argv: readonly string[], runtime: CliRuntime = {}):
       localHeadSha: parsed.localHeadSha,
       viewer: parsed.viewer,
     });
+
     if (!readiness) {
       stderr(`Not found: ${parsed.url}\n`);
       return 1;
@@ -305,6 +321,7 @@ export async function runCli(argv: readonly string[], runtime: CliRuntime = {}):
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     const kind = error instanceof ForgeError ? error.kind : 'error';
+
     stderr(`[${kind}] ${message}\n`);
     return 1;
   }

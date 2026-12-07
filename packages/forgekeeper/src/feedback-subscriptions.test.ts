@@ -30,6 +30,7 @@ describe('feedback subscriptions', () => {
         timers.delete(timer as () => void);
       },
     });
+
     manager.update('one', [mr]);
     await flush();
     expect([...timers.values()]).toEqual([3_600_000]);
@@ -45,17 +46,20 @@ describe('feedback subscriptions', () => {
     manager.update('one', [mr]);
     expect(calls).toEqual([mr.url]);
     const other = { ...mr, url: mr.url.replace('gitlab.com', 'gitlab.example.com') };
+
     manager.update('other', [other]);
     await flush();
     expect(calls).toEqual([mr.url, other.url]);
     clock = 3_599_999;
     const early = [...timers.keys()][0];
+
     timers.delete(early);
     early();
     expect(calls).toHaveLength(2);
     expect([...timers.values()]).toContain(1);
     clock++;
     const due = [...timers.entries()].find(([, delay]) => delay === 1)![0];
+
     timers.delete(due);
     due();
     await flush();
@@ -89,6 +93,7 @@ describe('feedback subscriptions', () => {
         timers.delete(timer as () => void);
       },
     });
+
     manager.update('one', [mr]);
     manager.update('two', [mr]);
     expect(connections).toHaveLength(1);
@@ -107,6 +112,7 @@ describe('feedback subscriptions', () => {
     expect(manager.connected(mr.url)).toBe(false);
     expect([...timers.values()]).toEqual([30_000]);
     const retry = [...timers.keys()][0];
+
     timers.delete(retry);
     retry();
     expect(connections).toHaveLength(2);
@@ -145,6 +151,7 @@ describe('feedback subscriptions', () => {
         timers.delete(timer as () => void);
       },
     });
+
     manager.update('github', [{ ...mr, forge: 'github', url: 'https://github.com/g/p/pull/1' }]);
     expect(calls).toBe(0);
     expect(manager.inspect('github', 'https://github.com/g/p/pull/1')).toEqual({
@@ -158,6 +165,7 @@ describe('feedback subscriptions', () => {
       error: { message: 'Rejected' },
     });
     const retry = [...timers.keys()][0];
+
     timers.delete(retry);
     retry();
     await flush();

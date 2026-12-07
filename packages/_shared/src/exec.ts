@@ -16,6 +16,7 @@ export interface ExecResult {
 
 function mergeEnv(overrides: Record<string, string | undefined>): NodeJS.ProcessEnv {
   const merged: NodeJS.ProcessEnv = { ...process.env };
+
   for (const [key, value] of Object.entries(overrides)) {
     if (value === undefined) delete merged[key];
     else merged[key] = value;
@@ -48,6 +49,7 @@ export function exec(file: string, args: string[], options: ExecOptions = {}): P
           error.killed || typeof error.code !== 'number'
             ? [stderr.trim(), error.message].filter(Boolean).join('\n')
             : stderr || error.message;
+
         resolve({ stdout, stderr: stderrMessage, code });
       },
     );

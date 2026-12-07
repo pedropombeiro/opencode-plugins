@@ -31,6 +31,7 @@ export default Plugin.define({
       const [state, setState] = createSignal<DesktopSearchState>();
       const search = createDesktopSearch((request, signal) => {
         const { directory, sessionID } = props;
+
         return ctx.client.rpc(SessionSearchRpc).search(
           {
             ...request,
@@ -40,6 +41,7 @@ export default Plugin.define({
           { signal, ...(directory ? { location: { directory } } : {}) },
         ) as Promise<Result>;
       }, setState);
+
       onCleanup(search.cancel);
       if (query().trim()) void search.run(query());
 
@@ -62,6 +64,7 @@ export default Plugin.define({
       const byID = createMemo(() => new Map(results().map((result) => [result.value, result])));
       const status = () => {
         const current = state();
+
         if (!current?.query) return '';
         if (current.error) return `Session search failed: ${current.error}`;
 
@@ -133,10 +136,12 @@ export default Plugin.define({
       enabled: !!builtinServer(),
       run: (input) => {
         const server = builtinServer();
+
         if (!server) return;
 
         const session = ctx.sessions.current();
         const local = session?.server.id === server.id ? session : undefined;
+
         ctx.dialogs.open((dialog) => (
           <SearchDialog
             server={server.id}

@@ -12,6 +12,7 @@ import { createNavigation, type OpenSessionResult } from './navigation.ts';
 
 async function tmux(...args: string[]): Promise<string> {
   const result = await exec('tmux', args);
+
   if (result.code !== 0) throw new Error(result.stderr);
   return result.stdout;
 }
@@ -27,12 +28,14 @@ function canonicalPath(path: string): string {
 function resolveDirectory(context: Plugin.Context): string | undefined {
   const raw =
     context.location?.directory ?? context.data.location?.default?.().directory ?? undefined;
+
   return raw ? canonicalPath(raw) : undefined;
 }
 
 function visibleSessions(context: Plugin.Context): Set<string> {
   const roots = new Set<string>();
   const route = context.ui.router.current();
+
   if (route.type === 'session') {
     roots.add(context.data.session.root(route.sessionID));
   }
@@ -42,8 +45,10 @@ function visibleSessions(context: Plugin.Context): Set<string> {
   }
 
   const sessions = new Set<string>();
+
   for (const root of roots) {
     const family = context.data.session.family?.(root);
+
     if (family && family.length > 0) {
       for (const member of family) sessions.add(member);
     } else {
@@ -56,6 +61,7 @@ function visibleSessions(context: Plugin.Context): Set<string> {
 
 function focusSession(context: Plugin.Context, sessionID: string): boolean {
   const root = context.data.session.root(sessionID);
+
   if (context.ui.tabs.enabled() && root === sessionID && context.ui.tabs.focus(sessionID)) {
     return true;
   }
@@ -86,10 +92,12 @@ async function openSession(
 ): Promise<OpenSessionResult> {
   await ensureSessionLoaded(context, sessionID);
   const session = context.data.session.get?.(sessionID);
+
   if (!session) return 'not-found';
 
   const currentDirectory = resolveDirectory(context);
   const sessionDirectory = session.location?.directory;
+
   if (
     currentDirectory &&
     sessionDirectory &&
@@ -112,6 +120,7 @@ export async function setupTmuxIndicator(
   if (!process.env['TMUX']) return;
 
   const tmuxPane = process.env['TMUX_PANE'];
+
   if (!tmuxPane) return;
 
   let syncVisible: () => void = () => {};
@@ -133,6 +142,7 @@ export async function setupTmuxIndicator(
 
   const enqueue = (action: () => Promise<void>): Promise<void> => {
     const next = pending.then(action);
+
     pending = next.catch(() => {});
     return next;
   };
@@ -140,6 +150,7 @@ export async function setupTmuxIndicator(
   const refreshWindow = async (): Promise<void> => {
     const panes = (await tmux('list-panes', '-t', tmuxPane, '-F', '#{pane_id}')).trim().split('\n');
     const options = await Promise.all(panes.map((pane) => tmux('show-options', '-p', '-t', pane)));
+
     if (options.some((value) => /^@opencode-waiting-target-/m.test(value))) {
       await tmux('set-option', '-w', '-t', tmuxPane, '@opencode-waiting', '1');
     } else {
@@ -161,6 +172,7 @@ export async function setupTmuxIndicator(
 
   const ring = async (): Promise<void> => {
     const tty = (await tmux('display-message', '-t', tmuxPane, '-p', '#{pane_tty}')).trim();
+
     if (!tty) return;
 
     try {
@@ -195,6 +207,7 @@ export async function setupTmuxIndicator(
       await ring();
     }).catch(() => {});
   }, 3000);
+
   timer.unref();
 
   const tracker = createAgentStateTracker({
@@ -210,6 +223,7 @@ export async function setupTmuxIndicator(
     const permissionApi = context.data.session.permission;
     const formApi = context.data.session.form;
     let succeeded = true;
+
     if (permissionApi) {
       try {
         await permissionApi.sync(sessionID);
@@ -248,6 +262,7 @@ export async function setupTmuxIndicator(
     if (disposed || syncedSessions.has(sessionID) || inFlightSyncs.has(sessionID)) return;
 
     const existingTimer = retryTimers.get(sessionID);
+
     if (existingTimer) {
       clearTimeout(existingTimer);
       retryTimers.delete(sessionID);
@@ -274,6 +289,7 @@ export async function setupTmuxIndicator(
             scheduleSync(sessionID, attempt + 1);
           }
         }, delay);
+
         retry.unref();
         retryTimers.set(sessionID, retry);
       });
@@ -281,6 +297,7 @@ export async function setupTmuxIndicator(
 
   syncVisible = (): void => {
     const current = visibleSessions(context);
+
     for (const sessionID of [...syncedSessions]) {
       if (!current.has(sessionID)) syncedSessions.delete(sessionID);
     }

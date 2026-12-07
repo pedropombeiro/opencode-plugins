@@ -29,6 +29,7 @@ export function parseNoteLink(link: string, host: string): NoteLink | undefined 
   if (link.length > MAX_LINK_LENGTH * 2) return undefined;
 
   let url: URL;
+
   try {
     url = new URL(link);
   } catch {
@@ -42,13 +43,16 @@ export function parseNoteLink(link: string, host: string): NoteLink | undefined 
 
   const note = url.hash.match(ANCHOR)?.[1];
   const path = url.pathname.match(PATH);
+
   if (!note || !path) return undefined;
 
   const [, project, kind, iid, diffs] = path;
+
   if (diffs && kind !== 'merge_requests') return undefined;
   if (project.split('/').some((part) => !part || part === '.' || part === '..')) return undefined;
 
   const canonical = `https://${host}/${project}/-/${kind}/${iid}#note_${note}`;
+
   if (canonical.length > MAX_LINK_LENGTH) return undefined;
 
   return {
@@ -71,9 +75,11 @@ const sameNote = (a: NoteLink, b: NoteLink) =>
 export function linkedNotes(host: string, details: readonly CommentDetail[]): string[] {
   const own = new Set(details.map((detail) => detail.id));
   const links: NoteLink[] = [];
+
   for (const detail of details) {
     for (const [match] of detail.body.matchAll(URLS)) {
       const link = parseNoteLink(match.replace(/[.,;:!?*_~]+$/, ''), host);
+
       if (!link || own.has(link.noteID)) continue;
       if (links.some((known) => sameNote(known, link))) continue;
       links.push(link);
@@ -100,6 +106,7 @@ export async function fetchLinkedNote(
   url: string,
 ): Promise<LinkedNote | undefined> {
   const link = parseNoteLink(url, host);
+
   if (!link || link.url !== url) return undefined;
 
   const data = await typed(transport)(
@@ -110,12 +117,14 @@ export async function fetchLinkedNote(
     { id: `gid://gitlab/Note/${link.noteID}` },
   );
   const node = data.note;
+
   if (!node?.author || !node.url) return undefined;
   // `Note` resolves every note type, and GitLab answers with the actual one,
   // such as `DiffNote` or `DiscussionNote`.
   if (node.id.match(NOTE_ID)?.[1] !== link.noteID) return undefined;
 
   const actual = parseNoteLink(node.url, host);
+
   if (!actual || !sameNote(actual, link)) return undefined;
 
   return { url: link.url, username: node.author.username, body: node.body };

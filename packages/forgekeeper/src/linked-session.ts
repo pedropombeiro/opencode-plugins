@@ -32,6 +32,7 @@ export function linkedOwner(session: DirectorySession): string | undefined {
     value && typeof value === 'object'
       ? (value as { linked?: { owner?: unknown; session?: unknown } }).linked
       : undefined;
+
   if (!linked || typeof linked.owner !== 'string') return undefined;
 
   if (typeof linked.session === 'string' ? linked.session !== session.id : !!session.fork)
@@ -61,6 +62,7 @@ export interface Presence {
 // The announcement, while it's recent enough that the instance still runs.
 export function freshPresence(value: unknown, now: number): Presence | undefined {
   const presence = value as Partial<Presence> | undefined;
+
   if (typeof presence?.at !== 'number' || now - presence.at > 2 * PRESENCE_INTERVAL)
     return undefined;
 

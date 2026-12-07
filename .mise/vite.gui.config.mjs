@@ -7,6 +7,7 @@ import { defineConfig } from 'vite';
 
 const entry = process.env.GUI_ENTRY;
 const outFile = process.env.GUI_OUT;
+
 if (!entry || !outFile) throw new Error('GUI_ENTRY and GUI_OUT must be set');
 
 export default defineConfig({

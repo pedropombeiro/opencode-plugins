@@ -81,6 +81,7 @@ describe('origin-bound HTTP GraphQL transports', () => {
     const data = await transport('gitlab.com', 'query($iid: String!) { mr(iid: $iid) { id } }', {
       iid: '42',
     });
+
     expect(seenUrl).toBe('https://gitlab.com/api/graphql');
     expect(seenHeaders.Authorization).toBe('Bearer glpat-test');
     expect(JSON.parse(seenBody)).toEqual({
@@ -112,6 +113,7 @@ describe('origin-bound HTTP GraphQL transports', () => {
     });
 
     const data = await transport('github.com', 'query($n: Int!) { pr(n: $n) { id } }', { n: 7 });
+
     expect(seenUrl).toBe('https://api.github.com/graphql');
     expect(data).toEqual({ repository: { pullRequest: null } });
   });
@@ -124,6 +126,7 @@ describe('origin-bound HTTP GraphQL transports', () => {
           status: 401,
         })) as unknown as typeof fetch,
     });
+
     await expect(authTransport('github.com', 'query {}', {})).rejects.toMatchObject({
       kind: 'auth',
     });
@@ -135,6 +138,7 @@ describe('origin-bound HTTP GraphQL transports', () => {
           status: 429,
         })) as unknown as typeof fetch,
     });
+
     await expect(rateLimitTransport('gitlab.com', 'query {}', {})).rejects.toMatchObject({
       kind: 'rate-limit',
     });
@@ -147,6 +151,7 @@ describe('origin-bound HTTP GraphQL transports', () => {
           { status: 200 },
         )) as unknown as typeof fetch,
     });
+
     await expect(graphqlErrorTransport('gitlab.com', 'query {}', {})).rejects.toMatchObject({
       kind: 'request',
       message: 'Field foo does not exist',
@@ -186,6 +191,7 @@ describe('origin-bound HTTP GraphQL transports', () => {
           text: async () => '',
         }) as unknown as Response) as unknown as typeof fetch,
     });
+
     await expect(opaqueTransport('gitlab.com', 'query {}', {})).rejects.toMatchObject({
       kind: 'request',
       message: 'Refused HTTP opaque redirect from GitLab GraphQL endpoint',
@@ -197,6 +203,7 @@ describe('origin-bound HTTP GraphQL transports', () => {
         throw new TypeError('connect ECONNREFUSED');
       }) as unknown as typeof fetch,
     });
+
     await expect(networkTransport('github.com', 'query {}', {})).rejects.toMatchObject({
       kind: 'request',
       message: 'GitHub GraphQL network request failed: connect ECONNREFUSED',
@@ -219,6 +226,7 @@ describe('origin-bound HTTP GraphQL transports', () => {
         return new Response(JSON.stringify({ data: { ok: true } }), { status: 200 });
       }) as unknown as typeof fetch,
     });
+
     await headerTransport('gitlab.com', 'query {}', {});
     expect(seenHeaders['user-agent']).toBeUndefined();
     expect(seenHeaders['User-Agent']).toBe('custom-agent');
@@ -243,6 +251,7 @@ describe('origin-bound HTTP GraphQL transports', () => {
         return new Response(JSON.stringify({ data: { ok: true } }), { status: 200 });
       }) as unknown as typeof fetch,
     });
+
     await tokenOverrideTransport('gitlab.com', 'query {}', {});
     expect(tokenOverrideHeaders.authorization).toBeUndefined();
     expect(tokenOverrideHeaders.Authorization).toBe('Bearer glpat-override');
@@ -254,6 +263,7 @@ describe('origin-bound HTTP GraphQL transports', () => {
           status: 200,
         })) as unknown as typeof fetch,
     });
+
     await expect(objectMessageTransport('gitlab.com', 'query {}', {})).rejects.toMatchObject({
       kind: 'request',
       message: 'Unknown GitLab GraphQL error',

@@ -40,12 +40,15 @@ describe('approval automation host', () => {
         ],
       },
     });
+
     try {
       // Runs in the owning session even when the checkout is on a different branch and the rule uses environment execution.
       const validation = await f.host.validate(approvalItem, true);
+
       expect(validation.placement).toBe('session');
 
       const verified = await f.host.approvals!(approvalItem, ['gitlabduo']);
+
       expect(verified.approvers).toEqual([
         { id: 'duo-id', username: 'GitLabDuo', bot: true, automated: true, reviewer: 'gitlabduo' },
       ]);
@@ -57,6 +60,7 @@ describe('approval automation host', () => {
         reviewers: ['alice'],
         approverKind: 'human' as const,
       };
+
       await expect(f.host.approvals!(humanItem, ['alice'])).rejects.toBeInstanceOf(Ineligible);
       await expect(f.host.approvals!(humanItem, undefined)).rejects.toBeInstanceOf(Ineligible);
 
@@ -108,6 +112,7 @@ describe('approval automation host', () => {
         { id: 'duo-id', username: 'GitLabDuo', automated: true, reviewID: 'r1' },
       ]),
     };
+
     try {
       await expect(f.authorizeStart(queued, 'gitlab/allowed')).rejects.toThrow(
         'The reviewer approval changed after the task was queued',
@@ -160,8 +165,10 @@ describe('approval automation host', () => {
         ],
       },
     });
+
     try {
       const verified = await replaced.host.approvals!(approvalA, ['gitlabduo']);
+
       expect(verified.approvers).toEqual([]);
     } finally {
       replaced.close();
@@ -188,6 +195,7 @@ describe('approval automation host', () => {
         ],
       },
     });
+
     try {
       await expect(otherAuthor.host.validate(approvalA, false)).rejects.toThrow(
         'approval follow-up is not authorized',
@@ -206,6 +214,7 @@ describe('approval automation host', () => {
           },
         ]),
       };
+
       await expect(otherAuthor.authorizeStart(manualQueued, 'gitlab/allowed')).rejects.toThrow(
         'approval follow-up is not authorized',
       );

@@ -68,9 +68,11 @@ function createPlugin(
 
   globalThis.fetch = (async (input, init) => {
     const url = input instanceof Request ? input.url : input.toString();
+
     if (url.startsWith('https://ha.test/api/states/')) {
       if (init?.method === 'POST') {
         const body = typeof init.body === 'string' ? init.body : '{}';
+
         entity.state = (JSON.parse(body) as { state: string }).state;
         return new Response('{}');
       }
@@ -79,6 +81,7 @@ function createPlugin(
     }
 
     const body = typeof init?.body === 'string' ? init.body : '{}';
+
     webhooks.push(JSON.parse(body) as WebhookBody);
     return new Response('ok');
   }) as typeof fetch;
@@ -98,6 +101,7 @@ function createPlugin(
     },
     formReplyMode: options.formReplyMode,
   });
+
   return { entity, formReplies, logs, permissionReplies, plugin, webhooks };
 }
 

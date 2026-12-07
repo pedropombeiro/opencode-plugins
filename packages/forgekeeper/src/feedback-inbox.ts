@@ -162,9 +162,11 @@ export const feedbackTime = (item: Pick<FeedbackItem, 'postedAt' | 'at' | 'kind'
 export function formatFeedbackProgress(progress: FeedbackProgress): string {
   const threadWord = progress.totalThreads === 1 ? 'thread' : 'threads';
   const base = `${progress.resolvedThreads} of ${progress.totalThreads} ${threadWord} resolved`;
+
   if (!progress.standaloneComments) return base;
 
   const commentWord = progress.standaloneComments === 1 ? 'comment' : 'comments';
+
   return `${base} · ${progress.standaloneComments} ${commentWord}`;
 }
 
@@ -187,6 +189,7 @@ export function feedbackFooter(
   const count = sessionItems(state, sessionID).filter(
     (item) => !item.read && !item.waitingForReviewer,
   ).length;
+
   if (count === 0) return undefined;
 
   return `📥 ${count}${state.paused ? ' (paused)' : ''}`;
@@ -196,6 +199,7 @@ export function feedbackLinks(item: Pick<FeedbackItem, 'url' | 'links'>): string
   return [...new Set([item.url, ...item.links])].filter((url) => {
     try {
       const target = new URL(url);
+
       return (
         target.protocol === 'https:' &&
         target.origin === new URL(item.url).origin &&
@@ -217,6 +221,7 @@ export function linkOptions(item: Pick<FeedbackItem, 'url' | 'links' | 'kind'>) 
   const comments = links.filter((url) => url !== item.url);
   // A failed-job update links its jobs, named by the end of their path.
   const jobs = item.kind === 'ci-failed';
+
   return [
     ...comments.map((url, index) => ({
       title:
@@ -257,6 +262,7 @@ export function createFeedbackInbox(options: {
   let queue = Promise.resolve();
   const run = <T>(task: () => Promise<T>): Promise<T> => {
     const next = queue.then(task);
+
     queue = next.then(
       () => {},
       () => {},
@@ -269,8 +275,10 @@ export function createFeedbackInbox(options: {
   const change = (update: (state: InboxState) => InboxState, adding = false) =>
     run(async () => {
       const previous = await read();
+
       if (adding && previous.paused) throw new Error('Feedback monitoring is paused');
       const state = update(previous);
+
       await options.write(state);
       options.changed(state);
       return state;
@@ -282,12 +290,14 @@ export function createFeedbackInbox(options: {
   const delivering = new Map<string, Promise<void>>();
   const deliver = (id: string): Promise<void> => {
     const running = delivering.get(id);
+
     if (running) return running;
 
     const task = (async () => {
       // The update as it is now: still pending, undelivered, and not paused.
       const state = await run(read);
       const item = state.items.find((entry) => entry.id === id);
+
       if (state.paused || !item) return;
       if (await options.select?.(item)) return;
       if (!options.notify) return;
@@ -295,6 +305,7 @@ export function createFeedbackInbox(options: {
       if (options.enabled && !options.enabled(item)) return;
 
       const outcome = await options.notify(item);
+
       await change((current) => ({
         ...current,
         items: current.items.map((entry) =>
@@ -308,6 +319,7 @@ export function createFeedbackInbox(options: {
         ),
       }));
     })().finally(() => delivering.delete(id));
+
     delivering.set(id, task);
     return task;
   };
@@ -316,6 +328,7 @@ export function createFeedbackInbox(options: {
   // hold back the others. Rejects with the first failure, after trying all.
   const notify = async (items: readonly FeedbackItem[]) => {
     let failure: { error: unknown } | undefined;
+
     for (const item of items) {
       await deliver(item.id).catch((error) => (failure ??= { error }));
     }
@@ -335,13 +348,16 @@ export function createFeedbackInbox(options: {
   ) => {
     let added: FeedbackItem | undefined;
     let recorded = false;
+
     await run(async () => {
       const previous = await read();
+
       if (previous.paused) throw new Error('Feedback monitoring is paused');
       if (item.kind === 'approval' && previous.delivered?.includes(item.id)) return;
       if (accept && !accept()) return;
 
       const existing = previous.items.find((entry) => entry.id === item.id);
+
       added = existing ?? item;
       recorded = !existing;
       const delivered =
@@ -358,6 +374,7 @@ export function createFeedbackInbox(options: {
           ),
         ].slice(0, 500),
       };
+
       await options.write(state);
       options.changed(state);
     });
@@ -370,6 +387,7 @@ export function createFeedbackInbox(options: {
     notifyPending: async () => notify((await run(read)).items),
     markRead: (ids: readonly string[]) => {
       const shown = new Set(ids);
+
       return change((state) => ({
         ...state,
         items: state.items.map((item) => (shown.has(item.id) ? { ...item, read: true } : item)),
@@ -380,13 +398,16 @@ export function createFeedbackInbox(options: {
     acknowledgeMany: (ids: readonly string[]) =>
       run(async () => {
         const state = await read();
+
         if (!ids.length) return state;
 
         const remove = new Set(ids);
         const items = state.items.filter((item) => !remove.has(item.id));
+
         if (items.length === state.items.length) return state;
 
         const next = { ...state, items };
+
         await options.write(next);
         options.changed(next);
         return next;
@@ -402,9 +423,11 @@ export function createFeedbackInbox(options: {
       run(async () => {
         const state = await read();
         const items = state.items.filter((item) => !stale(item));
+
         if (items.length === state.items.length) return state;
 
         const next = { ...state, items };
+
         await options.write(next);
         options.changed(next);
         return next;
@@ -416,10 +439,12 @@ export function createFeedbackInbox(options: {
         if (!ids.length) return;
 
         const state = await read();
+
         if (!state.delivered?.length) return;
 
         const drop = new Set(ids);
         const delivered = state.delivered.filter((id) => !drop.has(id));
+
         if (delivered.length === state.delivered.length) return;
 
         const next: InboxState = {
@@ -427,6 +452,7 @@ export function createFeedbackInbox(options: {
           paused: state.paused,
           ...(delivered.length ? { delivered } : {}),
         };
+
         await options.write(next);
       }),
     receipts: () => run(async () => [...((await read()).delivered ?? [])]),
@@ -438,9 +464,11 @@ export function createFeedbackInbox(options: {
         if (!known.size) return;
 
         const state = await read();
+
         if (!state.delivered?.length) return;
 
         const delivered = state.delivered.filter((id) => !known.has(id) || pending.has(id));
+
         if (delivered.length === state.delivered.length) return;
 
         const next: InboxState = {
@@ -448,6 +476,7 @@ export function createFeedbackInbox(options: {
           paused: state.paused,
           ...(delivered.length ? { delivered } : {}),
         };
+
         await options.write(next);
       }),
   };

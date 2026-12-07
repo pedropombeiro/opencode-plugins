@@ -43,6 +43,7 @@ describe('GitLabForge.findByNumber', () => {
         };
       });
       const mr = await forge.findByNumber(projects, '1');
+
       expect(mr?.autoMergeAvailable).toBe(expected);
       expect(mr && gitlabTraits.readyToMerge?.(mr)).toBe(expected);
     },
@@ -92,6 +93,7 @@ describe('GitLabForge.findByNumber', () => {
         };
       });
       const mr = await forge.findByNumber(projects, '1');
+
       expect(mr?.autoMergeAvailable).toBe(expectedAutoMerge);
       expect(mr && gitlabTraits.readyToMergeState?.(mr)).toBe(expectedState);
       expect(mr && gitlabTraits.readyToMerge?.(mr)).toBe(
@@ -123,6 +125,7 @@ describe('GitLabForge.findByNumber', () => {
         };
       });
       const mr = await forge.findByNumber(projects, '1');
+
       expect(mr?.discussionResolutionRequired).toBe(required);
       expect(mergeBlockedReason(mr!)).toBe(required ? 'threads' : undefined);
     },
@@ -149,6 +152,7 @@ describe('GitLabForge.findByNumber', () => {
       };
 
       const mr = await new GitLabForge(graphql).findByNumber(projects, '1');
+
       expect(mr?.duoReviewState).toBe(reviewState ?? undefined);
     },
   );
@@ -176,6 +180,7 @@ describe('GitLabForge.findByNumber', () => {
       queries++;
       return { p0: { mergeRequest: node({ headPipeline }) } };
     }).findByNumber(projects, '1');
+
     return { pipeline: mr?.pipeline, queries };
   };
 
@@ -187,6 +192,7 @@ describe('GitLabForge.findByNumber', () => {
         p0: { mergeRequest: node({ headPipeline: pipeline(page([job('1'), job('2', true)])) }) },
       };
     }).findByNumber(projects, '1');
+
     expect(seen).toContain('jobs(statuses: [FAILED], retried: false, first: 10)');
     expect(mr?.pipeline).toEqual({
       status: 'RUNNING',
@@ -209,14 +215,17 @@ describe('GitLabForge.findByNumber', () => {
     // Every job read is allowed to fail, and more failed.
     const optional = Array.from({ length: 10 }, (_, index) => job(String(index), true));
     const { pipeline: read, queries } = await readPipeline(pipeline(page(optional, true)));
+
     expect(queries).toBe(1);
     expect(read).toMatchObject({ failedJobs: [], failedJobsComplete: false });
     expect(pipelineFails(read)).toBe(false);
     // Once the pipeline is over, its status says whether an unread job failed it.
     const failed = await readPipeline(pipeline(page(optional, true), 'FAILED'));
+
     expect(pipelineFails(failed.pipeline)).toBe(true);
     // One read required failure is enough, however many more there are.
     const required = await readPipeline(pipeline(page([job('1'), ...optional.slice(1)], true)));
+
     expect(required.pipeline?.failedJobs?.map((entry) => entry.name)).toEqual(['job-1']);
     expect(pipelineFails(required.pipeline)).toBe(true);
   });
@@ -226,6 +235,7 @@ describe('GitLabForge.findByNumber', () => {
       new GitLabForge(async () => ({
         p0: { mergeRequest: node({ sourceBranch: 'feature', ...overrides }) },
       })).findByNumber(projects, '1');
+
     expect(await read({})).toMatchObject({
       sourceProject: 'me/project',
       sourceBranch: 'feature',
@@ -266,6 +276,7 @@ describe('GitLabForge.findByNumber', () => {
         }),
       },
     });
+
     expect(
       (await new GitLabForge(graphql).findByNumber(projects, '1'))?.duoReviewState,
     ).toBeUndefined();
@@ -279,6 +290,7 @@ describe('GitLabForge.findByNumber', () => {
         }),
       },
     });
+
     expect(
       (await new GitLabForge(graphql).findByNumber(projects, '1'))?.duoReviewState,
     ).toBeUndefined();
@@ -296,6 +308,7 @@ describe('GitLabForge.findByNumber', () => {
         p0: { mergeRequest: node({ approved: requirements, approvedBy: { nodes: approvers } }) },
       });
       const mr = await new GitLabForge(graphql).findByNumber(projects, '1');
+
       expect(mr).toMatchObject({
         approved,
         hasApprovals: approvers.length > 0,
@@ -305,6 +318,7 @@ describe('GitLabForge.findByNumber', () => {
         loading: false,
         lookup: { kind: 'found', requests: [mr!] },
       });
+
       expect(segments.some((segment) => segment.text === 'approved')).toBe(approved);
     },
   );
@@ -338,6 +352,7 @@ describe('GitLabForge.findByNumber', () => {
         }),
       },
     });
+
     expect(await new GitLabForge(graphql).findByNumber(projects, '1')).toMatchObject({
       approved: false,
       hasApprovals: false,
@@ -359,6 +374,7 @@ describe('GitLabForge.findByNumber', () => {
       },
     });
     const mr = await new GitLabForge(graphql).findByNumber(projects, '1');
+
     expect(mr?.reviewerIDs).toEqual(['gid://gitlab/User/1', 'gid://gitlab/User/2']);
   });
 
@@ -385,6 +401,7 @@ describe('GitLabForge.findByNumber', () => {
       },
     });
     const mr = await new GitLabForge(graphql).findByNumber(projects, '1');
+
     expect(mr).toMatchObject({
       approved: false,
       hasApprovals: true,
@@ -394,6 +411,7 @@ describe('GitLabForge.findByNumber', () => {
       loading: false,
       lookup: { kind: 'found', requests: [mr!] },
     }).map((segment) => segment.text);
+
     expect(texts).toContain('awaiting @david, @erin');
     expect(texts).not.toContain('approved');
   });
@@ -409,6 +427,7 @@ describe('GitLabForge.findByNumber', () => {
       },
     });
     const mr = await new GitLabForge(graphql).findByNumber(projects, '1');
+
     expect(mr).toMatchObject({
       approved: false,
       awaitingReviewers: ['david'],
@@ -418,6 +437,7 @@ describe('GitLabForge.findByNumber', () => {
       loading: false,
       lookup: { kind: 'found', requests: [mr!] },
     }).map((segment) => segment.text);
+
     expect(texts).toContain('changes requested');
     expect(texts).toContain('awaiting @david');
   });
@@ -447,6 +467,7 @@ describe('GitLabForge.findByNumber', () => {
     });
     const mr = await new GitLabForge(graphql).findByNumber(projects, '1');
     const texts = (gitlabTraits.reviewIndicators?.(mr!) ?? []).map((indicator) => indicator.text);
+
     expect(mr?.awaitingReviewers).toEqual([]);
     expect(mr?.missingRules?.[0]?.eligibleReviewers).toEqual(['richard']);
     expect(gitlabTraits.details(mr!)).toContain(
@@ -469,6 +490,7 @@ describe('GitLabForge.findByNumber', () => {
         }),
       },
     });
+
     expect(await new GitLabForge(graphql).findByNumber(projects, '1')).toMatchObject({
       approved: false,
       awaitingReviewers: [],
@@ -486,6 +508,7 @@ describe('GitLabForge.findByNumber', () => {
         }),
       },
     });
+
     expect(await new GitLabForge(graphql).findByNumber(projects, '1')).toMatchObject({
       approved: true,
       awaitingReviewers: [],
@@ -522,6 +545,7 @@ describe('GitLabForge.findByNumber', () => {
       },
     });
     const mr = await new GitLabForge(graphql).findByNumber(projects, '1');
+
     expect(mr?.approvers).toEqual([
       { id: 'gid://gitlab/User/1', username: 'alice' },
       { id: 'gid://gitlab/User/3', username: 'duo-security-review-gitlab-org', bot: true },
@@ -547,6 +571,7 @@ describe('GitLabForge.findByNumber', () => {
         }),
       },
     });
+
     expect((await new GitLabForge(duoApproved).findByNumber(projects, '1'))?.approvers).toEqual([
       {
         id: 'gid://gitlab/User/9',
@@ -569,6 +594,7 @@ describe('GitLabForge.findByNumber', () => {
     };
 
     const mr = await new GitLabForge(graphql).findByNumber(projects, '42');
+
     expect(seen).toEqual({ iid: '42', p0: 'group/project', p1: 'security/project' });
     expect(mr).toMatchObject({ iid: '42', title: 'Title', state: 'merged' });
   });
@@ -601,6 +627,7 @@ describe('GitLabForge.findByNumber', () => {
     };
 
     const first = await new GitLabForge(graphql, shared).findByNumber(projects, '1');
+
     expect(first?.approvers).toEqual([
       { id: 'gid://gitlab/User/9', username: 'GitLabDuo', bot: true, automated: true },
     ]);
@@ -610,6 +637,7 @@ describe('GitLabForge.findByNumber', () => {
 
     // A second forge instance for the same host skips approvedAt immediately.
     const second = await new GitLabForge(graphql, shared).findByNumber(projects, '1');
+
     expect(second?.approvers).toHaveLength(1);
     expect(queries).toHaveLength(3);
     expect(queries[2]).not.toContain('approvedAt');
@@ -679,6 +707,7 @@ describe('GitLabForge.findByNumber', () => {
     };
 
     const mr = await new GitLabForge(graphql).findByNumber(projects, '1');
+
     expect(mr?.reviewersComplete).toBe(true);
     expect(mr?.approvalsComplete).toBe(true);
     expect(mr?.approvers?.map((entry) => entry.username)).toEqual(['alice', 'GitLabDuo', 'bob']);
@@ -695,6 +724,7 @@ describe('GitLabForge.findByNumber', () => {
       },
     });
     const partial = await new GitLabForge(truncated).findByNumber(projects, '1');
+
     expect(partial?.approvalsComplete).toBe(false);
 
     // Null first connection is never treated as a complete empty approval list.
@@ -707,6 +737,7 @@ describe('GitLabForge.findByNumber', () => {
       },
     });
     const missing = await new GitLabForge(nullConnection).findByNumber(projects, '1');
+
     expect(missing?.reviewersComplete).toBe(false);
     expect(missing?.approvalsComplete).toBe(false);
   });
@@ -730,6 +761,7 @@ describe('GitLabForge.findByNumber', () => {
     const failing: GraphQL = async () => ({
       mergeRequestSetDraft: { mergeRequest: null, errors: ['Not permitted'] },
     });
+
     await expect(
       new GitLabForge(failing).markReady({
         forge: 'gitlab',
@@ -742,6 +774,7 @@ describe('GitLabForge.findByNumber', () => {
 
   test('returns undefined when no project has the MR', async () => {
     const graphql: GraphQL = async () => ({ p0: { mergeRequest: null }, p1: null });
+
     expect(await new GitLabForge(graphql).findByNumber(projects, '42')).toBeUndefined();
   });
 
@@ -801,6 +834,7 @@ describe('GitLabForge.findByNumber', () => {
     };
 
     const mr = await new GitLabForge(graphql).findByNumber(projects, '1');
+
     expect(mr).toMatchObject({
       approvalsRequired: 2,
       approvalsLeft: 2,
@@ -871,6 +905,7 @@ describe('GitLabForge.findByNumber', () => {
         },
       });
       const mr = (await new GitLabForge(graphql).findByNumber(projects, '1'))!;
+
       expect(mr.awaitingReviewers).toEqual([...assigned]);
       expect(mr.missingRules?.[0]).toMatchObject({
         eligibleReviewers: assigned.length ? ['BOB', 'Service'] : [],
@@ -894,6 +929,7 @@ describe('GitLabForge.findByNumber', () => {
       const graphql: GraphQL = async (_host, query) => {
         queries.push(query);
         const field = unsupported.find((name) => query.includes(name));
+
         if (field) throw new ForgeError('request', `Field '${field}' doesn't exist on type`);
         expect(query).toContain('autoMergeEnabled');
         const mergeable = node({
@@ -903,6 +939,7 @@ describe('GitLabForge.findByNumber', () => {
           autoMergeEnabled: true,
           headPipeline: null,
         });
+
         return {
           p0: {
             mergeRequest: mergeable,
@@ -917,6 +954,7 @@ describe('GitLabForge.findByNumber', () => {
         projects,
         '1',
       );
+
       expect(first?.approvalsLeft).toBeUndefined();
       expect(
         footerSegments({ loading: false, lookup: { kind: 'found', requests: [first!] } }).map(
@@ -946,6 +984,7 @@ describe('GitLabForge.findByNumber', () => {
     };
 
     const lookup = new GitLabForge(graphql).findByNumber(projects, '1');
+
     if (retry) expect(await lookup).toMatchObject({ iid: '1' });
     else await expect(lookup).rejects.toBe(error);
     expect(calls).toBe(retry ? 2 : 1);

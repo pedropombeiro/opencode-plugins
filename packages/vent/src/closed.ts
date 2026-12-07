@@ -1,5 +1,6 @@
 export function parseConcatenatedJson<T>(raw: string): T {
   const trimmed = raw.trim();
+
   if (!trimmed) return {} as T;
 
   try {
@@ -16,6 +17,7 @@ export function parseConcatenatedJson<T>(raw: string): T {
       if (index >= trimmed.length) break;
 
       const startChar = trimmed[index];
+
       if (startChar !== '[' && startChar !== '{') {
         throw firstError;
       }
@@ -27,6 +29,7 @@ export function parseConcatenatedJson<T>(raw: string): T {
 
       for (; end < trimmed.length; end += 1) {
         const ch = trimmed[end];
+
         if (inString) {
           if (escaped) {
             escaped = false;
@@ -75,6 +78,7 @@ export function parseConcatenatedJson<T>(raw: string): T {
     }
 
     const items: unknown[] = [];
+
     for (const value of values) {
       if (Array.isArray(value)) items.push(...(value as unknown[]));
       else items.push(value);

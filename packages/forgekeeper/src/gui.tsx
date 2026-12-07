@@ -182,11 +182,13 @@ export default Plugin.define({
     const inboxOf = (directory: string) => inboxes[directory] ?? EMPTY;
     const requestsOf = (place: Place): ReviewRequest[] => {
       const lookup = snapshotOf(place).lookup;
+
       return lookup?.kind === 'found' ? lookup.requests : [];
     };
 
     const current = () => {
       const session = ctx.sessions.current();
+
       return session && ownServer(session) ? session : undefined;
     };
 
@@ -195,11 +197,13 @@ export default Plugin.define({
     createKeyed(
       () => {
         const session = current();
+
         return session ? JSON.stringify([directoryOf(session), session.id]) : undefined;
       },
       (key) => {
         const [directory, sessionID] = JSON.parse(key) as [string, string];
         const place = { directory, key: sessionID };
+
         connection.show(place);
         void reload(directory);
         onCleanup(() => connection.hide(place));
@@ -230,6 +234,7 @@ export default Plugin.define({
       if (!sessionIDs.length) return;
 
       const ids = new Set(sessionIDs);
+
       for (const tab of ctx.tabs.list()) {
         if (tab.session && ownServer(tab.session) && ids.has(tab.session.id)) {
           ctx.tabs.close(tab.key);
@@ -248,22 +253,27 @@ export default Plugin.define({
         const alreadyArchived: string[] = [];
         const failed: CleanupResult['failed'][number][] = [];
         const sweptWorktrees: string[] = [];
+
         for (let i = 0; i < sessionIDs.length; i += 500) {
           const chunk = sessionIDs.slice(i, i + 500);
           const part = (await rpc().cleanupSessions(
             { sessionIDs: chunk, ...(scanID ? { scanID } : {}), allowClientArchive: true },
             at(directory),
           )) as CleanupResult;
+
           archived.push(...part.archived);
           alreadyArchived.push(...part.alreadyArchived);
           failed.push(...part.failed);
           if (part.sweptWorktrees) sweptWorktrees.push(...part.sweptWorktrees);
           const pendingClientArchive = part.needsClientArchive ?? [];
+
           if (pendingClientArchive.length > 0) {
             let checked = 0;
             const total = pendingClientArchive.length;
+
             onProgress?.({ phase: 'archiving', checked: 0, total });
             const clientArchived: string[] = [];
+
             await mapLimit(pendingClientArchive, 8, async (sessionID) => {
               try {
                 await ctx.client.session.update({ sessionID, archived: true });
@@ -287,6 +297,7 @@ export default Plugin.define({
                 },
                 at(directory),
               )) as CleanupResult;
+
               archived.push(...finalized.archived);
               alreadyArchived.push(...finalized.alreadyArchived);
               failed.push(...finalized.failed);
@@ -301,9 +312,11 @@ export default Plugin.define({
           failed,
           ...(sweptWorktrees.length > 0 ? { sweptWorktrees: [...new Set(sweptWorktrees)] } : {}),
         };
+
         closeCleanedTabs([...result.archived, ...result.alreadyArchived]);
         if (result.archived.length > 0) {
           const count = result.archived.length;
+
           ctx.toast.show({
             title:
               count === 1
@@ -312,6 +325,7 @@ export default Plugin.define({
           });
         } else if (result.alreadyArchived.length > 0 && result.failed.length === 0) {
           const count = result.alreadyArchived.length;
+
           ctx.toast.show({
             title:
               count === 1
@@ -347,6 +361,7 @@ export default Plugin.define({
           at(directory),
         )) as WorktreeCleanupResult;
         const clientArchived: string[] = [];
+
         if (result.needsClientArchive?.length) {
           await mapLimit(result.needsClientArchive, 8, async (sessionID) => {
             try {
@@ -359,9 +374,11 @@ export default Plugin.define({
         }
 
         const allArchivedSessions = [...result.archivedSessions, ...clientArchived];
+
         closeCleanedTabs(allArchivedSessions);
         if (result.removed.length > 0) {
           const count = result.removed.length;
+
           ctx.toast.show({
             title:
               count === 1
@@ -397,6 +414,7 @@ export default Plugin.define({
 
     function openCleanup(directory?: string) {
       const targetDir = resolveCleanupDirectory(directory);
+
       if (!targetDir) {
         ctx.toast.show({ title: 'Open a project session to run /forge-cleanup.' });
         return;
@@ -415,9 +433,11 @@ export default Plugin.define({
       if (!ownServer(session)) return undefined;
 
       const place = placeOf(session);
+
       if (!enabledFor(place.directory)) return undefined;
 
       const updates = feedbackFooter(inboxOf(place.directory), session.id);
+
       return statusPill(
         snapshotOf(place),
         updates,
@@ -440,6 +460,7 @@ export default Plugin.define({
           if (!ownServer(input.session)) return undefined;
 
           const place = placeOf(input.session);
+
           if (!enabledFor(place.directory)) return undefined;
 
           return cleanupReadyOf(snapshotOf(place));
@@ -483,6 +504,7 @@ export default Plugin.define({
       const request = () => props.request;
       const traits = () => traitsOf(request());
       const review = () => automatedReview(request());
+
       return (
         <div class="fk-card">
           <a onClick={() => ctx.system.openExternal(request().url)}>
@@ -538,6 +560,7 @@ export default Plugin.define({
             <For each={traits().details(request())}>
               {(line) => {
                 const separator = line.indexOf(': ');
+
                 return separator < 0 ? (
                   <div>{line}</div>
                 ) : (
@@ -587,6 +610,7 @@ export default Plugin.define({
       const [cleaning, setCleaning] = createSignal(false);
       const found = () => {
         const lookup = snapshot().lookup;
+
         return lookup?.kind === 'found' ? lookup : undefined;
       };
 
@@ -733,6 +757,7 @@ export default Plugin.define({
           .join(' · ');
       const run = (method: string, input: object = {}) =>
         inboxAction(props.directory, method, { id: item().id, ...input });
+
       return (
         <div class="fk-card">
           <b class={toneClass(canReviewBlockingThreads(item()) ? 'warning' : undefined)}>
@@ -763,6 +788,7 @@ export default Plugin.define({
                       confirm: 'Retry',
                       danger: true,
                     });
+
                     if (confirmed) await run('actOnFeedback', { retry: true });
                   })();
                 }}
@@ -783,6 +809,7 @@ export default Plugin.define({
       const state = () => inboxOf(directory());
       const items = createMemo(() => sortFeedbackItems(sessionItems(state(), props.session.id)));
       const readItems = createMemo(() => items().filter((item) => item.read));
+
       return (
         <div class="forgekeeper-panel">
           <header>
@@ -820,6 +847,7 @@ export default Plugin.define({
                       confirm: `Acknowledge read (${ids.length})`,
                       danger: activeAutomation > 0,
                     });
+
                     if (confirmed) {
                       await inboxAction(directory(), 'acknowledgeFeedback', { ids });
                     }
@@ -883,8 +911,10 @@ export default Plugin.define({
       let loadController: AbortController | undefined;
       const offProgress = rpc().events.on('cleanupProgress', (event) => {
         const data = event.data as CleanupProgress;
+
         if (data.scanID === activeScanID) setProgress(data);
       });
+
       onCleanup(() => {
         loadController?.abort();
         offProgress();
@@ -893,8 +923,10 @@ export default Plugin.define({
       const load = async () => {
         loadController?.abort();
         const controller = new AbortController();
+
         loadController = controller;
         const scanID = nextGuiScanID();
+
         activeScanID = scanID;
         setProgress(undefined);
         setLoading(true);
@@ -904,6 +936,7 @@ export default Plugin.define({
             { scanID },
             { ...at(props.directory), signal: controller.signal },
           )) as CleanupScanResult;
+
           if (!controller.signal.aborted) setScan(result);
         } catch (err) {
           if (!controller.signal.aborted) {
@@ -931,6 +964,7 @@ export default Plugin.define({
         const list = candidates();
         const dirs = [...new Set(list.map((candidate) => candidate.directory))];
         const multi = dirs.length > 1;
+
         return dirs.map((directory) => ({
           directory,
           label: multi ? worktreeLabel(directory) : undefined,
@@ -942,14 +976,17 @@ export default Plugin.define({
         if (cleaningID()) return;
 
         const scanID = nextGuiScanID();
+
         activeScanID = scanID;
         setProgress(undefined);
         setCleaningID(key);
         try {
           const result = await runSessionCleanup(props.directory, ids, scanID, setProgress);
           const doneIDs = [...(result?.archived ?? []), ...(result?.alreadyArchived ?? [])];
+
           if (doneIDs.length) {
             const next = applySessionCleanupToScan(scan(), doneIDs, result?.sweptWorktrees);
+
             setScan(next);
             if (next.candidates.length === 0 && (next.worktrees?.length ?? 0) === 0) props.close();
           }
@@ -972,12 +1009,14 @@ export default Plugin.define({
             props.directory,
             targets.map((item) => item.directory),
           );
+
           if (result && (result.removed.length > 0 || result.archivedSessions.length > 0)) {
             const next = applyWorktreeCleanupToScan(
               scan(),
               result.removed,
               result.archivedSessions,
             );
+
             setScan(next);
             if (next.candidates.length === 0 && (next.worktrees?.length ?? 0) === 0) props.close();
           }
@@ -991,6 +1030,7 @@ export default Plugin.define({
         key: string,
       ) => {
         const removable = targets.filter((item) => item.removable);
+
         if (removable.length === 0) return;
 
         if (removable.some(worktreeNeedsForceConfirm)) {
@@ -1018,6 +1058,7 @@ export default Plugin.define({
       const renderRow = (candidate: CleanupCandidate) => {
         const meta = () => {
           const parts = [formatCleanupSubtitle(candidate)];
+
           if (openTabIDs().has(candidate.sessionID)) parts.push('open tab');
           return parts.join(' · ');
         };
@@ -1029,6 +1070,7 @@ export default Plugin.define({
                 class="fk-cleanup-title"
                 onClick={() => {
                   const server = builtinServer()?.id;
+
                   if (!server) return;
 
                   props.close();
@@ -1054,6 +1096,7 @@ export default Plugin.define({
 
       const renderWorktreeRow = (worktree: WorktreeCleanupCandidate) => {
         const key = `worktree:${worktree.directory}`;
+
         return (
           <div class="fk-cleanup-row">
             <div class="fk-cleanup-main">
@@ -1215,10 +1258,12 @@ export default Plugin.define({
       if (!ownServer(session)) return statusTabs.mixed;
 
       const forge = sessionForge(placeOf(session));
+
       return forge ? statusTabs[forge] : statusTabs.mixed;
     };
 
     const feedbackTab = tab(FEEDBACK_TAB, 'Review updates');
+
     ctx.add(Panel, {
       id: STATUS_TAB,
       region: 'side',
@@ -1236,6 +1281,7 @@ export default Plugin.define({
 
     const currentForge = () => {
       const session = current();
+
       return session ? sessionForge(placeOf(session)) : undefined;
     };
 
@@ -1248,9 +1294,11 @@ export default Plugin.define({
       enabled: !!current(),
       run: () => {
         const session = current();
+
         if (!session) return;
 
         const place = placeOf(session);
+
         if (statusOff(place.directory, sessionForge(place))) return;
 
         void client()?.refresh(place);
@@ -1265,6 +1313,7 @@ export default Plugin.define({
       enabled: !!current(),
       run: () => {
         const session = current();
+
         if (!session) return;
 
         void reload(directoryOf(session));
@@ -1280,12 +1329,15 @@ export default Plugin.define({
       enabled: !!current(),
       run: async () => {
         const session = current();
+
         if (!session) return;
 
         const place = placeOf(session);
+
         if (statusOff(place.directory, sessionForge(place))) return;
 
         let requests = requestsOf(place);
+
         if (requests.length === 0) {
           await client()?.refresh(place);
           requests = requestsOf(place);
@@ -1308,6 +1360,7 @@ export default Plugin.define({
                   value: request.url,
                 })),
               });
+
         if (url) ctx.system.openExternal(url);
       },
     }));
@@ -1324,12 +1377,14 @@ export default Plugin.define({
       () => ctx.client,
       () => {
         const currentRpc = rpc();
+
         feedback.invalidate();
         connection.connect(currentRpc);
         void feedback.refresh();
         const stops = [
           currentRpc.events.on('sessionsCleanedUp', (event) => {
             const { sessionIDs, archive } = event.data as EventData<'sessionsCleanedUp'>;
+
             closeCleanedTabs(sessionIDs);
             if (archive) {
               for (const sessionID of sessionIDs) {
@@ -1339,21 +1394,25 @@ export default Plugin.define({
           }),
           currentRpc.events.on('feedbackChanged', (event) => {
             const { directory } = event.data as EventData<'feedbackChanged'>;
+
             if (feedback.has(directory)) void reload(directory);
           }),
           currentRpc.events.on('notice', (event) => {
             const notice = event.data as EventData<'notice'>;
+
             showNotice(notice, {
               hasShown: (sessionID) =>
                 !!client()?.hasShown(sessionID) ||
                 (!!event.location?.directory && feedback.has(event.location.directory)),
               openTab: (sessionID) => {
                 const server = builtinServer()?.id;
+
                 if (server) ctx.tabs.open({ server, id: sessionID });
               },
               toast: ({ title, message, variant }) => {
                 const server = builtinServer()?.id;
                 const sessionID = notice.sessionID;
+
                 ctx.toast.show({
                   title: title ?? message,
                   ...(title ? { description: message } : {}),
@@ -1380,6 +1439,7 @@ export default Plugin.define({
             });
           }),
         ];
+
         onCleanup(() => {
           for (const stop of stops) stop();
           feedback.invalidate();

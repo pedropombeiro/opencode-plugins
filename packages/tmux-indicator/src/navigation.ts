@@ -50,6 +50,7 @@ export async function createNavigation(
       }
 
       const rawID = url.slice('/open/'.length);
+
       if (!SESSION_ID_PATTERN.test(rawID)) {
         sendJson(response, 400, false);
         return;
@@ -58,6 +59,7 @@ export async function createNavigation(
       try {
         if (options?.open) {
           const outcome = await options.open(rawID);
+
           switch (outcome) {
             case 'ok':
               sendJson(response, 200, true);
@@ -72,6 +74,7 @@ export async function createNavigation(
         }
 
         const selected = (await select(rawID)) === true;
+
         sendJson(response, selected ? 200 : 502, selected);
       } catch {
         sendJson(response, 502, false);
@@ -81,6 +84,7 @@ export async function createNavigation(
     }
 
     const sessionID = url.match(/^\/select\/(ses[a-zA-Z0-9_-]+)$/)?.[1];
+
     if (request.method !== 'POST' || !sessionID || !waiting.has(sessionID)) {
       sendJson(response, 404, false);
       return;
@@ -88,6 +92,7 @@ export async function createNavigation(
 
     try {
       const selected = (await select(sessionID)) === true;
+
       sendJson(response, selected ? 200 : 502, selected);
     } catch {
       sendJson(response, 502, false);
@@ -98,6 +103,7 @@ export async function createNavigation(
     void handleRequest(request, response);
   });
   const cleanup = () => rmSync(folder, { recursive: true, force: true });
+
   try {
     server.listen(socket);
     await once(server, 'listening');
@@ -112,6 +118,7 @@ export async function createNavigation(
     socket,
     close: async () => {
       const closed = once(server, 'close');
+
       server.close();
       server.closeAllConnections();
       await closed;

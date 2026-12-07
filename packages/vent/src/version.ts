@@ -16,6 +16,7 @@ export function resolvePluginVersion(packageUrl: URL): string {
     };
     const name = typeof parsed.name === 'string' ? parsed.name : 'opencode-vent';
     const version = typeof parsed.version === 'string' ? parsed.version.trim() : '';
+
     return version ? `${name}@${version}` : `${name}@${FALLBACK_VERSION}`;
   } catch {
     return `opencode-vent@${FALLBACK_VERSION}`;

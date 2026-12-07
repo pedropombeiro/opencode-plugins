@@ -173,6 +173,7 @@ describe('GitHub checks rollup', () => {
       'url',
       'abc123',
     );
+
     expect(rollup).toMatchObject({
       status: 'FAILED',
       id: 'abc123',
@@ -210,6 +211,7 @@ describe('GitHub checks rollup', () => {
       status: 'COMPLETED',
       conclusion: 'CANCELLED',
     }));
+
     expect(checks(cancelled, true, 'url', 'sha')).toMatchObject({
       status: 'CANCELLED',
       label: '9 checks cancelled',
@@ -261,6 +263,7 @@ describe('GitHub checks rollup', () => {
     });
     const old = attempt('old', 'FAILURE', '2026-11-14T10:00:00Z');
     const passed = attempt('new', 'SUCCESS', '2026-11-14T11:00:00Z');
+
     for (const nodes of [
       [old, passed],
       [passed, old],
@@ -344,6 +347,7 @@ describe('GitHub checks rollup', () => {
       startedAt: '2026-11-14T23:46:38Z',
       checkSuite: { ...old.checkSuite, createdAt: '2026-11-14T23:45:41Z' },
     };
+
     expect(checks([replacement, old], true, 'url', 'sha')).toMatchObject({
       status: 'SUCCESS',
       failedJobs: [],
@@ -373,6 +377,7 @@ describe('GitHub checks rollup', () => {
       conclusion: 'SUCCESS',
       startedAt: '2026-11-14T10:02:00Z',
     };
+
     for (const nodes of [
       [failed, passed],
       [passed, failed],
@@ -423,6 +428,7 @@ describe('GitHub checks rollup', () => {
       { __typename: 'CheckRun', status: 'COMPLETED', conclusion: 'SUCCESS' },
       { __typename: 'StatusContext', state: 'SUCCESS' },
     ];
+
     expect(checks(passed, true, 'url')).toEqual({
       status: 'SUCCESS',
       label: '2 checks passed',
@@ -492,6 +498,7 @@ describe('createGitLabSource', () => {
       [{ host: 'gitlab.example.com', path: 'team/app' }],
       '12',
     );
+
     expect(mr).toMatchObject({
       iid: '12',
       authorID: 'gid://gitlab/User/1',
@@ -540,6 +547,7 @@ describe('createGitLabSource', () => {
       [{ host: 'gitlab.example.com', path: 'team/app' }],
       'feat',
     );
+
     expect(results.map((item) => item.iid)).toEqual(['2']);
   });
 
@@ -699,6 +707,7 @@ describe('createGitHubSource', () => {
       [{ host: 'ghe.example.com', path: 'owner/repo' }],
       '42',
     );
+
     expect(first).toMatchObject({
       iid: '42',
       authorID: 'U_AUTHOR',
@@ -729,6 +738,7 @@ describe('createGitHubSource', () => {
       [{ host: 'github.com', path: 'owner/repo' }],
       '42',
     );
+
     expect(pr1?.reviewersComplete).toBe(false);
     expect(pr1?.awaitingReviewers).toEqual(['alice']);
 
@@ -753,6 +763,7 @@ describe('createGitHubSource', () => {
       [{ host: 'github.com', path: 'owner/repo' }],
       '42',
     );
+
     expect(pr2?.reviewersComplete).toBe(false);
     expect(pr2?.awaitingReviewers).toEqual(['alice']);
   });
@@ -783,6 +794,7 @@ describe('createGitHubSource', () => {
       [{ host: 'github.com', path: 'owner/repo' }],
       'feat/readiness',
     );
+
     expect(results.map((item) => item.iid)).toEqual(['2']);
   });
 

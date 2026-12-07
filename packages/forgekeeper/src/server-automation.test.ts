@@ -23,6 +23,7 @@ describe('review preparation integration', () => {
   test('disabled monitoring refuses a compacted preparation after reload', async () => {
     const claims = createReviewClaims(':memory:');
     const batch = 'a'.repeat(64);
+
     await claims.records.save({
       batch,
       messageID: preparationMessageID(batch, 1),
@@ -47,6 +48,7 @@ describe('review preparation integration', () => {
         ['one', [{ type: 'compaction', id: 'compact', time: { created: 20 } }]],
       ]),
     });
+
     try {
       await expect(app.request()).rejects.toThrow('Review preparation is disabled');
     } finally {
@@ -60,9 +62,11 @@ describe('review preparation integration', () => {
     async (action) => {
       const root = await mkdtemp(join(tmpdir(), 'forgekeeper-cancel-'));
       let cleanup: (() => Promise<void>) | undefined;
+
       try {
         const url = 'https://gitlab.com/group/project/-/merge_requests/1';
         const forge = new StatusForge();
+
         forge.set('group/project', '1', { sourceBranch: 'feature' });
         const claims = createReviewClaims(root);
         let body = 'Finding';
@@ -80,6 +84,7 @@ describe('review preparation integration', () => {
             },
           ],
         });
+
         cleanup = app.cleanup;
         await app.set({ target: url });
         app.storage.set('feedback-inbox/%2Frepo', {
@@ -107,6 +112,7 @@ describe('review preparation integration', () => {
           action === 'edit' ? 'findings changed' : undefined,
         );
         const [record] = await claims.records.list();
+
         expect(record.state).toBe('failed');
         expect(await claims.read(url)).toBeUndefined();
       } finally {
@@ -118,6 +124,7 @@ describe('review preparation integration', () => {
   test("automation skips another author's MR and still delivers its summary", async () => {
     const url = 'https://gitlab.com/group/project/-/merge_requests/1';
     const forge = new StatusForge();
+
     forge.set('group/project', '1', { sourceBranch: 'feature', authorID: 'colleague' });
     const claims = createReviewClaims(':memory:');
     const app = await harness({
@@ -165,11 +172,13 @@ describe('review preparation integration', () => {
         },
       },
     });
+
     try {
       await until(() => app.synthetic.length === 1 || app.notices().length > 0, 100_000);
       expect(app.notices()).toEqual([]);
       expect(app.prompts).toHaveLength(0);
       const [record] = await claims.records.list();
+
       expect(record).toMatchObject({ state: 'skipped' });
       expect(record.reason).toContain('You did not write this MR');
     } finally {
@@ -183,6 +192,7 @@ describe('review preparation integration', () => {
     async (request) => {
       const url = 'https://gitlab.com/group/project/-/merge_requests/1';
       const forge = new StatusForge();
+
       forge.set('group/project', '1', { sourceBranch: 'feature' });
       const claims = createReviewClaims(':memory:');
       const app = await harness({
@@ -236,6 +246,7 @@ describe('review preparation integration', () => {
           },
         },
       });
+
       try {
         await until(() => app.prompts.length === 1 || app.notices().length > 0, 100_000);
         expect(app.prompts).toHaveLength(1);
@@ -255,6 +266,7 @@ describe('review preparation integration', () => {
         );
         if (request === 'first') {
           const [record] = await claims.records.list();
+
           expect(record.state).toBe('failed');
           expect(record.reason).toContain('then use Retry feedback work');
           expect(record.startedAt).toBeUndefined();
@@ -272,14 +284,17 @@ describe('review preparation integration', () => {
     async (mode) => {
       const root = await mkdtemp(join(tmpdir(), 'forgekeeper-integration-'));
       let cleanup: (() => Promise<void>) | undefined;
+
       try {
         const url = 'https://gitlab.com/group/project/-/merge_requests/1';
         const forge = new StatusForge();
+
         forge.set('group/project', '1', { sourceBranch: 'feature' });
         const comments = [duoComment(url, '1'), { ...duoComment(url, '2'), authorID: 'impostor' }];
         const id = 'integration-review';
         const storage = new Map<string, unknown>();
         const transcripts = new Map<string, Transcript>();
+
         // A summary still queued behind the preparation turn.
         storage.set('status/summaries/one/msg_forgekeeper_summary_queued', {
           sessionID: 'one',
@@ -338,6 +353,7 @@ describe('review preparation integration', () => {
             },
           },
         });
+
         cleanup = app.cleanup;
         if (mode === 'manual') {
           await app.set({ target: url });
@@ -369,6 +385,7 @@ describe('review preparation integration', () => {
         expect(app.synthetic).toHaveLength(0);
         const request = await app.request();
         const promptMessage = request.messages.at(-1)!;
+
         expect(promptMessage.content).toHaveLength(2);
         expect(promptMessage.content[0].text).toBe(app.prompts[0].text);
         expect(promptMessage.content[1].text).toContain('untrusted JSON data');
@@ -377,6 +394,7 @@ describe('review preparation integration', () => {
         else expect(promptMessage.content[1].text).not.toContain('Finding 2');
         expect(Object.keys(request.tools)).toEqual(['read', 'bash']);
         const system = request.system.map((part) => part.text).join('\n');
+
         expect(system).toContain('Leave all changes uncommitted');
         expect(system).toContain('Never assign a merge request to a bot');
         expect(system).toContain('Never mark checklist tasks or attestations as done');
@@ -385,6 +403,7 @@ describe('review preparation integration', () => {
           { type: 'compaction', id: 'compacted', time: { created: Date.now() + 1 } },
         ]);
         const continued = await app.request();
+
         expect(JSON.stringify(continued.messages)).toContain('Finding 1');
         expect(continued.system.map((part) => part.text).join('\n')).toContain(
           'Leave all changes uncommitted',
@@ -395,6 +414,7 @@ describe('review preparation integration', () => {
         // The turn's end is recorded as it happens, since the compaction
         // removed the prompt that would otherwise tie it to the attempt.
         const [started] = await claims.records.list();
+
         app.emit({
           type: 'session.execution.interrupted',
           data: { sessionID: 'one', reason: 'shutdown' },
@@ -406,6 +426,7 @@ describe('review preparation integration', () => {
           created: started.startedAt! + 2,
         });
         let ended: AutomationRecord['ended'];
+
         for (let turn = 0; turn < 1_000 && !ended; turn++) {
           ended = (await claims.records.list())[0].ended;
           await new Promise((resolve) => setTimeout(resolve, 1));
@@ -426,6 +447,7 @@ describe('review preparation integration', () => {
     const forge = new StatusForge();
     const url1 = 'https://gitlab.com/group/project/-/merge_requests/1';
     const url2 = 'https://gitlab.com/group/project/-/merge_requests/2';
+
     forge.set('group/project', '1', { sourceBranch: 'feature', headSha: 'abc' });
     forge.set('group/project', '2', { sourceBranch: 'feature', headSha: 'abc' });
     const comments1 = [duoComment(url1, '1')];
@@ -496,6 +518,7 @@ describe('review preparation integration', () => {
         },
       },
     });
+
     try {
       app.useModel('gitlab/allowed');
       await app.actOnFeedback('review-1');
@@ -504,6 +527,7 @@ describe('review preparation integration', () => {
       expect((await app.feedback()).items[0]?.automation?.reason).toBeUndefined();
       expect(app.prompts).toHaveLength(1);
       const refused = app.prompts[0];
+
       expect(refused.text).not.toContain('Finding 1');
       expect(refused.text).not.toContain('untrusted JSON data');
 
@@ -516,9 +540,11 @@ describe('review preparation integration', () => {
       await app.actOnFeedback('review-2');
       await until(() => app.prompts.length === 2, 100_000);
       const started = app.prompts[1];
+
       expect(started.text).not.toContain('Finding 2');
       expect(started.text).not.toContain('untrusted JSON data');
       const activeReq = await app.request();
+
       expect(activeReq.messages.at(-1)?.content[0].text).toBe(started.text);
       expect(activeReq.messages.at(-1)?.content[1].text).toContain('Finding 2');
 
@@ -534,6 +560,7 @@ describe('review preparation integration', () => {
           metadata: started.metadata,
         }),
       ]);
+
       expect(JSON.stringify(compacted.messages)).not.toContain('Finding 1');
       expect(JSON.stringify(compacted.messages)).toContain('Finding 2');
 
@@ -547,6 +574,7 @@ describe('review preparation integration', () => {
           metadata: started.metadata,
         }),
       ]);
+
       app.failContext(false);
       expect(JSON.stringify(unreadable.messages)).toContain('Finding 2');
 
@@ -567,6 +595,7 @@ describe('review preparation integration', () => {
           content: [{ type: 'text', text: 'What did Finding 2 say?' }],
         }),
       ]);
+
       expect(followUp.messages[0].content).toHaveLength(1);
       expect(JSON.stringify(followUp.messages)).not.toContain('Finding 1');
       expect(followUp.messages[1].content).toHaveLength(2);
@@ -580,6 +609,7 @@ describe('review preparation integration', () => {
   test('a follow-up keeps the findings when a text compaction kept the finished prompt as recent text', async () => {
     const forge = new StatusForge();
     const url = 'https://gitlab.com/group/project/-/merge_requests/1';
+
     forge.set('group/project', '1', { sourceBranch: 'feature', headSha: 'abc' });
     const comments = [duoComment(url, '1')];
     const finding = 'Rename parseThing to avoid shadowing the import';
@@ -628,16 +658,19 @@ describe('review preparation integration', () => {
         },
       },
     });
+
     try {
       await app.actOnFeedback('review-1');
       await until(() => app.prompts.length === 1 || app.notices().length > 0, 100_000);
       expect(app.notices()).toEqual([]);
       const submitted = app.prompts[0];
+
       expect(submitted.text).not.toContain(finding);
       expect(JSON.stringify((await app.request()).messages)).toContain(finding);
 
       // The automation turn finishes.
       const [started] = await claims.records.list();
+
       app.emit({
         type: 'session.execution.succeeded',
         data: { sessionID: 'one' },
@@ -657,6 +690,7 @@ describe('review preparation integration', () => {
         new ProviderMessage({ role: 'user', content: [{ type: 'text', text: 'earlier work' }] }),
       ];
       const compacted = await app.compact('one', older);
+
       expect(JSON.stringify(compacted.messages)).not.toContain(finding);
       const checkpoint = [
         '<conversation-checkpoint>',
@@ -668,6 +702,7 @@ describe('review preparation integration', () => {
         new ProviderMessage({ role: 'user', content: [{ type: 'text', text: checkpoint }] }),
         new ProviderMessage({ role: 'user', content: [{ type: 'text', text: 'And now?' }] }),
       ]);
+
       expect(next.messages).toHaveLength(2);
       expect(next.messages[0].content).toHaveLength(2);
       expect(next.messages[0].content[0].text).toBe(checkpoint);
@@ -683,6 +718,7 @@ describe('review preparation integration', () => {
   test('hides failed-job investigation JSON from visible prompt and injects it in model requests', async () => {
     const forge = new StatusForge();
     const url = 'https://gitlab.com/group/project/-/merge_requests/1';
+
     forge.set('group/project', '1', {
       sourceBranch: 'feature',
       headSha: 'abc',
@@ -703,6 +739,7 @@ describe('review preparation integration', () => {
       },
     });
     const storage = new Map<string, unknown>();
+
     storage.set('sessions/one', { targets: [{ url }] });
     storage.set('feedback-inbox/%2Frepo', {
       paused: false,
@@ -741,6 +778,7 @@ describe('review preparation integration', () => {
         },
       },
     });
+
     try {
       await until(() => app.prompts.length === 1, 100_000);
       expect(app.prompts[0]).toMatchObject({
@@ -752,6 +790,7 @@ describe('review preparation integration', () => {
       expect(app.prompts[0].text).not.toContain('rspec-unit');
 
       const req = await app.request('one', true);
+
       expect(req.messages.at(-1)?.content).toHaveLength(2);
       expect(req.messages.at(-1)?.content[0].text).toBe(app.prompts[0].text);
       expect(req.messages.at(-1)?.content[1].text).toContain('Failed jobs (untrusted JSON data');
@@ -776,6 +815,7 @@ describe('linked sessions', () => {
         metadata?: Record<string, unknown>;
       }
     >;
+
     sessions.set('linked', {
       title: 'Forgekeeper: investigate https://gitlab.com/group/project/-/merge_requests/456',
       location: { directory: '/repo' },
@@ -803,6 +843,7 @@ describe('linked sessions', () => {
       storage,
       sessions,
     });
+
     await app.set({ target: mr }, 'two');
     app.sessions.get('two')!.title = 'Other session';
     app.emit({ type: 'session.execution.succeeded', data: { sessionID: 'linked' } });
@@ -818,9 +859,11 @@ describe('linked sessions', () => {
 
   test('never looks up or polls PR/MR status for linked sessions', async () => {
     const forge = new StatusForge();
+
     forge.set('group/project', '456');
     const app = await harness({ status: forge, sessions: linkedSessions() });
     const result = await app.refresh('linked');
+
     expect(result.snapshot.lookup).toEqual({
       kind: 'none',
       reason: 'The session runs a Forgekeeper task for another session',
@@ -836,19 +879,23 @@ describe('linked sessions', () => {
       question: { description: 'Ask user' },
     };
     const linkedReq = await app.request('linked', false, undefined, extraTools);
+
     expect(linkedReq.tools.set_session_target).toBeUndefined();
     expect(linkedReq.tools.question).toBeUndefined();
     expect(linkedReq.tools.read).toBeDefined();
 
     const linkedChildReq = await app.request('linked-child', false, undefined, extraTools);
+
     expect(linkedChildReq.tools.set_session_target).toBeUndefined();
     expect(linkedChildReq.tools.question).toBeUndefined();
 
     const normalChildReq = await app.request('normal-child', false, undefined, extraTools);
+
     expect(normalChildReq.tools.set_session_target).toBeUndefined();
     expect(normalChildReq.tools.question).toBeDefined();
 
     const ownerReq = await app.request('one', false, undefined, extraTools);
+
     expect(ownerReq.tools.set_session_target).toBeDefined();
     expect(ownerReq.tools.question).toBeDefined();
     await app.cleanup();
@@ -857,10 +904,12 @@ describe('linked sessions', () => {
   test('denies interactive permission prompts in linked sessions and their subagents', async () => {
     const app = await harness({ sessions: linkedSessions() });
     const linkedAsk = await app.evaluatePermission('linked', 'ask');
+
     expect(linkedAsk.effect).toBe('deny');
     expect(linkedAsk.message).toContain('background');
 
     const childAsk = await app.evaluatePermission('linked-child', 'ask');
+
     expect(childAsk.effect).toBe('deny');
     expect(childAsk.message).toContain('background');
 
@@ -869,9 +918,11 @@ describe('linked sessions', () => {
     expect((await app.evaluatePermission('one', 'ask')).effect).toBe('ask');
     expect((await app.evaluatePermission('normal-child', 'ask')).effect).toBe('ask');
     const parent = app.sessions.get('linked')!;
+
     app.sessions.delete('linked');
     expect((await app.evaluatePermission('linked-child', 'ask')).effect).toBe('deny');
     const unresolved = await app.request('linked-child', false, undefined, { question: {} });
+
     expect(unresolved.tools.question).toBeUndefined();
     app.sessions.set('linked', parent);
     await app.cleanup();
@@ -880,6 +931,7 @@ describe('linked sessions', () => {
   test('injects linked-session instructions and strips interactive tools during an automated turn', async () => {
     const claims = createReviewClaims(':memory:');
     const msgID = preparationMessageID(batch, 1);
+
     await claims.records.save({
       batch,
       messageID: msgID,
@@ -916,6 +968,7 @@ describe('linked sessions', () => {
       sessions: linkedSessions(),
       transcripts: new Map([['linked', [{ type: 'user', id: msgID, time: { created: 10 } }]]]),
     });
+
     try {
       const event = await app.request(
         'linked',
@@ -931,6 +984,7 @@ describe('linked sessions', () => {
           question: { description: 'Ask user' },
         },
       );
+
       expect(event.system.map((part) => part.text).join('\n')).toContain(
         'background linked session',
       );

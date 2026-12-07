@@ -105,6 +105,7 @@ export function readyToMergeState(
   request: GitLabMergeRequest,
 ): ReadyToMergeMode | 'none' | undefined {
   const candidate = autoMergeCandidate(request);
+
   if (candidate === false) return 'none';
   if (candidate === undefined) return undefined;
   if (request.autoMergeAvailable === true) return 'auto-merge';
@@ -121,6 +122,7 @@ export function readyToMergeState(
 
 export function readyToMerge(request: GitLabMergeRequest): boolean | undefined {
   const state = readyToMergeState(request);
+
   if (state === undefined) return undefined;
 
   return state !== 'none';
@@ -231,9 +233,11 @@ function hasAutoMergeReadyApprovals(request: GitLabMergeRequest): boolean {
 
 export function approvalCount(request: GitLabMergeRequest): Indicator | undefined {
   const left = request.approvalsLeft ?? 0;
+
   if (left <= 0 || request.approvalRequirementsSatisfied === true) return undefined;
 
   const given = approversOf(request).filter((approver) => !approver.bot).length;
+
   return {
     text: given
       ? `${given} approval${given === 1 ? '' : 's'} · ${left} more needed`
@@ -248,6 +252,7 @@ export function waitingOn(request: GitLabMergeRequest): Indicator | undefined {
   const awaiting = request.awaitingReviewers.length
     ? { text: awaitingText(request.awaitingReviewers), tone: 'muted' as const }
     : undefined;
+
   if (awaiting && !approvalsSatisfied(request)) return awaiting;
   if (request.draft || request.changesRequested === true) return awaiting;
 
@@ -283,6 +288,7 @@ export function waitingOn(request: GitLabMergeRequest): Indicator | undefined {
 
   const missingRules = request.missingRules ?? [];
   const rule = missingRules.find((item) => item.type === 'CODE_OWNER' || item.type === 'REGULAR');
+
   if (rule)
     return {
       text: rule.type === 'CODE_OWNER' ? 'needs a code owner' : 'needs an approver',
@@ -299,6 +305,7 @@ export function waitingOn(request: GitLabMergeRequest): Indicator | undefined {
 export function reviewIndicators(request: GitLabMergeRequest): Indicator[] {
   const count = approvalCount(request);
   const next = waitingOn(request);
+
   return [
     ...(count ? [count] : []),
     ...(request.changesRequested === true
@@ -326,15 +333,18 @@ export function mergeBlockedState(request: ReviewRequest): MergeBlockerReason | 
   if (isAutomatedReviewRunning(request)) return undefined;
 
   const satisfied = requestApprovalsSatisfied(request);
+
   if (!satisfied || request.conflicts || changesRequestedState(request) === true) return 'none';
   if (pipelineFails(request.pipeline) || request.pipeline?.status === 'FAILED') return 'none';
 
   const forgeBlocker = request.forge === 'gitlab' ? mergeBlocker(request) : undefined;
+
   return forgeBlocker ?? discussionBlocker(request);
 }
 
 export function mergeBlockedReason(request: ReviewRequest): MergeBlockerReason | undefined {
   const state = mergeBlockedState(request);
+
   return state === 'none' ? undefined : state;
 }
 
@@ -353,6 +363,7 @@ export function mergeNextStep(
     const shortcut = options.canReviewThreads
       ? ' In /forge-feedback, select the merge-blocked item and choose Review blocking threads.'
       : '';
+
     return {
       text: offerAutoMergeAfterThreads ? 'resolve threads → Set to auto-merge' : 'resolve threads',
       compact: offerAutoMergeAfterThreads ? 'threads → auto-merge' : 'resolve threads',
@@ -398,6 +409,7 @@ export function newestRequestsFirst(requests: readonly ReviewRequest[]): ReviewR
   return requests
     .map((request) => {
       const updatedAt = Date.parse(request.updatedAt ?? '');
+
       return { request, updatedAt: Number.isNaN(updatedAt) ? Number.MIN_SAFE_INTEGER : updatedAt };
     })
     .sort((a, b) => b.updatedAt - a.updatedAt)
@@ -408,12 +420,14 @@ export function approvalDetails(request: ReviewRequest): string[] {
   const noun = forgeNoun(request.forge);
   const ci = forgeCiNoun(request.forge);
   const details: string[] = [];
+
   if (request.draft) details.push(`The ${noun} is still a draft.`);
   if (request.conflicts && request.conflictsKnown) details.push(`The ${noun} has merge conflicts.`);
   else if (!request.conflictsKnown)
     details.push(`The ${noun} mergeability is still being checked.`);
   if (request.unresolvedThreads > 0 || request.threadsComplete === false) {
     const singular = request.unresolvedThreads === 1 && request.threadsComplete !== false;
+
     details.push(
       `${request.unresolvedThreads}${request.threadsComplete === false ? '+' : ''} unresolved thread${singular ? ' remains' : 's remain'}.`,
     );
@@ -466,6 +480,7 @@ export function approvalStatusData(
         `${b.id ?? ''}\0${b.username.toLowerCase()}`,
       ),
     );
+
   return {
     url: request.url,
     title: request.title,

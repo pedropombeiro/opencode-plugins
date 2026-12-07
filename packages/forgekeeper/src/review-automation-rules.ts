@@ -104,6 +104,7 @@ export type ClaimHolder = 'free' | 'live' | 'running' | 'uncertain';
 
 export function claimHeldMessage(holder: Exclude<ClaimHolder, 'free'>, url: string): string {
   const noun = requestNoun(parseReference(url)?.ref.forge);
+
   switch (holder) {
     case 'live':
       return `Another feedback task is queued or running for this ${noun}`;
@@ -193,6 +194,7 @@ export function environmentExecution(
   const covering = rules.filter(
     (rule) => rule.on === on && rule.host === ref.host && coversProject(rule, ref.project),
   );
+
   return covering.length > 0 && covering.every((rule) => rule.execution === 'environment');
 }
 
@@ -208,6 +210,7 @@ export function matchesApprovalRule(
   if (!reviewers?.length) return false;
 
   const allowed = new Set(automationReviewers(rules, ref));
+
   return reviewers.some((name) => allowed.has(name.toLowerCase()));
 }
 
@@ -251,10 +254,13 @@ export function allowedModelsFor(
   findings: readonly { reviewer?: string }[],
 ): string[] | undefined {
   let allowed: string[] | undefined;
+
   for (const reviewer of new Set(findings.flatMap((finding) => finding.reviewer ?? []))) {
     const governing = reviewRules(rules, ref).filter((rule) => rule.reviewers.includes(reviewer));
+
     if (!governing.length || governing.some((rule) => !rule.allowedModels)) continue;
     const models = new Set(governing.flatMap((rule) => rule.allowedModels!));
+
     allowed = allowed ? allowed.filter((model) => models.has(model)) : [...models];
   }
 

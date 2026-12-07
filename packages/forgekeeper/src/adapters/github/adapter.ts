@@ -45,6 +45,7 @@ type RepositoryData<T> = { repository?: T | null };
 export function ghGraphQL(run: Exec, cwd: string): GraphQL {
   return async (host, query, variables) => {
     const args = ['api', 'graphql', '--hostname', host, '-f', `query=${query}`];
+
     for (const [name, value] of Object.entries(variables))
       args.push(typeof value === 'number' ? '-F' : '-f', `${name}=${value}`);
     const result = await run('gh', args, cwd);
@@ -52,6 +53,7 @@ export function ghGraphQL(run: Exec, cwd: string): GraphQL {
       data?: object;
       errors?: { type?: string; message: string }[];
     };
+
     try {
       body = JSON.parse(result.stdout) as {
         data?: object;
@@ -64,6 +66,7 @@ export function ghGraphQL(run: Exec, cwd: string): GraphQL {
     // A missing object, such as a number that names an issue rather than a PR,
     // is a NOT_FOUND error next to a null field. gh exits 1 for it.
     const errors = (body.errors ?? []).filter((error) => error.type !== 'NOT_FOUND');
+
     if (!body.data || errors.length || (result.code !== 0 && !body.errors?.length)) {
       throw classifyGitHubError(errors[0]?.message ?? result.stderr, result.code);
     }
@@ -78,6 +81,7 @@ const unsupportedAutoMergeHosts = new Set<string>();
 // hosts, which also answer legacy paths such as `/group/project/issues/1`.
 function parseGitHubIssueUrl(url: string) {
   const ref = parseWebUrl('github', url, /^\/([^/]+\/[^/]+)\/issues\/([1-9]\d*)\/?$/);
+
   return ref && !gitlabTraits.recognizes(ref.host) ? ref : undefined;
 }
 
@@ -118,6 +122,7 @@ export const githubTraits: ForgeTraits<GitHubPullRequest, GitHubForge> = {
         query<{ viewer: { id: string } | null }>('query { viewer { id } }'),
         {},
       );
+
       return data.viewer?.id;
     },
     async reviewerID(run, directory, host, username) {
@@ -126,18 +131,22 @@ export const githubTraits: ForgeTraits<GitHubPullRequest, GitHubForge> = {
         ['api', '--hostname', host, `users/${encodeURIComponent(username)}`],
         directory,
       );
+
       if (result.code !== 0) throw new Error('Could not resolve the GitHub reviewer account');
       const user = JSON.parse(result.stdout) as { login?: string; node_id?: string };
+
       return user.login?.toLowerCase() === username.toLowerCase() ? user.node_id : undefined;
     },
     async fetch(run, directory, request) {
       const ref = githubTraits.parseUrl(request.url);
+
       return ref
         ? fetchComments(ghGraphQL(run, directory), ref.host, ref.project, ref.iid)
         : undefined;
     },
     async details(run, directory, request, ids) {
       const ref = githubTraits.parseUrl(request.url);
+
       return ref ? fetchDetails(ghGraphQL(run, directory), ref.host, ids) : [];
     },
   },
@@ -183,6 +192,7 @@ export class GitHubForge implements Forge {
 
   async findNumberByBranch(repository: Repository): Promise<string | undefined> {
     let newest: { number: number; updatedAt: string } | undefined;
+
     for (const target of repository.targets) {
       const [owner, repo] = target.path.split('/');
       const data = await this.graphql(
@@ -202,6 +212,7 @@ export class GitHubForge implements Forge {
         { owner, repo, branch: repository.sourceBranch },
       );
       const nodes = data.repository?.pullRequests?.nodes ?? [];
+
       for (const node of nodes) {
         // A fork's branch with the same name must not name this branch's PR.
         if (
@@ -226,12 +237,14 @@ export class GitHubForge implements Forge {
       ),
       { owner, repo, number: Number(ref.iid) },
     );
+
     return data.repository?.pullRequest?.headRefName || undefined;
   }
 
   async issue(ref: ReviewRef): Promise<GitHubIssueSnapshot | undefined> {
     const [owner, repo] = ref.project.split('/');
     const number = Number(ref.iid);
+
     if (!owner || !repo || !Number.isInteger(number) || number < 1) return undefined;
 
     const data = await this.graphql(
@@ -244,6 +257,7 @@ export class GitHubForge implements Forge {
       { owner, repo, number },
     );
     const node = data.repository?.issue;
+
     if (!node || !node.url || (node.state !== 'OPEN' && node.state !== 'CLOSED')) return undefined;
 
     return { forge: 'github', open: node.state === 'OPEN', url: node.url };
@@ -258,10 +272,12 @@ export class GitHubForge implements Forge {
       ...new Set(
         numbers.filter((num) => {
           const parsed = Number(num);
+
           return Number.isInteger(parsed) && parsed >= 1;
         }),
       ),
     ];
+
     if (!owner || !repo || valid.length === 0) return new Map();
 
     const found = new Map<string, RequestStateSnapshot>();
@@ -276,6 +292,7 @@ export class GitHubForge implements Forge {
         )
         .join(' ');
       const variables: Variables = { owner, repo };
+
       chunk.forEach((num, index) => (variables[`n${index}`] = Number(num)));
       type PullStateNode = {
         number: number;
@@ -293,10 +310,12 @@ export class GitHubForge implements Forge {
           variables,
         );
         const repository = data.repository;
+
         if (!repository) return;
 
         chunk.forEach((iid, index) => {
           const node = repository[`pr${index}`];
+
           if (!node || !node.url || !node.state || String(node.number ?? iid) !== iid) return;
 
           found.set(iid, {
@@ -312,6 +331,7 @@ export class GitHubForge implements Forge {
         if (chunk.length === 1) return;
 
         const mid = Math.ceil(chunk.length / 2);
+
         await fetchChunk(chunk.slice(0, mid));
         await fetchChunk(chunk.slice(mid));
       }
@@ -330,10 +350,12 @@ export class GitHubForge implements Forge {
       ...new Set(
         numbers.filter((num) => {
           const parsed = Number(num);
+
           return Number.isInteger(parsed) && parsed >= 1;
         }),
       ),
     ];
+
     if (!owner || !repo || valid.length === 0) return new Map();
 
     const found = new Map<string, IssueStateSnapshot>();
@@ -345,6 +367,7 @@ export class GitHubForge implements Forge {
         .map((_, index) => `i${index}:issue(number:$n${index}){number state url}`)
         .join(' ');
       const variables: Variables = { owner, repo };
+
       chunk.forEach((num, index) => (variables[`n${index}`] = Number(num)));
       type IssueNode = { number: number; state?: string; url?: string };
       try {
@@ -356,10 +379,12 @@ export class GitHubForge implements Forge {
           variables,
         );
         const repository = data.repository;
+
         if (!repository) return;
 
         chunk.forEach((iid, index) => {
           const node = repository[`i${index}`];
+
           if (!node || !node.url || (node.state !== 'OPEN' && node.state !== 'CLOSED')) return;
           if (String(node.number ?? iid) !== iid) return;
 
@@ -373,6 +398,7 @@ export class GitHubForge implements Forge {
         if (chunk.length === 1) return;
 
         const mid = Math.ceil(chunk.length / 2);
+
         await fetchChunk(chunk.slice(0, mid));
         await fetchChunk(chunk.slice(mid));
       }
@@ -401,6 +427,7 @@ export class GitHubForge implements Forge {
       { owner, repo, number: Number(ref.iid) },
     );
     const pr = lookup.repository?.pullRequest;
+
     if (!pr?.id) throw new ForgeError('request', 'GitHub pull request not found');
     if (pr.state !== 'OPEN')
       throw new ForgeError('request', 'The GitHub pull request is no longer open');
@@ -421,6 +448,7 @@ export class GitHubForge implements Forge {
       { id: pr.id },
     );
     const updated = data.markPullRequestReadyForReview?.pullRequest;
+
     if (!updated || updated.isDraft)
       throw new ForgeError('request', 'Could not mark the GitHub pull request as ready');
   }
@@ -455,6 +483,7 @@ export class GitHubForge implements Forge {
       { id: discussionID },
     );
     const thread = data.resolveReviewThread?.thread;
+
     if (!thread || !thread.isResolved)
       throw new ForgeError('request', 'Could not resolve the GitHub review thread');
   }

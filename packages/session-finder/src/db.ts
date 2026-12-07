@@ -108,18 +108,22 @@ type Json = Record<string, unknown>;
 
 export function defaultDatabase(env: NodeJS.ProcessEnv = process.env): string {
   const dataHome = env['XDG_DATA_HOME'] || join(homedir(), '.local', 'share');
+
   return join(dataHome, 'opencode', 'opencode.db');
 }
 
 export function searchSessions(options: SearchOptions): Result {
   const query = options.query.trim();
+
   if (!query) throw new SearchError('The query is empty.');
   const include = new Set<Source>(options.include ?? []);
   const unknown = [...include].filter((source) => !SOURCES.includes(source));
+
   if (unknown.length)
     throw new SearchError(`Unknown include value(s): ${unknown.sort().join(', ')}`);
 
   const db = connect(options.database ?? defaultDatabase());
+
   try {
     const table = sessionTable(db);
     const filters: Filters = {
@@ -140,6 +144,7 @@ export function searchSessions(options: SearchOptions): Result {
       include,
       filters.titles ? { fallback: false } : options,
     );
+
     for (const [words, sources] of plan) {
       results = search(db, sessions, query, words, sources, filters);
       searches.push({
@@ -151,6 +156,7 @@ export function searchSessions(options: SearchOptions): Result {
     }
 
     const last = searches[searches.length - 1];
+
     return {
       query,
       mode: last.mode,
@@ -167,6 +173,7 @@ export function searchSessions(options: SearchOptions): Result {
 export function parseDate(value: string): number {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
   const date = match ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])) : null;
+
   if (!date || date.getMonth() !== Number(match![2]) - 1) {
     throw new SearchError(`Invalid date "${value}", expected YYYY-MM-DD`);
   }
@@ -184,6 +191,7 @@ export function* attempts(
   if (options.fallback === false) return;
 
   const multiword = splitWords(query).length > 1;
+
   if (multiword && !words) yield [true, include];
   if (!include.has('tools')) yield [words || multiword, new Set([...include, 'tools'])];
 }
@@ -191,6 +199,7 @@ export function* attempts(
 function connect(path: string): Database {
   if (!existsSync(path)) throw new SearchError(`Database not found: ${path}`);
   const db = new Database(path, { readonly: true });
+
   db.run('PRAGMA busy_timeout = 10000');
   db.run('PRAGMA query_only = 1');
   return db;
@@ -203,6 +212,7 @@ function sessionTable(db: Database): string {
       .all()
       .map((row) => row.name),
   );
+
   if (!tables.has('session_message')) {
     throw new SearchError('Unsupported database schema: no session_message table');
   }
@@ -225,6 +235,7 @@ function loadSessions(db: Database, table: string, options: SearchOptions) {
     `time_updated, ${archived} AS time_archived FROM ${table}`;
   const conditions: string[] = [];
   const params: SQLQueryBindings[] = [];
+
   if (options.sessionID) {
     conditions.push('id = ?');
     params.push(options.sessionID);
@@ -232,6 +243,7 @@ function loadSessions(db: Database, table: string, options: SearchOptions) {
 
   if (options.directory) {
     const directory = options.directory.replace(/\/+$/, '');
+
     conditions.push("(directory = ? OR directory LIKE ? ESCAPE '\\')");
     params.push(directory, `${likeEscape(directory)}/%`);
   }
@@ -241,6 +253,7 @@ function loadSessions(db: Database, table: string, options: SearchOptions) {
   const currentID = options.currentSessionID;
   const excluded = options.includeCurrent || options.sessionID ? undefined : currentID;
   let current: Current | null = null;
+
   if (currentID) {
     current = db
       .query<Current, [string]>(
@@ -256,12 +269,15 @@ function loadSessions(db: Database, table: string, options: SearchOptions) {
   }
 
   const sessions = new Map<string, Candidate>();
+
   for (const row of db.query<Row, SQLQueryBindings[]>(sql).all(...params)) {
     const id = row['id'] as string;
+
     if (id === excluded) continue;
     const projectID = (row['project_id'] as string | null) ?? null;
     const directory = row['directory'] as string;
     const same = sameProject({ project_id: projectID, directory }, current);
+
     if (options.currentProject && !same) continue;
     sessions.set(id, {
       id,
@@ -282,6 +298,7 @@ function loadSessions(db: Database, table: string, options: SearchOptions) {
 function projectOf(db: Database, directory: string): Current | null {
   const cwd = resolve(directory);
   let rows: { id: string; worktree: string; sandboxes: string | null }[];
+
   try {
     rows = db
       .query<{ id: string; worktree: string; sandboxes: string | null }, []>(
@@ -293,10 +310,13 @@ function projectOf(db: Database, directory: string): Current | null {
   }
 
   let best: [string, string] | undefined;
+
   for (const row of rows) {
     let sandboxes: unknown[] = [];
+
     try {
       const parsed: unknown = JSON.parse(row.sandboxes || '[]');
+
       if (Array.isArray(parsed)) sandboxes = parsed;
     } catch {
       sandboxes = [];
@@ -305,6 +325,7 @@ function projectOf(db: Database, directory: string): Current | null {
     for (const path of [row.worktree, ...sandboxes]) {
       if (typeof path !== 'string' || path === '' || path === '/') continue;
       const root = resolve(path);
+
       if ((cwd === root || cwd.startsWith(`${root}/`)) && (!best || root.length > best[1].length)) {
         best = [row.id, root];
       }
@@ -344,11 +365,13 @@ function search(
   const hits = new Map<string, Hit[]>();
   const add = (sessionID: string, hit: Hit) => {
     const list = hits.get(sessionID);
+
     if (list) list.push(hit);
     else hits.set(sessionID, [hit]);
   };
 
   const messages = filters.titles ? [] : candidateMessages(db, sessions, terms, include, filters);
+
   for (const row of messages) {
     for (const [source, text] of extract(row.type, row.data, include)) {
       for (const term of terms) {
@@ -384,11 +407,14 @@ function search(
   }
 
   const results: (Session & { last_match_ms: number })[] = [];
+
   for (const [sessionID, matches] of hits) {
     const found = new Set(matches.map((match) => match.term));
+
     if (found.size !== new Set(terms).size) continue;
     matches.sort((a, b) => b.time - a.time);
     const session = sessions.get(sessionID)!;
+
     results.push({
       id: session.id,
       title: session.title,
@@ -446,12 +472,15 @@ function* candidateMessages(
   filters: Filters,
 ): Generator<Message> {
   const types = ['user', 'assistant', 'compaction'];
+
   if (include.has('tools')) types.push('shell', 'synthetic');
   if (include.has('system')) types.push('system');
   const params: SQLQueryBindings[] = [];
   let data = 'data';
+
   if (!include.has('tools')) {
     const parts = ['text', ...(include.has('reasoning') ? ['reasoning'] : [])];
+
     data =
       "CASE WHEN type = 'assistant' THEN json_object('content', json((" +
       "SELECT json_group_array(json(j.value)) FROM json_each(data, '$.content') AS j " +
@@ -463,6 +492,7 @@ function* candidateMessages(
   let sql =
     `SELECT id, session_id, type, time_created, ${data} AS data FROM session_message ` +
     `WHERE type IN (${placeholders(types.length)}) AND (${clauses})`;
+
   params.push(...types);
   params.push(...terms.map((term) => `%${likeEscape(JSON.stringify(term).slice(1, -1))}%`));
   if (filters.sessionFilter) {
@@ -482,8 +512,10 @@ function* candidateMessages(
 
   for (const row of db.query<Row, SQLQueryBindings[]>(sql).iterate(...params)) {
     const sessionID = row['session_id'] as string;
+
     if (!sessions.has(sessionID)) continue;
     let parsed: unknown;
+
     try {
       parsed = JSON.parse(row['data'] as string);
     } catch {
@@ -510,9 +542,11 @@ export function* extract(
     yield ['user', text(data['text'])];
   } else if (kind === 'assistant') {
     const content = Array.isArray(data['content']) ? data['content'] : [];
+
     for (const part of content) {
       if (!isObject(part)) continue;
       const type = part['type'];
+
       if (type === 'text') {
         yield ['assistant', text(part['text'])];
       } else if (type === 'reasoning' && include.has('reasoning')) {
@@ -520,11 +554,13 @@ export function* extract(
       } else if (type === 'tool' && include.has('tools')) {
         const source = `tool:${String(part['name'])}`;
         const state = isObject(part['state']) ? part['state'] : {};
+
         if (state['input'] !== undefined && state['input'] !== null) {
           yield [`${source}:input`, JSON.stringify(state['input'])];
         }
 
         const outputs = Array.isArray(state['content']) ? state['content'] : [];
+
         for (const output of outputs) {
           if (isObject(output) && output['type'] === 'text') {
             yield [`${source}:output`, text(output['text'])];
@@ -532,6 +568,7 @@ export function* extract(
         }
 
         const error = state['error'];
+
         if (isObject(error)) yield [`${source}:error`, text(error['message'])];
         else if (typeof error === 'string') yield [`${source}:error`, error];
       }
@@ -541,6 +578,7 @@ export function* extract(
   } else if (kind === 'shell' && include.has('tools')) {
     yield ['shell:command', text(data['command'])];
     const output = isObject(data['output']) ? data['output'] : {};
+
     yield ['shell:output', text(output['output'])];
   } else if (kind === 'synthetic' && include.has('tools')) {
     yield ['synthetic', text(data['text'])];
@@ -552,9 +590,11 @@ export function* extract(
 export function excerpt(value: string, start: number, end: number, context: number): string {
   let first = Math.max(0, start - context);
   let last = Math.min(value.length, end + context);
+
   if (first > 0 && isLowSurrogate(value.charCodeAt(first))) first -= 1;
   if (last < value.length && isLowSurrogate(value.charCodeAt(last))) last += 1;
   const snippet = splitWords(value.slice(first, last)).join(' ');
+
   return (first > 0 ? '…' : '') + snippet + (last < value.length ? '…' : '');
 }
 
@@ -563,6 +603,7 @@ export function iso(ms: number): string {
   const offset = -date.getTimezoneOffset();
   const sign = offset >= 0 ? '+' : '-';
   const pad = (value: number) => String(Math.trunc(Math.abs(value))).padStart(2, '0');
+
   return (
     `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
     `T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}` +

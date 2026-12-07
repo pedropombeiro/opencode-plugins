@@ -17,6 +17,7 @@ describe('reviewer approval notifications and automation', () => {
   test('notifies the owning session and runs an approval follow-up turn when Duo approves a draft MR', async () => {
     const forge = new StatusForge();
     const url = 'https://gitlab.com/group/project/-/merge_requests/45';
+
     forge.set('group/project', '45', {
       draft: true,
       sourceBranch: 'other-mr-branch',
@@ -49,6 +50,7 @@ describe('reviewer approval notifications and automation', () => {
         },
       },
     });
+
     try {
       await app.set({ target: url }, 'one');
       await app.watch(['one'], 'one');
@@ -69,6 +71,7 @@ describe('reviewer approval notifications and automation', () => {
       await until(() => app.prompts.length === 1);
 
       const inbox = await app.feedback();
+
       expect(inbox.items).toHaveLength(1);
       expect(inbox.items[0]).toMatchObject({
         kind: 'approval',
@@ -89,6 +92,7 @@ describe('reviewer approval notifications and automation', () => {
       expect(app.prompts[0].text).not.toContain('The MR is still a draft.');
 
       const req = await app.request('one', true);
+
       expect(req.messages.at(-1)?.content).toHaveLength(2);
       expect(req.messages.at(-1)?.content[0].text).toBe(app.prompts[0].text);
       expect(req.messages.at(-1)?.content[1].text).toContain(
@@ -107,12 +111,14 @@ describe('reviewer approval notifications and automation', () => {
       );
       expect(await app.toolCall('one', 'forgekeeper_mark_ready')).toBeUndefined();
       const marked = await app.callTool('forgekeeper_mark_ready', {}, 'one');
+
       expect(marked.content).toContain(`Marked ${url} as ready`);
       expect(forge.markedReady).toEqual([
         { forge: 'gitlab', host: 'gitlab.com', project: 'group/project', iid: '45' },
       ]);
       expect((await app.evaluatePermission('one', 'allow')).effect).toBe('deny');
       const statusRead = await app.callTool('forgekeeper_approval_status', {}, 'one');
+
       expect(JSON.parse(statusRead.content)).toMatchObject({ url, draft: false });
 
       // When a later push resets Duo's approval, the approval item clears from the inbox.
@@ -137,6 +143,7 @@ describe('reviewer approval notifications and automation', () => {
   test('delivers human approvals only as tool-free summaries and never starts a turn with tools', async () => {
     const forge = new StatusForge();
     const url = 'https://gitlab.com/group/project/-/merge_requests/46';
+
     forge.set('group/project', '46', {
       approvers: [],
       reviewersComplete: true,
@@ -167,6 +174,7 @@ describe('reviewer approval notifications and automation', () => {
         },
       },
     });
+
     try {
       await app.set({ target: url }, 'one');
       await app.watch(['one'], 'one');
@@ -187,6 +195,7 @@ describe('reviewer approval notifications and automation', () => {
       await until(() => app.passive.length === 1);
 
       const inbox = await app.feedback();
+
       expect(inbox.items).toHaveLength(1);
       expect(inbox.items[0]).toMatchObject({
         kind: 'approval',
@@ -199,6 +208,7 @@ describe('reviewer approval notifications and automation', () => {
       expect(app.prompts).toHaveLength(0);
       // Summary delivery ran with tools stripped.
       const summaryReq = await app.request('one', true);
+
       expect(Object.keys(summaryReq.tools)).toEqual([]);
       expect(summaryReq.system.map((part) => part.text).join('\n')).toContain('You have no tools.');
       expect(textOf(summaryReq)).toContain('@alice approved !46');
@@ -215,6 +225,7 @@ describe('reviewer approval notifications and automation', () => {
   test('notifies for configured reviewBot approvals and ignores unconfigured bots', async () => {
     const forge = new StatusForge();
     const url = 'https://gitlab.com/group/project/-/merge_requests/47';
+
     forge.set('group/project', '47', {
       approvers: [],
       reviewersComplete: true,
@@ -228,6 +239,7 @@ describe('reviewer approval notifications and automation', () => {
         delivery: { reviews: 'inbox' },
       },
     });
+
     try {
       await app.set({ target: url }, 'one');
       await app.watch(['one'], 'one');
@@ -245,6 +257,7 @@ describe('reviewer approval notifications and automation', () => {
       await app.refresh('one');
       await settle();
       const inbox = await app.feedback();
+
       expect(inbox.items).toHaveLength(1);
       expect(inbox.items[0]).toMatchObject({
         kind: 'approval',
@@ -260,6 +273,7 @@ describe('reviewer approval notifications and automation', () => {
   test('delivers pending approvals when monitoring unpauses without error toasts while paused', async () => {
     const forge = new StatusForge();
     const url = 'https://gitlab.com/group/project/-/merge_requests/48';
+
     forge.set('group/project', '48', {
       approvers: [{ id: 'duo-id', username: 'GitLabDuo', bot: true, automated: true }],
       reviewersComplete: true,
@@ -295,6 +309,7 @@ describe('reviewer approval notifications and automation', () => {
         delivery: { reviews: 'inbox' },
       },
     });
+
     try {
       await app.set({ target: url }, 'one');
       await settle();
@@ -322,6 +337,7 @@ describe('reviewer approval notifications and automation', () => {
   test('does not announce or summarize a revoked approval on restart or unpause', async () => {
     const forge = new StatusForge();
     const url = 'https://gitlab.com/group/project/-/merge_requests/49';
+
     // Forge reports that Duo's approval was revoked while OpenCode was offline.
     forge.set('group/project', '49', {
       approvers: [],
@@ -389,6 +405,7 @@ describe('reviewer approval notifications and automation', () => {
         delivery: { reviews: 'summary' },
       },
     });
+
     try {
       await settle();
       expect((await app.feedback()).items).toEqual([]);
@@ -408,6 +425,7 @@ describe('reviewer approval notifications and automation', () => {
   test('never duplicates or resurrects an acknowledged approval after a watcher write failure', async () => {
     const forge = new StatusForge();
     const url = 'https://gitlab.com/group/project/-/merge_requests/50';
+
     forge.set('group/project', '50', {
       approvers: [{ id: 'duo-id', username: 'GitLabDuo', bot: true, automated: true }],
       reviewersComplete: true,
@@ -454,6 +472,7 @@ describe('reviewer approval notifications and automation', () => {
         delivery: { reviews: 'inbox' },
       },
     });
+
     try {
       await settle();
       // Already delivered and acknowledged: never reinserted and no duplicate toast.
@@ -474,6 +493,7 @@ describe('reviewer approval notifications and automation', () => {
     const forge = new StatusForge();
     const url = 'https://gitlab.com/group/project/-/merge_requests/51';
     const claims = createReviewClaims(':memory:');
+
     forge.set('group/project', '51', {
       draft: true,
       sourceBranch: 'other-branch',
@@ -502,6 +522,7 @@ describe('reviewer approval notifications and automation', () => {
         },
       },
     });
+
     try {
       // Make session `one` a plan session.
       (app.sessions.get('one') as Record<string, unknown>).agent = 'plan';
@@ -532,12 +553,14 @@ describe('reviewer approval notifications and automation', () => {
       expect(app.prompts).toHaveLength(0);
       expect(app.synthetic).toHaveLength(1);
       const summaryReq = await app.request('one', true);
+
       expect(Object.keys(summaryReq.tools)).toEqual([]);
 
       // Switching to a coding agent and retrying runs the restricted approval turn;
       // revoking the approval before calling forgekeeper_mark_ready refuses mutation.
       (app.sessions.get('one') as Record<string, unknown>).agent = 'build';
       const itemID = (await app.feedback()).items[0].id;
+
       await app.actOnFeedback(itemID, true);
       await settle();
       expect(app.prompts).toHaveLength(1);
@@ -566,6 +589,7 @@ describe('reviewer approval notifications and automation', () => {
     const forge = new StatusForge('github');
     const url = 'https://github.com/team/project/pull/12';
     const claims = createReviewClaims(':memory:');
+
     forge.requests.set('team/project!12', {
       forge: 'github',
       iid: '12',
@@ -611,6 +635,7 @@ describe('reviewer approval notifications and automation', () => {
         },
       },
     });
+
     try {
       await app.set({ target: url }, 'one');
       await app.watch(['one'], 'one');
@@ -626,6 +651,7 @@ describe('reviewer approval notifications and automation', () => {
       await settle();
 
       const inbox = await app.feedback();
+
       expect(inbox.items).toHaveLength(1);
       expect(inbox.items[0]).toMatchObject({
         kind: 'approval',
@@ -637,6 +663,7 @@ describe('reviewer approval notifications and automation', () => {
       expect(app.prompts).toHaveLength(0);
       expect(app.synthetic).toHaveLength(1);
       const summaryReq = await app.request('one', true);
+
       expect(Object.keys(summaryReq.tools)).toEqual([]);
       await expect(app.actOnFeedback(inbox.items[0].id)).rejects.toThrow(
         'Human reviewer approvals cannot start a turn with tools',
@@ -652,6 +679,7 @@ describe('reviewer approval notifications and automation', () => {
     const forge = new StatusForge();
     const url = 'https://gitlab.com/group/project/-/merge_requests/52';
     const claims = createReviewClaims(':memory:');
+
     forge.set('group/project', '52', {
       approvers: [],
       reviewersComplete: true,
@@ -679,6 +707,7 @@ describe('reviewer approval notifications and automation', () => {
         },
       },
     });
+
     try {
       await app.set({ target: url }, 'one');
       await app.watch(['one'], 'one');
@@ -698,6 +727,7 @@ describe('reviewer approval notifications and automation', () => {
 
       // Watch-only bot (in default reviewBots) notifies; unwatched rule-listed bot does not.
       const inbox = await app.feedback();
+
       expect(inbox.items).toHaveLength(1);
       expect(inbox.items[0]).toMatchObject({
         kind: 'approval',
@@ -723,6 +753,7 @@ describe('reviewer approval notifications and automation', () => {
     const claims = createReviewClaims(':memory:');
     const transcripts = new Map<string, Transcript>();
     let clock = 1000;
+
     forge.set('group/project', '53', {
       draft: true,
       sourceBranch: 'other-branch',
@@ -753,6 +784,7 @@ describe('reviewer approval notifications and automation', () => {
         },
       },
     });
+
     try {
       await app.set({ target: url }, 'one');
       await app.watch(['one'], 'one');
@@ -786,6 +818,7 @@ describe('reviewer approval notifications and automation', () => {
       // First model request after pre-start compaction still recognizes and restricts the approval turn.
       clock = 2100;
       const firstReq = await app.request('one', true);
+
       expect(firstReq.system.map((part) => part.text).join('\n')).toContain(
         'Forgekeeper authorized a restricted review approval follow-up',
       );
@@ -801,6 +834,7 @@ describe('reviewer approval notifications and automation', () => {
       // Second model step (after startedAt=2100 > compaction=2050) stays restricted too!
       clock = 2200;
       const secondReq = await app.request('one', true);
+
       expect(Object.keys(secondReq.tools).sort()).toEqual([
         'forgekeeper_approval_status',
         'forgekeeper_mark_ready',
@@ -822,6 +856,7 @@ describe('reviewer approval notifications and automation', () => {
     ) => {
       const forge = new StatusForge();
       const claims = createReviewClaims(':memory:');
+
       forge.set('group/project', '54', {
         draft: true,
         sourceBranch: 'other-branch',
@@ -852,6 +887,7 @@ describe('reviewer approval notifications and automation', () => {
           },
         },
       });
+
       await app.set({ target: url }, 'one');
       await app.watch(['one'], 'one');
       await settle();
@@ -877,6 +913,7 @@ describe('reviewer approval notifications and automation', () => {
         ? 'deny'
         : 'allow';
     });
+
     try {
       await expect(denied.app.callTool('forgekeeper_mark_ready', {}, 'one')).rejects.toThrow(
         'Permission denied',
@@ -890,6 +927,7 @@ describe('reviewer approval notifications and automation', () => {
 
     // Unresolved ask -> zero forge writes.
     const rejectedAsk = await make(() => 'ask', 'reject');
+
     try {
       await expect(rejectedAsk.app.callTool('forgekeeper_mark_ready', {}, 'one')).rejects.toThrow(
         'not approved',
@@ -902,8 +940,10 @@ describe('reviewer approval notifications and automation', () => {
 
     // Approved ask -> mutates once.
     const approvedAsk = await make(() => 'ask', 'allow');
+
     try {
       const result = await approvedAsk.app.callTool('forgekeeper_mark_ready', {}, 'one');
+
       expect(result.content).toContain(`Marked ${url} as ready`);
       expect(approvedAsk.forge.markedReady).toHaveLength(1);
     } finally {
@@ -916,6 +956,7 @@ describe('reviewer approval notifications and automation', () => {
     const forge = new StatusForge();
     const url = 'https://gitlab.com/group/project/-/merge_requests/55';
     const claims = createReviewClaims(':memory:');
+
     forge.set('group/project', '55', {
       draft: true,
       sourceBranch: 'other-branch',
@@ -956,6 +997,7 @@ describe('reviewer approval notifications and automation', () => {
         },
       },
     });
+
     try {
       await app.set({ target: url }, 'one');
       await app.watch(['one'], 'one');
@@ -980,6 +1022,7 @@ describe('reviewer approval notifications and automation', () => {
       const call1 = app.callTool('forgekeeper_mark_ready', {}, 'one', {
         signal: controller.signal,
       });
+
       await started1;
       controller.abort();
       releaseLookup();
@@ -989,6 +1032,7 @@ describe('reviewer approval notifications and automation', () => {
       // 2) Monitoring paused while reviewer lookup is pending -> zero writes.
       const started2 = new Promise<void>((resolve) => (lookupStarted = resolve));
       const call2 = app.callTool('forgekeeper_mark_ready', {}, 'one');
+
       await started2;
       await app.pauseFeedback(true);
       releaseLookup();
@@ -1007,6 +1051,7 @@ describe('reviewer approval notifications and automation', () => {
     const storage = new Map<string, unknown>();
     const transcripts = new Map<string, Transcript>();
     const sessions = defaultSessions();
+
     forge.set('group/project', '56', {
       draft: true,
       sourceBranch: 'other-branch',
@@ -1038,6 +1083,7 @@ describe('reviewer approval notifications and automation', () => {
         },
       },
     });
+
     try {
       await first.set({ target: url }, 'one');
       await first.watch(['one'], 'one');
@@ -1082,6 +1128,7 @@ describe('reviewer approval notifications and automation', () => {
         },
       },
     });
+
     try {
       await expect(narrowed.request('one', true)).rejects.toThrow('anthropic/claude-only');
       await expect(narrowed.callTool('forgekeeper_mark_ready', {}, 'one')).rejects.toThrow(
@@ -1106,6 +1153,7 @@ describe('reviewer approval notifications and automation', () => {
     const forge = new StatusForge();
     const url = 'https://gitlab.com/group/project/-/merge_requests/57';
     const claims = createReviewClaims(':memory:');
+
     forge.set('group/project', '57', {
       draft: true,
       approvers: [{ id: 'duo-id', username: 'GitLabDuo', bot: true, automated: true }],
@@ -1180,12 +1228,14 @@ describe('reviewer approval notifications and automation', () => {
         },
       },
     });
+
     try {
       await settle();
       // Neither the pending event nor the undelivered inbox item starts a turn or summary.
       expect(app.prompts).toHaveLength(0);
       expect(app.synthetic).toHaveLength(0);
       const inbox = await app.feedback();
+
       expect(inbox.items).toHaveLength(1);
       expect(inbox.items[0].canAct).toBe(false);
       await expect(app.actOnFeedback(storedItem.id)).rejects.toThrow('no longer watched');
@@ -1199,6 +1249,7 @@ describe('reviewer approval notifications and automation', () => {
     const forge = new StatusForge();
     const url = 'https://gitlab.com/group/project/-/merge_requests/58';
     const claims = createReviewClaims(':memory:');
+
     forge.set('group/project', '58', {
       draft: true,
       sourceBranch: 'other-branch',
@@ -1227,6 +1278,7 @@ describe('reviewer approval notifications and automation', () => {
         },
       },
     });
+
     try {
       await app.set({ target: url }, 'one');
       await app.watch(['one'], 'one');
@@ -1247,10 +1299,12 @@ describe('reviewer approval notifications and automation', () => {
       // Mark draft ready; manual Summarize immediately after must NOT report it as still a draft.
       await app.callTool('forgekeeper_mark_ready', {}, 'one');
       const itemID = (await app.feedback()).items[0].id;
+
       await app.summarizeFeedback(itemID);
       expect(app.synthetic).toHaveLength(1);
       const summaryReq = await app.request('one', true);
       const summaryText = JSON.stringify(summaryReq.messages);
+
       expect(summaryText).not.toContain('still a draft');
 
       // Now revoke on the forge without polling: manual Summarize prunes and refuses.
@@ -1273,6 +1327,7 @@ describe('reviewer approval notifications and automation', () => {
   test('prunes inbox items and watcher records on confirmed session deletion and preserves them on transient failures', async () => {
     const forge = new StatusForge();
     const url = 'https://gitlab.com/group/project/-/merge_requests/59';
+
     forge.set('group/project', '59', {
       approvers: [{ id: 'duo-id', username: 'GitLabDuo', bot: true, automated: true }],
       reviewersComplete: true,
@@ -1323,6 +1378,7 @@ describe('reviewer approval notifications and automation', () => {
       storage: confirmedStorage,
       pluginOptions: { inbox: true, delivery: { reviews: 'inbox' } },
     });
+
     try {
       await settle();
       expect((await confirmed.feedback()).items).toEqual([]);
@@ -1339,6 +1395,7 @@ describe('reviewer approval notifications and automation', () => {
       failingSession: true,
       pluginOptions: { inbox: true, delivery: { reviews: 'inbox' } },
     });
+
     try {
       await settle();
       expect((await transient.feedback()).items).toHaveLength(1);
@@ -1350,6 +1407,7 @@ describe('reviewer approval notifications and automation', () => {
     // Live session.deleted event prunes inbox items and watcher records for that session.
     const liveStorage = makeStorage();
     const sessions = defaultSessions();
+
     sessions.set('gone', {
       title: 'Soon deleted',
       location: { directory: '/repo' },
@@ -1361,6 +1419,7 @@ describe('reviewer approval notifications and automation', () => {
       sessions,
       pluginOptions: { inbox: true, delivery: { reviews: 'inbox' } },
     });
+
     try {
       await settle();
       expect((await live.feedback()).items).toHaveLength(1);
@@ -1445,6 +1504,7 @@ describe('reviewer approval notifications and automation', () => {
       },
       [{ id: 'duo-id', username: 'GitLabDuo', automated: true }],
     );
+
     expect(gitlabSatisfied).toMatchObject({
       approved: false,
       hasHumanApprovals: false,
@@ -1503,6 +1563,7 @@ describe('reviewer approval notifications and automation', () => {
       },
       [{ id: 'B_COPILOT', username: 'copilot-pull-request-reviewer[bot]', automated: true }],
     );
+
     expect(ghChangesRequested).toMatchObject({
       changesRequested: true,
       reviewDecision: 'CHANGES_REQUESTED',
@@ -1521,6 +1582,7 @@ describe('reviewer approval notifications and automation', () => {
       const forge = new StatusForge();
       const url = 'https://gitlab.com/group/project/-/merge_requests/61';
       const claims = createReviewClaims(':memory:');
+
       forge.set('group/project', '61', {
         draft: true,
         sourceBranch: 'other-branch',
@@ -1551,6 +1613,7 @@ describe('reviewer approval notifications and automation', () => {
           },
         },
       });
+
       try {
         await app.set({ target: url }, 'one');
         await app.watch(['one'], 'one');
@@ -1582,6 +1645,7 @@ describe('reviewer approval notifications and automation', () => {
         const messageText = req.messages
           .flatMap((msg) => msg.content.map((part) => ('text' in part ? part.text : '')))
           .join('\n');
+
         expect(systemText).toContain('every condition the user requested is verified as satisfied');
         expect(messageText).toContain(instruction);
         expect(messageText).toContain('"approvalRequirementsSatisfied":true');
@@ -1606,6 +1670,7 @@ describe('reviewer approval notifications and automation', () => {
     ) => {
       const forge = new StatusForge();
       const claims = createReviewClaims(':memory:');
+
       forge.set('group/project', '62', {
         draft: true,
         sourceBranch: 'other-branch',
@@ -1644,6 +1709,7 @@ describe('reviewer approval notifications and automation', () => {
           },
         },
       });
+
       await app.set({ target: url }, 'one');
       await app.watch(['one'], 'one');
       await settle();
@@ -1659,6 +1725,7 @@ describe('reviewer approval notifications and automation', () => {
       await settle();
       await app.request('one', true);
       const pending = app.callTool('forgekeeper_mark_ready', {}, 'one');
+
       await opened;
       onPermissionOpen({ forge, app });
       releasePermission();
@@ -1676,6 +1743,7 @@ describe('reviewer approval notifications and automation', () => {
         threadsComplete: true,
       });
     });
+
     try {
       await expect(revoked.pending).rejects.toThrow('no longer current');
       expect(revoked.forge.markedReady).toEqual([]);
@@ -1688,6 +1756,7 @@ describe('reviewer approval notifications and automation', () => {
     const switchedModel = await setupCase(({ app }) => {
       app.useModel('gitlab/cheap');
     });
+
     try {
       await expect(switchedModel.pending).rejects.toThrow('gitlab/strong');
       expect(switchedModel.forge.markedReady).toEqual([]);
@@ -1701,6 +1770,7 @@ describe('reviewer approval notifications and automation', () => {
     const forge = new StatusForge();
     const url = 'https://gitlab.com/group/project/-/merge_requests/63';
     const claims = createReviewClaims(':memory:');
+
     forge.set('group/project', '63', {
       draft: true,
       headSha: 'sha-green',
@@ -1731,6 +1801,7 @@ describe('reviewer approval notifications and automation', () => {
         },
       },
     });
+
     try {
       await app.set({ target: url }, 'one');
       await app.watch(['one'], 'one');
@@ -1766,6 +1837,7 @@ describe('reviewer approval notifications and automation', () => {
         threadsComplete: true,
       });
       let refusalMessage = '';
+
       try {
         await app.callTool('forgekeeper_mark_ready', {}, 'one');
       } catch (error) {
@@ -1779,6 +1851,7 @@ describe('reviewer approval notifications and automation', () => {
 
       // Inspecting fresh status updates the turn's readiness snapshot.
       const statusRes = await app.callTool('forgekeeper_approval_status', {}, 'one');
+
       expect(JSON.parse(statusRes.content)).toMatchObject({
         headSha: 'sha-new-push',
         reviewersComplete: true,
@@ -1801,6 +1874,7 @@ describe('reviewer approval notifications and automation', () => {
       });
       await app.callTool('forgekeeper_approval_status', {}, 'one');
       const ok = await app.callTool('forgekeeper_mark_ready', {}, 'one');
+
       expect(ok.content).toContain(`Marked ${url} as ready`);
       expect(forge.markedReady).toHaveLength(1);
     } finally {
@@ -1819,6 +1893,7 @@ describe('reviewer approval notifications and automation', () => {
     let promptEntered!: () => void;
     let releasePrompt!: () => void;
     const entered = new Promise<void>((resolve) => (promptEntered = resolve));
+
     forge.set('group/project', '64', {
       draft: true,
       sourceBranch: 'other-branch',
@@ -1855,6 +1930,7 @@ describe('reviewer approval notifications and automation', () => {
         },
       },
     });
+
     try {
       await app.set({ target: url }, 'one');
       await app.watch(['one'], 'one');
@@ -1895,6 +1971,7 @@ describe('reviewer approval notifications and automation', () => {
 
       // 3) Call from a different assistant message than the active one -> refused.
       const activeTranscript = transcripts.get('one') ?? [];
+
       activeTranscript.push({
         type: 'assistant',
         id: 'msg_assistant_live',
@@ -1911,6 +1988,7 @@ describe('reviewer approval notifications and automation', () => {
 
       // 4) Running record with `ended` already set -> refused.
       const [record] = await claims.records.list();
+
       await claims.records.save({ ...record, ended: { outcome: 'succeeded', at: 2160 } }, record);
       await expect(
         app.callTool('forgekeeper_mark_ready', {}, 'one', {
@@ -1923,6 +2001,7 @@ describe('reviewer approval notifications and automation', () => {
       // 5) Restore non-ended running record, then compact transcript -> mark_ready fails closed.
       const [endedRecord] = await claims.records.list();
       const runningAgain = { ...endedRecord };
+
       delete runningAgain.ended;
       await claims.records.save(runningAgain, endedRecord);
       clock = 2200;
@@ -1947,6 +2026,7 @@ describe('reviewer approval notifications and automation', () => {
     const storage = new Map<string, unknown>();
     const transcripts = new Map<string, Transcript>();
     const sessions = defaultSessions();
+
     forge.set('group/project', '65', {
       draft: true,
       authorID: 'author-a',
@@ -2001,6 +2081,7 @@ describe('reviewer approval notifications and automation', () => {
         },
       },
     });
+
     try {
       await first.set({ target: url }, 'one');
       await first.watch(['one'], 'one');
@@ -2055,6 +2136,7 @@ describe('reviewer approval notifications and automation', () => {
         },
       },
     });
+
     try {
       await expect(narrowed.request('one', true)).rejects.toThrow('anthropic/strict-only');
     } finally {
@@ -2092,6 +2174,7 @@ describe('reviewer approval notifications and automation', () => {
         { id: 'human-1', username: 'alice' },
       ],
     );
+
     expect(partial).toMatchObject({
       awaitingReviewers: 'unknown',
       awaitingReviewersScope: 'humans',
@@ -2132,6 +2215,7 @@ describe('reviewer approval notifications and automation', () => {
       threadsComplete: true,
       approvers: [],
     };
+
     forge.requests.set('owner/repo!70', basePR);
     let comments: ReviewComment[] = [];
     const app = await harness({
@@ -2168,6 +2252,7 @@ describe('reviewer approval notifications and automation', () => {
         },
       },
     });
+
     try {
       await app.set({ target: url }, 'one');
       await app.watch(['one'], 'one');
@@ -2195,6 +2280,7 @@ describe('reviewer approval notifications and automation', () => {
       await settle();
 
       const inbox = await app.feedback();
+
       expect(inbox.items).toHaveLength(1);
       expect(inbox.items[0].canAct).toBe(false);
       // Informational summary only; zero coding prompts!
@@ -2214,6 +2300,7 @@ describe('reviewer approval notifications and automation', () => {
     const forge = new StatusForge();
     const url = 'https://gitlab.com/group/project/-/merge_requests/71';
     let clock = 1000;
+
     forge.set('group/project', '71', {
       approvers: [],
       reviewersComplete: true,
@@ -2225,6 +2312,7 @@ describe('reviewer approval notifications and automation', () => {
       now: () => clock,
       pluginOptions: { inbox: true, delivery: { reviews: 'inbox' } },
     });
+
     try {
       await app.set({ target: url }, 'one');
       await app.watch(['one'], 'one');
@@ -2241,6 +2329,7 @@ describe('reviewer approval notifications and automation', () => {
       await app.refresh('one');
       await settle();
       const firstInbox = await app.feedback();
+
       expect(firstInbox.items).toHaveLength(1);
       expect(firstInbox.items[0].approvalCycle).toBe(1);
 
@@ -2268,6 +2357,7 @@ describe('reviewer approval notifications and automation', () => {
       await app.refresh('one');
       await settle();
       const secondInbox = await app.feedback();
+
       expect(secondInbox.items).toHaveLength(1);
       expect(secondInbox.items[0].approvalCycle).toBe(2);
     } finally {
@@ -2279,6 +2369,7 @@ describe('reviewer approval notifications and automation', () => {
     const forge = new StatusForge();
     const url = 'https://gitlab.com/group/project/-/merge_requests/72';
     let clock = 1000;
+
     forge.set('group/project', '72', {
       approvers: [],
       reviewersComplete: true,
@@ -2290,6 +2381,7 @@ describe('reviewer approval notifications and automation', () => {
       now: () => clock,
       pluginOptions: { inbox: true, delivery: { reviews: 'inbox' } },
     });
+
     try {
       await app.set({ target: url }, 'one');
       await app.watch(['one'], 'one');
@@ -2328,6 +2420,7 @@ describe('reviewer approval notifications and automation', () => {
   test('skips redundant per-item forge reads on retry passes for inbox-only and already-notified human approvals', async () => {
     const forge = new StatusForge();
     const url = 'https://gitlab.com/group/project/-/merge_requests/73';
+
     forge.set('group/project', '73', {
       approvers: [{ id: 'alice-id', username: 'alice' }],
       reviewersComplete: true,
@@ -2375,9 +2468,11 @@ describe('reviewer approval notifications and automation', () => {
       ]),
       pluginOptions: { inbox: true, delivery: { reviews: 'summary' } },
     });
+
     try {
       await settle();
       const lookupsBefore = forge.lookups.length;
+
       // Pause and unpause triggers `retryPending()` (same path as the 1-minute retry timer).
       await app.pauseFeedback(true);
       await app.pauseFeedback(false);
@@ -2392,6 +2487,7 @@ describe('reviewer approval notifications and automation', () => {
     const forge = new StatusForge();
     const url = 'https://gitlab.com/group/project/-/merge_requests/275286';
     const claims = createReviewClaims(':memory:');
+
     forge.set('group/project', '275286', {
       draft: false,
       sourceBranch: 'other-mr-branch',
@@ -2444,6 +2540,7 @@ describe('reviewer approval notifications and automation', () => {
         delivery: { reviews: 'inbox', lifecycle: 'inbox' },
       },
     });
+
     try {
       await app.set({ target: url }, 'one');
       await app.watch(['one'], 'one');
@@ -2451,6 +2548,7 @@ describe('reviewer approval notifications and automation', () => {
 
       const inbox = await app.feedback();
       const blockedItem = inbox.items.find((entry) => entry.kind === 'merge-blocked');
+
       expect(blockedItem).toMatchObject({
         kind: 'merge-blocked',
         mergeBlocker: 'threads',
@@ -2476,6 +2574,7 @@ describe('reviewer approval notifications and automation', () => {
       expect(app.prompts[0].text).not.toContain('gid://gitlab/Discussion/disc-handoff');
 
       const req = await app.request('one', true);
+
       expect(req.messages.at(-1)?.content).toHaveLength(2);
       expect(req.messages.at(-1)?.content[0].text).toBe(app.prompts[0].text);
       expect(req.messages.at(-1)?.content[1].text).toContain(
@@ -2498,6 +2597,7 @@ describe('reviewer approval notifications and automation', () => {
       ]);
       const owner = app.sessions.get('one') as { agent?: string };
       const agent = owner.agent;
+
       owner.agent = 'plan';
       await expect(app.request('one', false)).rejects.toThrow('coding agent');
       owner.agent = agent;
@@ -2527,10 +2627,12 @@ describe('reviewer approval notifications and automation', () => {
 
       const key = 'group/project!275286';
       const request = forge.requests.get(key)!;
+
       if (request.forge !== 'gitlab') throw new Error('Expected GitLab fixture');
       const threads = forge.discussions.get(key)!;
       const invoke = () =>
         app.callTool('forgekeeper_resolve_discussion', { discussion_id: threads[0].id }, 'one');
+
       duringPermission = () => {
         forge.discussions.set(key, [
           {
@@ -2566,6 +2668,7 @@ describe('reviewer approval notifications and automation', () => {
         { discussion_id: 'gid://gitlab/Discussion/disc-handoff' },
         'one',
       );
+
       expect(resolved.content).toContain(
         `Resolved discussion gid://gitlab/Discussion/disc-handoff on ${url}.`,
       );
@@ -2587,6 +2690,7 @@ describe('reviewer approval notifications and automation', () => {
 
       // Status tool remains readable after resolving the last thread in the turn.
       const statusRead = await app.callTool('forgekeeper_approval_status', {}, 'one');
+
       expect(JSON.parse(statusRead.content)).toMatchObject({
         url,
         unresolvedThreads: 0,

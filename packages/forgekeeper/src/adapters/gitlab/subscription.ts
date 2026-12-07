@@ -14,12 +14,15 @@ export async function subscribeToNotes(
   socket = cableSocket,
 ) {
   const url = new URL(request.url);
+
   if (url.protocol !== 'https:' || url.username || url.password || url.port) return;
 
   const match = url.pathname.match(/^\/(.+)\/-\/merge_requests\/([1-9]\d*)\/?$/);
+
   if (!match || signal.aborted) return;
 
   const auth = await run('glab', ['config', 'get', 'token', '--host', url.hostname], directory);
+
   if (signal.aborted) return;
 
   if (auth.code !== 0 || !auth.stdout.trim())
@@ -34,10 +37,12 @@ export async function subscribeToNotes(
     ],
     directory,
   );
+
   if (signal.aborted) return;
 
   if (result.code !== 0) throw new Error('Subscription target lookup failed');
   const mr = JSON.parse(result.stdout) as { id?: number; project_id?: number };
+
   if (!Number.isSafeInteger(mr.id) || !Number.isSafeInteger(mr.project_id))
     throw new Error('Invalid subscription target');
   const identifier = JSON.stringify({
@@ -46,6 +51,7 @@ export async function subscribeToNotes(
     noteable_type: 'MergeRequest',
     noteable_id: mr.id,
   });
+
   await new Promise<void>((resolve, reject) => {
     const ws = socket(`wss://${url.host}/-/cable`, auth.stdout.trim(), url.origin);
     let ended = false;
@@ -91,6 +97,7 @@ export async function subscribeToNotes(
           identifier?: unknown;
           message?: { event?: unknown };
         };
+
         if (confirmed) heartbeat();
         if (message.type === 'welcome')
           ws.send(JSON.stringify({ command: 'subscribe', identifier }));

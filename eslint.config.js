@@ -42,6 +42,8 @@ export default tseslint.config(
       '@stylistic/padding-line-between-statements': [
         'error',
         { blankLine: 'always', prev: 'multiline-block-like', next: '*' },
+        { blankLine: 'always', prev: ['const', 'let', 'var'], next: '*' },
+        { blankLine: 'any', prev: ['const', 'let', 'var'], next: ['const', 'let', 'var'] },
       ],
       'local/padding-line-after-singleline-if-return': 'error',
       'import-x/no-duplicates': ['error', { 'prefer-inline': true }],

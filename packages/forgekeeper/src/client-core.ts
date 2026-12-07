@@ -45,6 +45,7 @@ export function createLiveStatus(options: {
   let generation = 0;
   const shown = new Map<string, Place>();
   let visible: Place | undefined;
+
   return {
     get client() {
       return connection?.client;
@@ -99,12 +100,15 @@ export function createFeedbackLoader(options: {
   let generation = 0;
   const reload = async (directory: string): Promise<InboxState | undefined> => {
     const request = (requests.get(directory) ?? 0) + 1;
+
     requests.set(directory, request);
     const current = generation;
     const latest = () => current === generation && requests.get(directory) === request;
+
     for (let attempt = 0; ; attempt++) {
       try {
         const state = await options.load(directory);
+
         if (latest()) options.changed(directory, state);
         return state;
       } catch (error) {
@@ -156,8 +160,10 @@ export function connectStatus(
   }, HEARTBEAT);
   const stop = rpc.events.on('status', (event) => {
     const { directory, key, snapshot } = event.data as EventData<'status'>;
+
     client.receive(directory, key, snapshot);
   });
+
   return {
     client,
     dispose() {

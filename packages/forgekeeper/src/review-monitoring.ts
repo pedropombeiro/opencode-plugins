@@ -116,9 +116,11 @@ export function createReviewMonitoring(
     } = {},
   ): Promise<ReviewRequest[]> {
     const current = await host.current(sessionID, requests);
+
     if (current.length === 0) return [];
 
     const description = title(current);
+
     for (const request of current) {
       const ref = parseUrl(request.url);
       const outside = (comments.reviewers ?? []).filter((name) => {
@@ -128,12 +130,14 @@ export function createReviewMonitoring(
             rule.host === ref?.host &&
             rule.reviewers.includes(name.toLowerCase()),
         );
+
         return ref && rules.length > 0 && !rules.some((rule) => coversProject(rule, ref.project));
       });
       const copilotReviewID =
         !comments.identity && request.forge === 'github'
           ? automatedReview(request)?.completed?.id
           : undefined;
+
       await host.record({
         id: JSON.stringify([
           sessionID,
@@ -169,6 +173,7 @@ export function createReviewMonitoring(
     ? createAutomatedReviewWatcher({
         isTarget: (sessionID, url) => {
           const ref = parseUrl(url);
+
           return (
             host.isTarget(sessionID, url) &&
             !(ref && traits(ref.forge).automatedReview?.publishedFeedback)
@@ -179,12 +184,15 @@ export function createReviewMonitoring(
           (await storage.get(reviewHistoryKey(sessionID, url))) as ReviewHistory | undefined,
         writeHistory: (sessionID, url, history) => {
           const snapshot = { observed: [...history.observed], delivered: [...history.delivered] };
+
           host.write(() => storage.set(reviewHistoryKey(sessionID, url), snapshot));
         },
         async read(sessionID) {
           const deliveries: PendingDeliveries = {};
+
           for (const { value } of await host.scan(pendingPrefix(sessionID))) {
             const delivery = value as PendingDelivery;
+
             deliveries[notificationKey(sessionID, delivery)] = delivery;
           }
 
@@ -198,6 +206,7 @@ export function createReviewMonitoring(
           ),
         async send(sessionID, requests) {
           const sent = await tell(sessionID, requests, reviewTitle);
+
           if (sent.length > 0)
             host.notice({
               sessionID,
@@ -209,6 +218,7 @@ export function createReviewMonitoring(
         onSendError(error, sessionID, requests) {
           const reason = error instanceof Error ? error.message : String(error);
           const name = automatedReview(requests[0])?.name ?? 'the automated reviewer';
+
           host.notice({
             sessionID,
             message: `Could not tell the session about ${name}'s review: ${reason}. Retrying in 10 minutes.`,
@@ -223,6 +233,7 @@ export function createReviewMonitoring(
 
     const ref = parseUrl(key.slice(key.indexOf(' ') + 1));
     const namespace = ref && traits(ref.forge).automatedReview?.publishedFeedback?.storageKey;
+
     return `${namespace ?? 'automated'} ${key}`;
   };
 
@@ -246,6 +257,7 @@ export function createReviewMonitoring(
         host.write(async () => {
           key = recordKey(key, automatedFeedback);
           const stored = (await storage.get(feedbackRecordKey(key))) as FeedbackRecord | undefined;
+
           await storage.set(feedbackRecordKey(key), applyFeedback(stored, change, at) as never);
         }),
       fetch: (_sessionID, request) => host.fetch(request),
@@ -261,6 +273,7 @@ export function createReviewMonitoring(
                 comments.filter((comment) => (comment.automated?.runID ?? 'unlinked') === runID),
             )
           : [comments];
+
         for (const group of groups) {
           const sent = await tell(
             sessionID,
@@ -283,6 +296,7 @@ export function createReviewMonitoring(
                 : {}),
             },
           );
+
           if (sent.length > 0)
             host.notice({
               sessionID,
@@ -295,6 +309,7 @@ export function createReviewMonitoring(
       onFetchError: host.error,
       onSendError: (error, sessionID) => {
         const reason = error instanceof Error ? error.message : String(error);
+
         host.notice({
           sessionID,
           message: `Could not tell the session about review feedback: ${reason}. Retrying in 10 minutes.`,
@@ -318,6 +333,7 @@ export function createReviewMonitoring(
           humans: settings.watch.humanReviews,
           reviewBot: (comment) => {
             const host = commentHost(comment.url);
+
             return !!host && matchesReviewBot(reviewBots, host, comment.username);
           },
         })
@@ -334,10 +350,12 @@ export function createReviewMonitoring(
     window: RequestWindow,
   ) {
     const [current] = await host.current(sessionID, [request]);
+
     if (!current) return;
 
     const fetched = await host.fetch(current).catch(() => undefined);
     const snapshot = fetched?.complete ? fetched : undefined;
+
     // The session may have stopped targeting the PR/MR, or been archived or
     // moved, while the replies were read.
     if (!(await host.current(sessionID, [current])).length) return;
@@ -351,6 +369,7 @@ export function createReviewMonitoring(
     const who = event.requester ? `@${event.requester.username}` : 'Someone';
     const title = `${who} requested your review${again ? ' again' : ''} on ${reference(current)}`;
     const line = snapshot ? repliesLine(context, again) : REPLIES_UNAVAILABLE;
+
     await host.record({
       id: JSON.stringify([sessionID, current.url, 'review-request', event.id]),
       kind: 'review-request',
@@ -385,6 +404,7 @@ export function createReviewMonitoring(
         onFetchError: (error) => host.error(error),
         onSendError: (error, sessionID) => {
           const reason = error instanceof Error ? error.message : String(error);
+
           host.notice({
             sessionID,
             message: `Could not tell the session about a review request: ${reason}. Retrying in 10 minutes.`,
@@ -406,6 +426,7 @@ export function createReviewMonitoring(
 
     if (approver.bot) {
       const hostName = commentHost(url);
+
       return !!hostName && matchesReviewBot(reviewBots, hostName, approver.username);
     }
 
@@ -416,6 +437,7 @@ export function createReviewMonitoring(
     (await host.scan(prefix)).map(({ value }) => value as ApprovalRecord);
   const removeApprovalSession = async (sessionID: string) => {
     const retiredIDs: string[] = [];
+
     for (const { key, value } of await host.scan(approvalPrefix(sessionID))) {
       for (const event of (value as ApprovalRecord).pending) retiredIDs.push(event.id);
       await storage.remove(key);
@@ -440,11 +462,13 @@ export function createReviewMonitoring(
           const waiting = (await readApprovals(APPROVAL_PREFIX)).filter(
             (record) => record.pending.length,
           );
+
           if (!host.sessionOwnership || !waiting.length) return waiting;
 
           const { here, deleted } = await host.sessionOwnership([
             ...new Set(waiting.map((record) => record.sessionID)),
           ]);
+
           if (deleted.length) {
             for (const sessionID of deleted) await removeApprovalSession(sessionID);
             await host.onSessionsDeleted?.(deleted).catch(() => {});
@@ -455,6 +479,7 @@ export function createReviewMonitoring(
         deliver: async (record, event, freshRequest) => {
           if (host.targets) {
             const targets = await host.targets(record.sessionID, record.url);
+
             if (!targets) return;
           } else if (!host.isTarget(record.sessionID, record.url)) {
             return;
@@ -464,6 +489,7 @@ export function createReviewMonitoring(
 
           const reviewerLower = event.approver.username.toLowerCase();
           let live = freshRequest;
+
           if (!live && host.fresh) {
             live = await host.fresh(record.url);
             if (!live) return;
@@ -476,6 +502,7 @@ export function createReviewMonitoring(
             const matched = approversOf(live).find((approver) =>
               matchesApproverEvent(event.approver, approver),
             );
+
             if (!matched) return { reconcile: live };
             if (!watchesApprover(live.url, matched)) return;
           } else if (
@@ -487,12 +514,15 @@ export function createReviewMonitoring(
           }
 
           const kind = approverKind(event.approver);
+
           if (kind === 'human' && event.approver.id && host.viewerID) {
             const viewer = await host.viewerID(record.url);
+
             if (viewer && event.approver.id === viewer) return;
 
             if (host.targets) {
               const latestTargets = await host.targets(record.sessionID, record.url);
+
               if (!latestTargets) return;
             } else if (!host.isTarget(record.sessionID, record.url)) {
               return;
@@ -526,6 +556,7 @@ export function createReviewMonitoring(
           const recorded = await host.record(item, sameApprover, () =>
             host.isTarget(record.sessionID, record.url),
           );
+
           if (recorded === false) return;
 
           host.notice({
@@ -556,8 +587,10 @@ export function createReviewMonitoring(
       }
 
       const retiredIDs: string[] = [];
+
       for (const { key, value } of await host.scan(approvalPrefix(sessionID))) {
         const record = value as ApprovalRecord;
+
         if (keep?.(record.url)) continue;
         for (const event of record.pending) retiredIDs.push(event.id);
         await storage.remove(key);
@@ -609,6 +642,7 @@ export function createReviewMonitoring(
     },
     async prune() {
       const at = now();
+
       for (const { key, value } of await host.scan(FEEDBACK_PREFIX)) {
         if (isExpired(value as FeedbackRecord, at)) await storage.remove(key);
       }
@@ -629,8 +663,10 @@ export function createReviewMonitoring(
           : [];
       const deletedSessions = new Set(deletedList);
       const remainingPending = new Set<string>();
+
       for (const { key, value } of approvalEntries) {
         const record = value as ApprovalRecord;
+
         if (deletedSessions.has(record.sessionID)) {
           await storage.remove(key);
           continue;
@@ -648,6 +684,7 @@ export function createReviewMonitoring(
         }
 
         const targets = await host.storedTargets(record.sessionID).catch(() => undefined);
+
         if (targets && !includesRequest(targets, record.url)) await storage.remove(key);
       }
 

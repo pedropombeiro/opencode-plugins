@@ -53,6 +53,7 @@ describe('issueProblems', () => {
 
   test('expects In dev for a draft MR and In review for a ready one', () => {
     const ready: GitLabIssueSnapshot = { ...complete, status: 'Ready for development' };
+
     expect(ids(ready, mr('opened', true))).toEqual(['status:In dev']);
     expect(ids(ready, mr('opened'))).toEqual(['status:In review']);
     expect(ids({ ...complete, status: 'In dev' }, mr('opened', true))).toEqual([]);
@@ -70,6 +71,7 @@ describe('issueProblems', () => {
 
   test('skips unavailable metadata while still reporting a missing assignee', () => {
     const bare: GitLabIssueSnapshot = { forge: 'gitlab', open: true, assignees: [], labels: [] };
+
     expect(ids(bare, mr('opened'))).toEqual(['unassigned']);
     expect(ids({ ...bare, availableStatuses: ['In progress'] }, mr('opened'))).toEqual([
       'unassigned',
@@ -84,6 +86,7 @@ describe('issueProblems', () => {
       labels: [],
       milestone: undefined,
     };
+
     expect(ids(bare, mr('opened'))).toEqual([
       'unassigned',
       'label:group',

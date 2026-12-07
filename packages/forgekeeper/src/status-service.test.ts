@@ -69,11 +69,13 @@ function harness({
     now: () => clock,
     setTimer: (callback, delay) => {
       const id = ++nextTimer;
+
       timers.set(id, { at: clock + delay, callback });
       return id;
     },
     clearTimer: (id) => timers.delete(id as number),
   });
+
   return {
     service,
     lookups,
@@ -84,10 +86,12 @@ function harness({
     subscribed,
     async advance(ms: number) {
       const end = clock + ms;
+
       for (;;) {
         const due = [...timers]
           .filter(([, timer]) => timer.at <= end)
           .sort((a, b) => a[1].at - b[1].at)[0];
+
         if (!due) break;
         clock = due[1].at;
         timers.delete(due[0]);
@@ -104,6 +108,7 @@ function harness({
 describe('createStatusService', () => {
   test('inspection does not create store entries, leases, timers, or lookups', async () => {
     const app = harness({ human: true });
+
     expect(app.service.inspect('unknown')).toEqual({
       discovered: false,
       leased: false,
@@ -129,6 +134,7 @@ describe('createStatusService', () => {
   });
   test('routes feedback events to active sessions and drops subscriptions on pause or expiry', async () => {
     const app = harness({ human: true });
+
     app.lookups.set('one', targets(mr()));
     app.lookups.set('two', targets(mr()));
     app.service.discover(['one', 'two']);
@@ -136,6 +142,7 @@ describe('createStatusService', () => {
     expect(app.subscribed.get('one')).toEqual([mr()]);
     app.checked.length = 0;
     const invalidated: string[] = [];
+
     app.service.checkFeedback(mr().url, (key) => {
       invalidated.push(key);
     });
@@ -156,6 +163,7 @@ describe('createStatusService', () => {
   });
   test('polls discovered open targets without a CLI and stops closed or expired sessions', async () => {
     const app = harness({ human: true });
+
     app.lookups.set('one', targets(mr()));
     app.lookups.set('closed', targets(mr({ state: 'merged' })));
     app.service.discover(['one', 'closed']);
@@ -170,6 +178,7 @@ describe('createStatusService', () => {
 
   test('keeps retrying a discovered session whose explicit targets could not be resolved', async () => {
     const app = harness({ human: true });
+
     app.lookups.set('one', { kind: 'none', reason: 'Not found', explicitTarget: true });
     app.service.discover(['one']);
     await app.advance(0);
@@ -195,6 +204,7 @@ describe('createStatusService', () => {
   test('keeps retrying a discovered session while one of its targets could not be resolved', async () => {
     const app = harness({ human: true });
     const second = 'https://gitlab.com/g/p/-/merge_requests/2';
+
     app.lookups.set('one', {
       kind: 'found',
       explicitTarget: true,
@@ -218,6 +228,7 @@ describe('createStatusService', () => {
 
   test('polls a visible key, and stops once it is hidden without reviews to watch', async () => {
     const app = harness();
+
     app.lookups.set('ses_1', targets(mr()));
     app.service.watch('cli', ['ses_1'], 'ses_1');
     await app.advance(0);
@@ -236,6 +247,7 @@ describe('createStatusService', () => {
     const app = harness({ human: true });
     const closed = mr({ state: 'merged' });
     const opened = mr({ iid: '2', url: 'https://gitlab.com/g/p/-/merge_requests/2' });
+
     app.lookups.set('one', targets(closed));
     app.service.discover(['one']);
     await app.advance(0);
@@ -257,6 +269,7 @@ describe('createStatusService', () => {
 
   test('keeps a hidden session polling while its review runs, even after its title or targets change', async () => {
     const app = harness();
+
     app.lookups.set('ses_1', targets(mr({ duoReviewState: 'REVIEW_STARTED' })));
     app.service.watch('cli', ['ses_1'], 'ses_1');
     await app.advance(0);
@@ -276,6 +289,7 @@ describe('createStatusService', () => {
 
   test('watches human feedback on open targets only, and only targets the server still has', async () => {
     const app = harness({ human: true });
+
     app.lookups.set(
       'ses_1',
       targets(
@@ -298,11 +312,13 @@ describe('createStatusService', () => {
   test('polls faster while new feedback settles, unless feedback is paused', async () => {
     let settling = false;
     const app = harness({ human: true, settling: () => settling });
+
     app.lookups.set('ses_1', targets(mr()));
     app.service.watch('cli', ['ses_1'], 'ses_1');
     await app.advance(0);
     const loads = () => app.loads.length;
     const before = loads();
+
     await app.advance(30);
     expect(loads()).toBe(before);
 
@@ -322,6 +338,7 @@ describe('createStatusService', () => {
   test('keeps polling while a notification waits for a retry', async () => {
     let pending = true;
     const app = harness({ pending: () => pending });
+
     app.lookups.set('ses_1', targets(mr({ duoReviewState: 'REVIEWED' })));
     app.service.watch('cli', ['ses_1'], 'ses_1');
     await app.advance(0);
@@ -334,6 +351,7 @@ describe('createStatusService', () => {
 
   test("ends a lease that isn't renewed, and keeps another CLI's lease", async () => {
     const app = harness();
+
     app.lookups.set('ses_1', targets(mr({ duoReviewState: 'REVIEW_STARTED' })));
     app.service.watch('one', ['ses_1'], 'ses_1');
     app.service.watch('two', ['ses_1']);
@@ -349,6 +367,7 @@ describe('createStatusService', () => {
 
   test("drops a CLI's leases when it releases them", async () => {
     const app = harness();
+
     app.lookups.set('ses_1', targets(mr()));
     app.service.watch('cli', ['ses_1', HOME], 'ses_1');
     await app.advance(0);
@@ -358,6 +377,7 @@ describe('createStatusService', () => {
 
   test('returns the snapshots of the leased keys', async () => {
     const app = harness();
+
     app.lookups.set('ses_1', targets(mr()));
     app.service.watch('cli', ['ses_1'], 'ses_1');
     await app.advance(0);
@@ -368,6 +388,7 @@ describe('createStatusService', () => {
 
   test('looks up a leased session it has no lookup for, and keeps it only if it has reviews to watch', async () => {
     const app = harness({ human: true });
+
     app.lookups.set('ses_1', targets(mr()));
     app.service.watch('cli', ['ses_1', 'ses_2', 'ses_3'], 'ses_3');
     await app.advance(0);
@@ -380,6 +401,7 @@ describe('createStatusService', () => {
 
   test("looks a leased session up again when its targets change, even while it doesn't poll", async () => {
     const app = harness();
+
     app.service.watch('cli', ['ses_1']);
     await app.advance(0);
     expect(app.service.polling('ses_1')).toBe(false);
@@ -392,6 +414,7 @@ describe('createStatusService', () => {
 
   test('only shows a session that another checkout owns', async () => {
     const app = harness({ human: true, owns: () => false });
+
     app.lookups.set('ses_1', targets(mr({ duoReviewState: 'REVIEW_STARTED' })));
     app.service.watch('cli', ['ses_1']);
     await app.advance(0);
@@ -426,6 +449,7 @@ describe('createStatusService', () => {
       },
       interval: 10_000,
     });
+
     service.watch('cli', ['ses_1'], 'ses_1');
     await flush();
     expect(observedApprovals).toEqual([[mrB.url]]);

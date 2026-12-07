@@ -23,6 +23,7 @@ interface NoteNode {
 }
 
 const PAGE_SIZE = 100;
+
 // The newest comments the plugin reads. New comments and replies are always
 // the newest, so older ones only matter as activity.
 export const MAX_COMMENT_PAGES = 20;
@@ -76,6 +77,7 @@ const timestamp = (node: NoteNode) =>
 export function toComment(node: NoteNode): ReviewComment | undefined {
   const editedAt = timestamp(node);
   const id = noteNumber(node.id);
+
   if (node.system || !node.author || !Number.isFinite(editedAt) || !/^\d+$/.test(id))
     return undefined;
 
@@ -83,6 +85,7 @@ export function toComment(node: NoteNode): ReviewComment | undefined {
     node.discussion?.resolvable === undefined
       ? Boolean(node.discussion?.id)
       : node.discussion.resolvable;
+
   return {
     id,
     // All notes on an MR share one ID sequence, so a later note has a higher ID.
@@ -131,10 +134,13 @@ export async function fetchComments(
     viewerID,
     comments: pages.toReversed().flat(),
   });
+
   for (let page = 0; page < MAX_COMMENT_PAGES; page++) {
     const variables: Record<string, string> = { project, iid };
+
     if (before) variables.before = before;
     let data;
+
     try {
       data = await graphql(host, workflowFields ? DUO_COMMENTS_QUERY : COMMENTS_QUERY, variables);
     } catch (error) {
@@ -151,6 +157,7 @@ export async function fetchComments(
 
     viewerID ??= data.currentUser?.id ?? undefined;
     const connection = data.project?.mergeRequest?.notes;
+
     if (!connection) return page === 0 ? undefined : snapshot(false);
 
     pages.push(connection.nodes.flatMap((node) => toComment(node) ?? []));
@@ -202,6 +209,7 @@ const SHA = /^[0-9a-f]{40}$/;
 // has only an old line, which is in the base commit.
 function codeAt(position: DetailNode['position']) {
   const refs = position?.diffRefs;
+
   if (!refs) return undefined;
 
   if (position.newLine && position.newPath)
@@ -225,6 +233,7 @@ export async function fetchDetails(
   const graphql = typed(transport);
   const nodes: DetailNode[] = [];
   const numeric = ids.filter((id) => /^\d+$/.test(id));
+
   for (let start = 0; start < numeric.length; start += DETAIL_BATCH) {
     const fields = numeric
       .slice(start, start + DETAIL_BATCH)
@@ -240,6 +249,7 @@ export async function fetchDetails(
       query<Record<string, DetailNode | null>>(`query { ${fields} }`),
       {},
     );
+
     for (const node of Object.values(data)) if (node?.author && node.url) nodes.push(node);
   }
 
@@ -248,6 +258,7 @@ export async function fetchDetails(
   const files = await readFiles(graphql, host, project, nodes).catch(
     () => new Map<string, string>(),
   );
+
   return nodes.map((node) => {
     const at = codeAt(node.position);
     const content = at && files.get(JSON.stringify([at.sha, at.path]));
@@ -257,6 +268,7 @@ export async function fetchDetails(
     const replies = (position > 0 ? thread.slice(0, position) : []).flatMap((note) =>
       note.author ? [{ username: note.author.username, body: note.body }] : [],
     );
+
     return {
       id: noteNumber(node.id),
       url: node.url ?? '',
@@ -282,16 +294,20 @@ async function readFiles(
 ): Promise<Map<string, string>> {
   const wanted = new Map<string, Set<string>>();
   let count = 0;
+
   for (const node of nodes) {
     const at = codeAt(node.position);
+
     if (!at || !SHA.test(at.sha)) continue;
     const paths = wanted.get(at.sha) ?? new Set<string>();
+
     if (!paths.has(at.path) && count >= MAX_EXCERPT_FILES) continue;
     if (!paths.has(at.path)) count++;
     wanted.set(at.sha, paths.add(at.path));
   }
 
   const files = new Map<string, string>();
+
   if (!wanted.size) return files;
 
   const shas = [...wanted.keys()];
@@ -302,6 +318,7 @@ async function readFiles(
     )
     .join('\n');
   const data = await graphql(host, query<BlobData>(`query { ${fields} }`), {});
+
   shas.forEach((sha, index) => {
     for (const blob of data[`b${index}`]?.repository?.blobs?.nodes ?? [])
       if (blob.rawTextBlob !== null) files.set(JSON.stringify([sha, blob.path]), blob.rawTextBlob);

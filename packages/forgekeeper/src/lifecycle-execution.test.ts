@@ -51,6 +51,7 @@ function harness(
     },
     ...overrides,
   };
+
   return {
     reads,
     proposals: () => proposeRetargets(options),
@@ -69,6 +70,7 @@ describe('stricter', () => {
     expect(stricter(notify, prepare)).toEqual(notify);
     expect(stricter(undefined, prepare)).toEqual(notify);
     const applied = { mode: 'apply', actions: ['retarget'] } as unknown as EventPolicy;
+
     expect(stricter(applied, prepare)).toEqual(notify);
   });
 });
@@ -76,6 +78,7 @@ describe('stricter', () => {
 describe('proposeRetargets', () => {
   test('proposes retargeting a dependent MR to the branch its parent merged into', async () => {
     const app = harness();
+
     expect(await app.proposals()).toEqual([
       { url: child.url, text: 'Proposed: retarget !2 from branch-1 to main.' },
     ]);
@@ -84,6 +87,7 @@ describe('proposeRetargets', () => {
 
   test('only describes the dependents when proposals are disabled', async () => {
     const app = harness({}, { policy: notify });
+
     expect(await app.lines()).toEqual(['!2 builds on !1: it targets branch-1.']);
     expect(app.reads).toEqual([]);
   });
@@ -100,11 +104,13 @@ describe('proposeRetargets', () => {
     }
 
     const gone = harness({}, { fetch: async () => undefined });
+
     expect(await gone.lines()).toEqual(['!2 is no longer open, so it keeps its target.']);
   });
 
   test("doesn't guess a new target for a parent from a fork", async () => {
     const app = harness({}, { parent: { ...parent, sourceProject: 'fork/p' } });
+
     expect(await app.lines()).toEqual([
       '!2 builds on !1, which came from another project, so its new target is unclear.',
     ]);
@@ -120,6 +126,7 @@ describe('proposeRetargets', () => {
         },
       },
     );
+
     expect(await app.lines()).toEqual(['Could not read !2: timeout.']);
   });
 });

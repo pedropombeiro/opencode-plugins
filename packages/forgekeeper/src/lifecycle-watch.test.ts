@@ -34,8 +34,10 @@ const reference = (request: ReviewRequest) => `!${request.iid}`;
 function run(...lookups: ReviewRequest[][]) {
   let records = new Map<string, LifecycleRecord>();
   let at = 0;
+
   for (const requests of lookups) {
     const next = observe('one', requests, records, reference, ++at);
+
     records = new Map([...records, ...next.map((record) => [record.url, record] as const)]);
   }
 
@@ -63,11 +65,13 @@ describe('observe', () => {
         }),
       ],
     );
+
     expect(events(records)).toEqual([]);
   });
 
   test('records the first lookup without events, so nothing old is announced', () => {
     const records = run([mr('1', { conflicts: true }), mr('2', { state: 'merged' })]);
+
     expect(events(records)).toEqual([]);
     expect(records.get(mr('1').url)).toMatchObject({ conflicts: true, cycles: 0, pending: [] });
   });
@@ -80,6 +84,7 @@ describe('observe', () => {
       [mr('1')],
       [mr('1', { conflicts: true })],
     );
+
     expect(events(records)).toEqual([
       JSON.stringify(['one', mr('1').url, 'conflict', 1]),
       JSON.stringify(['one', mr('1').url, 'conflict', 2]),
@@ -92,6 +97,7 @@ describe('observe', () => {
       [mr('1', { conflicts: true, conflictsKnown: false })],
       [mr('1', { conflicts: true })],
     );
+
     expect(events(records)).toHaveLength(1);
     // Without a known state yet, the first known conflict isn't a change.
     expect(
@@ -104,6 +110,7 @@ describe('observe', () => {
       [mr('1'), mr('2')],
       [mr('1', { state: 'merged', conflicts: true }), mr('2', { state: 'closed' })],
     );
+
     expect(events(records)).toEqual([JSON.stringify(['one', mr('1').url, 'merged'])]);
   });
 
@@ -120,11 +127,13 @@ describe('observe', () => {
         [mr('1', quiet)],
         [mr('1', requested)],
       );
+
       expect(events(records)).toEqual([changes(1), changes(2)]);
     });
 
     test('records the first lookup without an event, even when changes are requested', () => {
       const records = run([mr('1', requested)]);
+
       expect(events(records)).toEqual([]);
       expect(records.get(mr('1').url)).toMatchObject({ changesRequested: true });
       expect(events(run([mr('1', requested)], [mr('1', requested)]))).toEqual([]);
@@ -142,6 +151,7 @@ describe('observe', () => {
 
     test('keeps the last known state across an unknown lookup', () => {
       const unknown = mr('1');
+
       expect(run([mr('1', requested)], [unknown]).get(unknown.url)?.changesRequested).toBe(true);
       expect(events(run([mr('1', requested)], [unknown], [mr('1', requested)]))).toEqual([]);
       expect(events(run([mr('1', quiet)], [unknown], [mr('1', requested)]))).toEqual([changes(1)]);
@@ -154,6 +164,7 @@ describe('observe', () => {
         kind: 'found',
         requests: [mr('1', overrides)],
       });
+
       expect(settledFeedback(item, found(requested))).toBe(false);
       expect(settledFeedback(item, found({}))).toBe(false);
       expect(settledFeedback(item, found(quiet))).toBe(true);
@@ -184,6 +195,7 @@ describe('observe', () => {
         // Alice requests changes a second time -> new cycle.
         [mr('1', withRequesters([alice, bob]))],
       );
+
       expect(events(records)).toEqual([
         eventID('id:u:alice', 1),
         eventID('id:u:bob', 1),
@@ -201,6 +213,7 @@ describe('observe', () => {
         [mr('1', withRequesters([alice], false))],
         [mr('1', withRequesters([alice], true))],
       );
+
       expect(events(unseeded)).toEqual([]);
       expect(unseeded.get(mr('1').url)?.changeRequesters).toEqual(['id:u:alice']);
 
@@ -214,6 +227,7 @@ describe('observe', () => {
         kind: 'found',
         requests: [mr('1', overrides)],
       });
+
       expect(settledFeedback(aliceItem, found(withRequesters([alice, bob])))).toBe(false);
       expect(settledFeedback(aliceItem, found(withRequesters([bob], false)))).toBe(false);
       expect(settledFeedback(aliceItem, found(withRequesters([bob])))).toBe(true);
@@ -257,6 +271,7 @@ describe('observe', () => {
         (request) => `!${request.iid}`,
         2000,
       );
+
       expect(seeded[0].pending).toEqual([]);
       expect(seeded[0].changeRequesters).toEqual(['id:u:alice']);
 
@@ -274,6 +289,7 @@ describe('observe', () => {
         (request) => `!${request.iid}`,
         3000,
       );
+
       expect(next[0].pending.map((event) => event.requester)).toEqual([bob]);
 
       // An upgraded record that had changesRequested: false still emits for a new requester.
@@ -293,6 +309,7 @@ describe('observe', () => {
         (request) => `!${request.iid}`,
         2000,
       );
+
       expect(fresh[0].pending.map((event) => event.requester)).toEqual([alice]);
     });
 
@@ -314,6 +331,7 @@ describe('observe', () => {
           }),
         ],
       });
+
       expect(settledFeedback(item, found('r1'))).toBe(false);
       expect(settledFeedback(item, found('r2'))).toBe(true);
     });
@@ -337,6 +355,7 @@ describe('observe', () => {
           }),
         ],
       );
+
       expect(events(records)).toEqual([
         JSON.stringify(['one', mr('1').url, 'changes-requested', 'user:carol', 1]),
         JSON.stringify(['one', mr('1').url, 'changes-requested', 'bot:lint-bot', 1]),
@@ -347,6 +366,7 @@ describe('observe', () => {
         kind: 'changes-requested' as const,
         reviewers: ['Carol'],
       };
+
       expect(
         settledFeedback(carolItem, {
           kind: 'found',
@@ -397,6 +417,7 @@ describe('observe', () => {
         [legacyPR({ changesRequested: true, changeReviewIDs: ['rev-1'] })],
         [legacyPR({ changesRequested: true, changeReviewIDs: ['rev-2'] })],
       );
+
       expect(events(legacyRecords)).toEqual([
         JSON.stringify(['one', 'https://github.com/g/p/pull/1', 'changes-requested', 1]),
         JSON.stringify(['one', 'https://github.com/g/p/pull/1', 'changes-requested', 2]),
@@ -431,6 +452,7 @@ describe('observe', () => {
       [mr('1', pipeline('p1', ['rspec', 'lint', 'security']))],
       [mr('1', pipeline('p1', ['rspec', 'lint', 'security'], 'FAILED'))],
     );
+
     expect(events(records)).toEqual([failure('p1', 'rspec'), failure('p1', 'lint', 'security')]);
     expect(records.get(mr('1').url)?.pending[1]).toMatchObject({
       kind: 'ci-failed',
@@ -454,6 +476,7 @@ describe('observe', () => {
       // A new pipeline that already fails when first seen is new.
       [mr('1', pipeline('p2', ['rspec']))],
     );
+
     expect(events(records)).toEqual([
       failure('p1', 'rspec'),
       failure('p1', 'rspec#2'),
@@ -466,6 +489,7 @@ describe('observe', () => {
     // ID that repeats counts again.
     let records = new Map<string, LifecycleRecord>();
     const announced: string[] = [];
+
     for (const [at, failed] of [[], ['a'], ['b'], ['a']].entries()) {
       const [record] = observe(
         'one',
@@ -474,6 +498,7 @@ describe('observe', () => {
         reference,
         at,
       );
+
       announced.push(...record.pending.map((event) => event.id));
       records = new Map([[record.url, { ...record, pending: [] }]]);
     }
@@ -484,6 +509,7 @@ describe('observe', () => {
     expect(records.get(mr('1').url)?.ci?.seen).toEqual(['job-a', 'job-b']);
     // Another pipeline starts afresh.
     const next = run([mr('1', pipeline('p1', ['a']))], [mr('1', pipeline('p2', ['a']))]);
+
     expect(next.get(mr('1').url)?.ci?.seen).toEqual(['job-a']);
   });
 
@@ -491,12 +517,14 @@ describe('observe', () => {
     const many = Array.from({ length: MAX_SEEN_FAILURES + 5 }, (_, index) => `j${index}`);
     const records = run([mr('1', pipeline('p1', []))], [mr('1', pipeline('p1', many))]);
     const seen = records.get(mr('1').url)?.ci?.seen ?? [];
+
     expect(seen).toHaveLength(MAX_SEEN_FAILURES);
     expect(seen.at(-1)).toBe(`job-j${MAX_SEEN_FAILURES + 4}`);
   });
 
   test('records whether the forge listed every failed job', () => {
     const records = run([mr('1', pipeline('p1', ['rspec'], 'RUNNING', false))]);
+
     expect(records.get(mr('1').url)?.ci?.complete).toBe(false);
   });
 
@@ -508,6 +536,7 @@ describe('observe', () => {
       [mr('1', pipeline('p1', [], 'FAILED', false))],
       [mr('1', pipeline('p1', [], 'FAILED', false))],
     );
+
     expect(events(records)).toEqual([
       JSON.stringify(['one', mr('1').url, 'ci-failed', 'p1', [UNLISTED_FAILURE]]),
     ]);
@@ -518,6 +547,7 @@ describe('observe', () => {
     expect(events(run([mr('1', pipeline('p1', ['rspec']))]))).toEqual([]);
     // A record from before Forgekeeper watched pipelines only learns it.
     const [legacy] = observe('one', [mr('1')], new Map(), reference, 1);
+
     delete legacy.ci;
     const [record] = observe(
       'one',
@@ -526,6 +556,7 @@ describe('observe', () => {
       reference,
       2,
     );
+
     expect(record.pending).toEqual([]);
     expect(record.ci).toMatchObject({ id: 'p1', failed: true });
     // So does one from before Forgekeeper told job attempts apart.
@@ -540,6 +571,7 @@ describe('observe', () => {
       reference,
       3,
     );
+
     expect(upgraded.pending).toEqual([]);
     // Nor does a PR/MR that's no longer open announce one.
     expect(
@@ -554,6 +586,7 @@ describe('observe', () => {
 
   test('counts a failed job only in a pipeline the forge identifies', () => {
     const unidentified = { pipeline: { status: 'FAILED', label: 'failed' } };
+
     expect(events(run([mr('1')], [mr('1', unidentified)]))).toEqual([]);
   });
 
@@ -562,6 +595,7 @@ describe('observe', () => {
     const merged = [mr('1', { state: 'merged' })];
     const pending = (mode: 'inbox' | 'summary') =>
       observe('one', merged, previous, reference, 5, undefined, () => mode)[0].pending;
+
     expect(pending('summary')).toMatchObject([{ kind: 'merged', delivery: 'summary' }]);
     expect(pending('inbox')[0].delivery).toBeUndefined();
   });
@@ -576,6 +610,7 @@ describe('observe', () => {
       5,
       (kind) => (kind === 'merged' ? policy : undefined),
     );
+
     expect(record.pending).toEqual([
       {
         kind: 'merged',
@@ -590,6 +625,7 @@ describe('observe', () => {
     const parent = mr('1');
     const child = mr('2', { targetBranch: 'branch-1' });
     let records = run([parent, child]);
+
     expect(records.get(child.url)?.parent).toBe(parent.url);
     // GitLab retargets the child and deletes the branch when the parent merges.
     records = run([parent, child], [mr('1', { state: 'merged' }), mr('2')]);
@@ -602,18 +638,22 @@ describe('observe', () => {
 
   test('links only matching projects on the same host, and nothing when several match', () => {
     const child = mr('2', { targetBranch: 'branch-1' });
+
     expect(run([mr('1', { sourceProject: 'fork/p' }), child]).get(child.url)?.parent).toBe(
       undefined,
     );
     const elsewhere = mr('1', { url: 'https://example.com/g/p/-/merge_requests/1' });
+
     expect(run([elsewhere, child]).get(child.url)?.parent).toBeUndefined();
     const twin = mr('3', { sourceBranch: 'branch-1' });
+
     expect(run([mr('1'), twin, child]).get(child.url)?.parent).toBeUndefined();
   });
 
   test('compares records without their write time', () => {
     const [a] = observe('one', [mr('1')], new Map(), reference, 1);
     const [b] = observe('one', [mr('1')], new Map(), reference, 2);
+
     expect(unchanged(a, b)).toBe(true);
     expect(unchanged(a, { ...b, conflicts: true })).toBe(false);
     expect(unchanged(undefined, b)).toBe(false);
@@ -634,6 +674,7 @@ describe('observe', () => {
       pipeline: { status: 'SUCCESS', label: 'passed' },
     });
     const first = run([blocked]).get(blocked.url)!;
+
     expect(first.mergeBlocked).toBe('threads');
     expect(first.mergeBlockedCycles).toBe(1);
     expect(first.pending).toMatchObject([
@@ -651,6 +692,7 @@ describe('observe', () => {
       unresolvedThreads: 0,
       mergeStatus: 'MERGEABLE',
     } as ReviewRequest;
+
     expect(
       settledFeedback(
         { url: blocked.url, kind: 'merge-blocked', mergeBlocker: 'threads' },
@@ -659,6 +701,7 @@ describe('observe', () => {
     ).toBe(true);
 
     const again = run([blocked], [unblocked], [blocked]).get(blocked.url)!;
+
     expect(again.mergeBlockedCycles).toBe(2);
     expect(again.pending).toHaveLength(2);
 
@@ -666,8 +709,10 @@ describe('observe', () => {
     const seed = run([unblocked]).get(blocked.url)!;
     const legacy: LifecycleRecord = { ...seed, mergeBlocked: undefined };
     const [upgraded] = observe('one', [blocked], new Map([[blocked.url, legacy]]), reference, 2);
+
     expect(upgraded.pending).toMatchObject([{ kind: 'merge-blocked' }]);
     const firstKnown = run([unknown], [blocked], [unknown], [blocked]).get(blocked.url)!;
+
     expect(firstKnown.mergeBlockedCycles).toBe(1);
     expect(firstKnown.pending).toHaveLength(1);
     expect(
@@ -712,10 +757,12 @@ describe('observe', () => {
     });
 
     const mergeRecord = run([checking], [mergeNow]).get(checking.url)!;
+
     expect(mergeRecord.readyToMerge).toBe(true);
     expect(mergeRecord.pending).toMatchObject([{ kind: 'ready-to-merge', readyMode: 'merge' }]);
 
     const maintainerRecord = run([checking], [maintainerOnly]).get(checking.url)!;
+
     expect(maintainerRecord.readyToMerge).toBe(true);
     expect(maintainerRecord.pending).toMatchObject([
       { kind: 'ready-to-merge', readyMode: 'maintainer-merge' },
@@ -731,6 +778,7 @@ describe('observe', () => {
       autoMergeAvailable: false,
     });
     const afterCi = run([ciRunning], [maintainerOnly]).get(checking.url)!;
+
     expect(afterCi.pending).toMatchObject([
       { kind: 'ready-to-merge', readyMode: 'maintainer-merge' },
     ]);
@@ -774,6 +822,7 @@ describe('observe', () => {
     const record = run([autoMerge], [mergeNow], [mergeNow], [checking], [mergeNow]).get(
       autoMerge.url,
     )!;
+
     expect(record.readyToMerge).toBe(true);
     expect(record.readyToMergeMode).toBe('merge');
     expect(record.readyToMergeCycles).toBe(2);
@@ -795,6 +844,7 @@ describe('observe', () => {
       reference,
       2,
     );
+
     expect(sameLegacy.pending).toEqual([]);
     const [upgradedLegacy] = observe(
       'one',
@@ -803,6 +853,7 @@ describe('observe', () => {
       reference,
       3,
     );
+
     expect(upgradedLegacy.pending).toMatchObject([{ kind: 'ready-to-merge', readyMode: 'merge' }]);
 
     // Cleanup settles an auto-merge item once GitLab offers only Merge, and keeps it while unchanged or checking.
@@ -843,6 +894,7 @@ describe('createLifecycleWatcher', () => {
       reference,
       now: () => 1,
     });
+
     return { watcher, stored, writes };
   }
 
@@ -853,6 +905,7 @@ describe('createLifecycleWatcher', () => {
       expect(app.stored.get(mr('1').url)?.pending.map((entry) => entry.id)).toContain(event.id);
       delivered.push(event.kind);
     });
+
     await app.watcher.observe('one', [mr('1')]);
     expect(app.writes).toHaveLength(1);
     // An unchanged lookup writes nothing.
@@ -870,6 +923,7 @@ describe('createLifecycleWatcher', () => {
       if (failing && event.kind === 'merged') throw new Error('session unavailable');
       delivered.push(event.kind);
     });
+
     await app.watcher.observe('one', [mr('1'), mr('2')]);
     await expect(
       app.watcher.observe('one', [mr('1', { state: 'merged' }), mr('2', { conflicts: true })]),
@@ -890,6 +944,7 @@ describe('createLifecycleWatcher', () => {
     const app = harness(async (event) => {
       delivered.push(event.id);
     });
+
     await app.watcher.observe('one', [mr('1')]);
     await Promise.all([
       app.watcher.observe('one', [mr('1', { state: 'merged' })]),

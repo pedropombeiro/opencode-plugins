@@ -15,6 +15,7 @@ export async function mapLimit<T, R>(
   const worker = async () => {
     while (next < items.length) {
       const index = next++;
+
       results[index] = await fn(items[index]);
     }
   };
@@ -31,6 +32,7 @@ export function createLimiter(limit: number) {
   // arrives during the handoff can't take the slot too.
   const release = () => {
     const next = queue.shift();
+
     if (next) next();
     else running--;
   };
@@ -53,6 +55,7 @@ export function createLimiter(limit: number) {
 export function limitExec(run: Exec, limit = CONCURRENCY, signal?: AbortSignal): Exec {
   const limited = createLimiter(limit);
   const cancelled = { stdout: '', stderr: 'The plugin stopped', code: -1 };
+
   return (file, args, cwd) =>
     limited(async () => (signal?.aborted ? cancelled : run(file, args, cwd)));
 }

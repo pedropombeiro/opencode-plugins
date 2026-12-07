@@ -102,17 +102,20 @@ function feedbackItemDescription(item: FeedbackItem): string {
     ...(item.progress ? [formatFeedbackProgress(item.progress)] : []),
     feedbackTime(item),
   ];
+
   if (canReviewBlockingThreads(item)) {
     parts.unshift('Review blocking threads · Ctrl+A');
   }
 
   if (item.automation) {
     const reason = item.automation.reason ? `: ${item.automation.reason}` : '';
+
     parts.push(`${item.automation.state}${reason}`);
   }
 
   if (item.details?.length) {
     const extra = item.details.length > 1 ? ` (+${item.details.length - 1})` : '';
+
     parts.push(`${item.details[0]}${extra}`);
   }
 
@@ -136,6 +139,7 @@ function cleanupDialogTitle(skippedErrors: number, hasWorktrees = false): string
   const base = hasWorktrees
     ? 'Clean up finished sessions & worktrees'
     : 'Clean up finished sessions';
+
   if (skippedErrors > 0) return `${base} (${skippedErrors} skipped)`;
 
   return base;
@@ -189,6 +193,7 @@ export default {
 
     const currentPlace = () => {
       const route = context.ui.router.current();
+
       return placeFor(route.type === 'session' ? route.sessionID : undefined);
     };
 
@@ -216,6 +221,7 @@ export default {
 
     const color = (tone: Tone) => {
       const feedback = context.theme.text.feedback;
+
       switch (tone) {
         case 'success':
           return feedback.success.base;
@@ -233,6 +239,7 @@ export default {
 
       createEffect(() => {
         const current = place();
+
         client.show(current);
         onCleanup(() => client.hide(current));
       });
@@ -258,6 +265,7 @@ export default {
             overflow="hidden"
             onSizeChange={function (this: BoxRenderable) {
               const width = this.width;
+
               queueMicrotask(() => setAvailableWidth(width));
             }}
           >
@@ -305,6 +313,7 @@ export default {
 
     const openUrl = (url: string) => {
       const opener = process.platform === 'darwin' ? 'open' : 'xdg-open';
+
       void exec(opener, [url], process.cwd()).then((result) => {
         if (result.code !== 0)
           context.ui.toast.show({ message: `Could not open ${url}`, variant: 'error' });
@@ -313,6 +322,7 @@ export default {
 
     const requestsFor = (place: Place): ReviewRequest[] => {
       const lookup = snapshotOf(place).lookup;
+
       return lookup?.kind === 'found' ? lookup.requests : [];
     };
 
@@ -329,6 +339,7 @@ export default {
 
     function DetailField(props: { label: string; value: string; tone?: Tone; url?: string }) {
       const foreground = () => (props.tone ? color(props.tone) : context.theme.text.base);
+
       return (
         <text fg={context.theme.text.muted} onMouseUp={() => props.url && openUrl(props.url)}>
           {props.label}
@@ -352,6 +363,7 @@ export default {
       const request = () => props.request;
       const traits = () => traitsOf(request());
       const review = () => automatedReview(request());
+
       return (
         <box gap={1} flexShrink={0}>
           <text fg={context.theme.text.base} onMouseUp={() => openUrl(request().url)}>
@@ -416,6 +428,7 @@ export default {
             <For each={traits().details(request())}>
               {(line) => {
                 const separator = line.indexOf(': ');
+
                 return separator < 0 ? (
                   <text fg={context.theme.text.base}>{line}</text>
                 ) : (
@@ -460,10 +473,12 @@ export default {
     }) {
       const lookup = () => {
         const value = props.snapshot.lookup;
+
         return value?.kind === 'found' ? value : undefined;
       };
 
       const noun = () => requestNoun(snapshotForge(props.snapshot, props.forge));
+
       return (
         <box gap={1} flexShrink={0}>
           <Show
@@ -537,11 +552,13 @@ export default {
       if (!sessionIDs.length) return;
 
       const ids = new Set(sessionIDs);
+
       if (context.ui.tabs.enabled()) {
         for (const id of ids) context.ui.tabs.close(id);
       }
 
       const route = context.ui.router.current();
+
       if (route.type === 'session' && ids.has(route.sessionID)) {
         context.ui.router.navigate({ type: 'home' });
       }
@@ -557,6 +574,7 @@ export default {
       const timer = setInterval(() => {
         setFrame((index) => (index + 1) % SPINNER_FRAMES.length);
       }, 80);
+
       onCleanup(() => clearInterval(timer));
 
       return (
@@ -588,9 +606,11 @@ export default {
       const [progress, setProgress] = createSignal<CleanupProgressEvent | undefined>();
       const offProgress = rpc.events.on('cleanupProgress', (event) => {
         const data = event.data as CleanupProgress;
+
         if (data.scanID === scanID) setProgress(data);
       });
       let progressOpen = false;
+
       if (showProgressDialog) {
         progressOpen = true;
         context.ui.dialog.set({ size: 'medium', centered: true });
@@ -614,22 +634,27 @@ export default {
         const alreadyArchived: string[] = [];
         const failed: CleanupResult['failed'][number][] = [];
         const sweptWorktrees: string[] = [];
+
         for (let i = 0; i < sessionIDs.length; i += 500) {
           const chunk = sessionIDs.slice(i, i + 500);
           const part = (await rpc.cleanupSessions(
             { sessionIDs: chunk, scanID, allowClientArchive: true },
             { location: { directory } },
           )) as CleanupResult;
+
           archived.push(...part.archived);
           alreadyArchived.push(...part.alreadyArchived);
           failed.push(...part.failed);
           if (part.sweptWorktrees) sweptWorktrees.push(...part.sweptWorktrees);
           const pendingClientArchive = part.needsClientArchive ?? [];
+
           if (pendingClientArchive.length > 0) {
             let checked = 0;
             const total = pendingClientArchive.length;
+
             setProgress({ phase: 'archiving', checked: 0, total });
             const clientArchived: string[] = [];
+
             await mapLimit(pendingClientArchive, 8, async (sessionID) => {
               try {
                 await context.client.session.update({ sessionID, archived: true });
@@ -649,6 +674,7 @@ export default {
                 { sessionIDs: clientArchived, scanID, finalizeArchived: true },
                 { location: { directory } },
               )) as CleanupResult;
+
               archived.push(...finalized.archived);
               alreadyArchived.push(...finalized.alreadyArchived);
               failed.push(...finalized.failed);
@@ -663,10 +689,12 @@ export default {
           failed,
           ...(sweptWorktrees.length > 0 ? { sweptWorktrees: [...new Set(sweptWorktrees)] } : {}),
         };
+
         if (progressOpen) context.ui.dialog.clear();
         closeCleanedSessions([...result.archived, ...result.alreadyArchived]);
         if (result.archived.length > 0) {
           const count = result.archived.length;
+
           context.ui.toast.show({
             message:
               count === 1
@@ -676,6 +704,7 @@ export default {
           });
         } else if (result.alreadyArchived.length > 0 && result.failed.length === 0) {
           const count = result.alreadyArchived.length;
+
           context.ui.toast.show({
             message:
               count === 1
@@ -710,6 +739,7 @@ export default {
       targets: readonly WorktreeCleanupCandidate[],
     ): Promise<WorktreeCleanupResult | undefined> {
       const removable = targets.filter((item) => item.removable);
+
       if (removable.length === 0) {
         context.ui.toast.show({
           message: 'Cannot remove worktree while a session is running in it.',
@@ -730,6 +760,7 @@ export default {
             },
           ],
         });
+
         if (confirmed !== 'remove') return undefined;
       }
 
@@ -742,6 +773,7 @@ export default {
           { location: { directory } },
         )) as WorktreeCleanupResult;
         const clientArchived: string[] = [];
+
         if (result.needsClientArchive?.length) {
           await mapLimit(result.needsClientArchive, 8, async (sessionID) => {
             try {
@@ -754,9 +786,11 @@ export default {
         }
 
         const allArchivedSessions = [...result.archivedSessions, ...clientArchived];
+
         closeCleanedSessions(allArchivedSessions);
         if (result.removed.length > 0) {
           const count = result.removed.length;
+
           context.ui.toast.show({
             message:
               count === 1
@@ -786,6 +820,7 @@ export default {
     function StatusDialog(props: { place: Place }) {
       const [terminalHeight, setTerminalHeight] = createSignal(context.renderer.height);
       const onResize = () => setTerminalHeight(context.renderer.height);
+
       context.renderer.on('resize', onResize);
       onCleanup(() => context.renderer.off('resize', onResize));
       // Leave room for the dialog host, title, gaps, footer, and padding.
@@ -819,6 +854,7 @@ export default {
         canCleanup() ? ['close', 'cleanup', 'refresh'] : ['close', 'refresh'],
       );
       const [activeAction, setActiveAction] = createSignal<StatusDialogAction>('refresh');
+
       createEffect(() => {
         if (!availableActions().includes(activeAction())) {
           setActiveAction('refresh');
@@ -831,6 +867,7 @@ export default {
           );
           const index = actions.indexOf(current);
           const next = index < 0 ? 0 : (index + delta + actions.length) % actions.length;
+
           return actions[next] ?? 'close';
         });
       const close = () => context.ui.dialog.clear();
@@ -914,6 +951,7 @@ export default {
                   (action === 'refresh' && snapshot().loading) ||
                   (action === 'cleanup' && cleaning());
                 const active = () => activeAction() === action && !disabled();
+
                 return (
                   <box
                     paddingLeft={1}
@@ -955,8 +993,10 @@ export default {
 
     async function showFeedback(place = currentPlace(), resumeIndex?: number) {
       const directory = place.directory;
+
       reportedFeedbackErrors.delete(directory);
       const state = await loadFeedback(directory);
+
       if (!state) {
         if (!reportedFeedbackErrors.has(directory)) {
           context.ui.toast.show({
@@ -972,10 +1012,12 @@ export default {
       const readItems = items.filter((item) => item.read);
       const triggerAct = async (id: string, retry = false) => {
         const item = items.find((entry) => entry.id === id);
+
         if (!item || !canActOnFeedback(item)) return;
 
         const needsRetry =
           retry || item.automation?.state === 'completed' || item.automation?.state === 'failed';
+
         if (needsRetry) {
           const confirmed = await context.ui.dialog.select({
             title: 'Retry may repeat earlier changes. Inspect the session first.',
@@ -984,10 +1026,12 @@ export default {
               { title: 'Retry feedback work', value: 'retry' },
             ],
           });
+
           if (confirmed !== 'retry') return;
         }
 
         const threadReview = isMergeBlocked(item);
+
         context.ui.dialog.clear();
         context.ui.toast.show({
           message: threadReview
@@ -1001,6 +1045,7 @@ export default {
             { location: { directory } },
           )) as InboxState;
           const attempt = updated.items.find((entry) => entry.id === id)?.automation;
+
           if (attempt?.state === 'skipped' || attempt?.state === 'failed') {
             if (directory === feedbackDirectory()) void loadFeedback(directory);
             context.ui.toast.show({
@@ -1089,6 +1134,7 @@ export default {
                   title: allActionable ? 'Act on feedback' : 'Review blocking threads',
                   onTrigger: (id: string) => {
                     const item = items.find((entry) => entry.id === id);
+
                     if (item && (allActionable || canReviewBlockingThreads(item))) {
                       void triggerAct(id);
                     } else {
@@ -1169,6 +1215,7 @@ export default {
                         },
                       ],
                     });
+
                     if (confirmed !== 'acknowledge') {
                       void showFeedback();
                       return;
@@ -1213,6 +1260,7 @@ export default {
         ],
       });
       const item = items.find((entry) => entry.id === selected);
+
       if (!item) return;
 
       const canReviewThreads = canReviewBlockingThreads(item);
@@ -1263,15 +1311,18 @@ export default {
           },
         ],
       });
+
       if (link === reviewThreads) await triggerAct(item.id);
       else if (link) openUrl(link);
     }
 
     async function openRequest() {
       const place = currentPlace();
+
       if (statusOff(place)) return;
 
       let requests = requestsFor(place);
+
       if (requests.length === 0) {
         await refresh(place);
         requests = requestsFor(place);
@@ -1305,6 +1356,7 @@ export default {
           description: mr.targetProject,
         })),
       });
+
       if (url) openUrl(url);
     }
 
@@ -1312,21 +1364,26 @@ export default {
 
     async function showCleanup(prefetched?: CleanupScanResult, targetDirectory?: string) {
       const directory = targetDirectory ?? currentPlace().directory;
+
       if (statusOff({ directory, key: HOME })) return;
 
       activeCleanupScan?.abort();
       let scan = prefetched;
+
       if (!scan) {
         const scanID = nextScanID();
         const controller = new AbortController();
+
         activeCleanupScan = controller;
         const [progress, setProgress] = createSignal<CleanupProgressEvent | undefined>();
         const offProgress = rpc.events.on('cleanupProgress', (event) => {
           const data = event.data as CleanupProgress;
+
           if (data.scanID === scanID) setProgress(data);
         });
         let transitioning = false;
         let progressOpen = true;
+
         context.ui.dialog.set({ size: 'medium', centered: true });
         context.ui.dialog.show(
           () => (
@@ -1398,6 +1455,7 @@ export default {
       const directories = new Set(scan.candidates.map((candidate) => candidate.directory));
       const multiWorktree = directories.size > 1;
       const hasWorktrees = worktrees.length > 0;
+
       context.ui.dialog.set({ size: 'large', centered: true });
       queueMicrotask(() => context.ui.dialog.set({ size: 'large', centered: true }));
       const sessionOptionCategory = (sessionDirectory: string): string | undefined => {
@@ -1409,6 +1467,7 @@ export default {
 
       const sessionOptions = scan.candidates.map((candidate) => {
         const category = sessionOptionCategory(candidate.directory);
+
         return {
           title: candidate.title,
           description: formatCleanupSubtitle(candidate),
@@ -1448,6 +1507,7 @@ export default {
                   );
                   const doneIDs = [...(result?.archived ?? []), ...(result?.alreadyArchived ?? [])];
                   const next = applySessionCleanupToScan(scan, doneIDs, result?.sweptWorktrees);
+
                   reopenIfRemaining(next);
                 },
               },
@@ -1465,6 +1525,7 @@ export default {
                   const next = result
                     ? applyWorktreeCleanupToScan(scan, result.removed, result.archivedSessions)
                     : scan;
+
                   reopenIfRemaining(next);
                 },
               },
@@ -1476,6 +1537,7 @@ export default {
           onTrigger: (selectedValue: string) => {
             if (selectedValue.startsWith('session:')) {
               const sessionID = selectedValue.slice('session:'.length);
+
               context.ui.dialog.clear();
               if (context.ui.tabs.enabled() && context.ui.tabs.focus(sessionID)) return;
 
@@ -1487,6 +1549,7 @@ export default {
               const dir = selectedValue.slice('worktree:'.length);
               const target = worktrees.find((item) => item.directory === dir);
               const sessionID = target?.extraSessions[0]?.sessionID ?? target?.linkedSessionIDs[0];
+
               if (!sessionID) return;
 
               context.ui.dialog.clear();
@@ -1511,12 +1574,14 @@ export default {
         options: [...sessionOptions, ...worktreeOptions],
         actions,
       });
+
       if (!selected) return;
 
       if (selected.startsWith('session:')) {
         const sessionID = selected.slice('session:'.length);
         const result = await runSessionCleanup(directory, [sessionID]);
         const doneIDs = [...(result?.archived ?? []), ...(result?.alreadyArchived ?? [])];
+
         if (doneIDs.length > 0) {
           reopenIfRemaining(applySessionCleanupToScan(scan, doneIDs, result?.sweptWorktrees));
         }
@@ -1527,12 +1592,14 @@ export default {
       if (selected.startsWith('worktree:')) {
         const dir = selected.slice('worktree:'.length);
         const target = worktrees.find((item) => item.directory === dir);
+
         if (!target) return;
 
         const result = await runWorktreeCleanup(directory, [target]);
         const next = result
           ? applyWorktreeCleanupToScan(scan, result.removed, result.archivedSessions)
           : scan;
+
         reopenIfRemaining(next);
       }
     }
@@ -1543,6 +1610,7 @@ export default {
         const place = () => placeFor(input.sessionID);
         const ready = () =>
           enabledFor(place().directory) ? cleanupReadyOf(snapshotOf(place())) : undefined;
+
         return (
           <Show when={ready()}>
             {(value: () => NonNullable<ReturnType<typeof ready>>) => (
@@ -1571,6 +1639,7 @@ export default {
       render: () => {
         createEffect(() => {
           const directory = feedbackDirectory();
+
           setFeedback({ items: [], paused: false });
           void loadFeedback(directory);
         });
@@ -1619,6 +1688,7 @@ export default {
       append: 'prompt.footer.status',
       render: (input) => {
         const text = () => feedbackFooter(feedback(), input.sessionID);
+
         return (
           <Show when={text()}>
             <text fg={context.theme.text.muted} onMouseUp={() => void showFeedback()}>
@@ -1632,6 +1702,7 @@ export default {
     const stops = [
       rpc.events.on('sessionsCleanedUp', (event) => {
         const { sessionIDs, archive } = event.data as EventData<'sessionsCleanedUp'>;
+
         closeCleanedSessions(sessionIDs);
         if (archive) {
           for (const sessionID of sessionIDs) {
@@ -1641,6 +1712,7 @@ export default {
       }),
       rpc.events.on('feedbackChanged', (event) => {
         const { directory } = event.data as EventData<'feedbackChanged'>;
+
         if (directory === feedbackDirectory()) void loadFeedback(directory);
       }),
       rpc.events.on('notice', (event) =>

@@ -49,6 +49,7 @@ function harness() {
       },
       now: () => clock,
     });
+
   return {
     create,
     sent,
@@ -73,6 +74,7 @@ describe('published Duo feedback', () => {
   test('records an empty baseline and catches a completed review without observing it running', async () => {
     const app = harness();
     const watcher = app.create();
+
     await app.check(watcher);
     expect(app.record()?.baseline).toBe(0);
     app.set([finding('1')]);
@@ -94,8 +96,10 @@ describe('published Duo feedback', () => {
 
   test('baselines historical findings and ignores summaries, other bots and resolved findings', async () => {
     const app = harness();
+
     app.set([finding('1')]);
     const watcher = app.create();
+
     await app.check(watcher);
     app.advance();
     app.set([
@@ -111,6 +115,7 @@ describe('published Duo feedback', () => {
   test('waits for publication and settling, supports unlinked classic findings and retries failures', async () => {
     const app = harness();
     const watcher = app.create();
+
     await app.check(watcher);
     app.advance();
     app.set([
@@ -137,6 +142,7 @@ describe('published Duo feedback', () => {
   test('does not baseline incomplete data or deliver findings resolved during the final fetch', async () => {
     const app = harness();
     const watcher = app.create();
+
     app.set([finding('1')], false);
     await app.check(watcher);
     expect(app.record()).toBeUndefined();
@@ -147,8 +153,10 @@ describe('published Duo feedback', () => {
     await app.check(watcher);
     app.advance();
     const gate = deferred<FeedbackSnapshot>();
+
     app.fetch(() => gate.promise);
     const check = app.check(watcher);
+
     gate.resolve({ complete: true, viewerID: 'me', comments: [finding('1', { resolved: true })] });
     await check;
     expect(app.sent).toEqual([]);

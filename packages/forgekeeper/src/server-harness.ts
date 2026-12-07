@@ -173,6 +173,7 @@ export class StatusForge implements Forge {
 
   async findByNumber(projects: readonly RemoteProject[], number: string) {
     const key = `${projects[0].path}!${number}`;
+
     this.lookups.push(key);
     if (this.gated) await new Promise<void>((resolve) => this.gates.push(resolve));
     if (this.failingLookups.has(key)) throw new Error(`Lookup failed for ${key}`);
@@ -202,10 +203,13 @@ export class StatusForge implements Forge {
   ): Promise<ReadonlyMap<string, RequestStateSnapshot>> {
     this.stateLookups.push({ project: project.path, numbers: [...numbers] });
     const found = new Map<string, RequestStateSnapshot>();
+
     for (const iid of numbers) {
       const key = `${project.path}!${iid}`;
+
       if (this.failingLookups.has(key)) continue;
       const request = this.requests.get(key);
+
       if (!request) continue;
       found.set(iid, {
         iid: request.iid,
@@ -225,10 +229,13 @@ export class StatusForge implements Forge {
   ): Promise<ReadonlyMap<string, IssueStateSnapshot>> {
     this.issueStateLookups.push({ project: project.path, numbers: [...numbers] });
     const found = new Map<string, IssueStateSnapshot>();
+
     for (const iid of numbers) {
       const key = `${project.path}#${iid}`;
+
       if (this.failingLookups.has(key)) continue;
       const snapshot = this.issues.get(key);
+
       if (!snapshot) continue;
       found.set(iid, { iid, open: snapshot.open });
     }
@@ -251,11 +258,13 @@ export class StatusForge implements Forge {
     this.markedReady.push(ref);
     const key = `${ref.project}!${ref.iid}`;
     const existing = this.requests.get(key);
+
     if (existing) this.requests.set(key, { ...existing, draft: false });
   }
 
   async unresolvedDiscussions(ref: ReviewRef) {
     const key = `${ref.project}!${ref.iid}`;
+
     return {
       complete: true,
       discussions: [...(this.discussions.get(key) ?? [])],
@@ -282,10 +291,13 @@ export class StatusForge implements Forge {
     this.resolvedDiscussions.push({ ref, discussionID });
     const key = `${ref.project}!${ref.iid}`;
     const current = this.discussions.get(key);
+
     if (current) {
       const next = current.filter((entry) => entry.id !== discussionID);
+
       this.discussions.set(key, next);
       const existing = this.requests.get(key);
+
       if (existing) {
         this.requests.set(key, {
           ...existing,
@@ -499,9 +511,11 @@ export async function harness(options: Options = {}) {
       // Copies like durable storage, so later changes in memory don't count as stored.
       get: async (key: string) => {
         const held = heldGets.get(key);
+
         heldGets.delete(key);
         // Reads the value before waiting, like a read that was slow to return.
         const value = structuredClone(storage.get(key));
+
         await held;
         return value;
       },
@@ -531,6 +545,7 @@ export async function harness(options: Options = {}) {
         const start = after === undefined ? 0 : keys.indexOf(after) + 1;
         const size = options.scanPageSize ?? keys.length;
         const page = keys.slice(start, start + size);
+
         return {
           entries: page.map((key) => ({ key, value: structuredClone(storage.get(key)) })),
           ...(start + size < keys.length ? { next: page.at(-1) } : {}),
@@ -559,6 +574,7 @@ export async function harness(options: Options = {}) {
                     metadata?: Record<string, unknown>;
                     time?: { archived?: number; busy?: number; idle?: number; updated?: number };
                   };
+
                   return { id, time: {}, ...typed, model };
                 })
                 .filter((session) => {
@@ -576,6 +592,7 @@ export async function harness(options: Options = {}) {
               const size = options.sessionListPageSize ?? input?.limit ?? all.length;
               const data = all.slice(start, start + size);
               const next = start + size < all.length ? String(start + size) : undefined;
+
               return { data, cursor: next ? { next } : {} };
             },
           }
@@ -590,6 +607,7 @@ export async function harness(options: Options = {}) {
         await options.onPrompt?.();
         prompts.push(input);
         const transcript = transcripts.get(input.sessionID) ?? [];
+
         transcript.push({
           type: 'user',
           id: input.id,
@@ -630,6 +648,7 @@ export async function harness(options: Options = {}) {
         sessionGetCalls++;
         if (options.failingSession) throw new Error('unavailable');
         const next = nextRead;
+
         nextRead = undefined;
         if (next instanceof Error) throw next;
         await next;
@@ -642,6 +661,7 @@ export async function harness(options: Options = {}) {
               time?: { archived?: number; busy?: number; idle?: number; updated?: number };
             }
           | undefined;
+
         return session ? { id: sessionID, time: {}, ...session, model } : undefined;
       },
       update: async ({
@@ -657,6 +677,7 @@ export async function harness(options: Options = {}) {
           title: string;
           time?: { archived?: number };
         };
+
         if (title !== undefined) {
           session.title = title;
           renames++;
@@ -679,6 +700,7 @@ export async function harness(options: Options = {}) {
 
         passive.push(input);
         const transcript = transcripts.get(input.sessionID) ?? [];
+
         // Like the API, a repeated ID returns the original admission.
         if (!transcript.some((message) => message.id === input.id))
           transcript.push({
@@ -739,6 +761,7 @@ export async function harness(options: Options = {}) {
           effect: string;
           message?: string;
         };
+
         await permissionHook(event);
         if (event.effect === 'deny')
           throw new Error(event.message ?? `Permission denied for ${input.action}`);
@@ -747,6 +770,7 @@ export async function harness(options: Options = {}) {
             typeof options.permissionReply === 'function'
               ? await options.permissionReply()
               : options.permissionReply;
+
           if (reply !== 'allow')
             throw new Error(`Permission request for ${input.action} was not approved`);
         }
@@ -761,6 +785,7 @@ export async function harness(options: Options = {}) {
       async *subscribe({ signal }: { signal: AbortSignal }) {
         while (!signal.aborted) {
           const next = events.shift();
+
           if (next !== undefined) {
             yield next;
             continue;
@@ -800,6 +825,7 @@ export async function harness(options: Options = {}) {
       }
     : undefined;
   const cleanup = await setupServer(ctx as unknown as Plugin.Context, lookups, status);
+
   return {
     sessions,
     storage,
@@ -816,6 +842,7 @@ export async function harness(options: Options = {}) {
     // Pauses the next session read until the returned function runs.
     holdNextRead: () => {
       let release = () => {};
+
       nextRead = new Promise<void>((resolve) => (release = resolve));
       return release;
     },
@@ -823,6 +850,7 @@ export async function harness(options: Options = {}) {
     // Pauses the next storage read of `key` until the returned function runs.
     holdNextGet: (key: string) => {
       let release = () => {};
+
       heldGets.set(key, new Promise<void>((resolve) => (release = resolve)));
       return release;
     },
@@ -877,6 +905,7 @@ export async function harness(options: Options = {}) {
     // Runs a server command, and returns the answer it wrote to the session.
     runCommand: async (name: string, text = '', sessionID = 'one') => {
       const before = passive.length;
+
       await commands.get(name)!.execute({ sessionID, prompt: { text }, delivery: 'queue' });
       return passive.slice(before);
     },
@@ -886,11 +915,13 @@ export async function harness(options: Options = {}) {
     // A user prompt's admission, before any step of its turn.
     admit: async (sessionID = 'one', messageID = 'msg_user') => {
       const event: Parameters<typeof promptHook>[0] = { sessionID, messageID };
+
       await promptHook(event);
       return event.metadata;
     },
     context: async (sessionID = 'one') => {
       const event = { sessionID, system: [] as { type: string; text: string }[] };
+
       await hook(event);
       return [...event.system.map((part) => part.text), ...entriesOf(sessionID).values()].join(
         '\n',
@@ -898,6 +929,7 @@ export async function harness(options: Options = {}) {
     },
     system: async (sessionID = 'one') => {
       const event = { sessionID, system: [] as { type: string; text: string }[] };
+
       await hook(event);
       return event.system.map((part) => part.text).join('\n');
     },
@@ -912,6 +944,7 @@ export async function harness(options: Options = {}) {
     ) => {
       const transcript = transcripts.get(sessionID) ?? [];
       const next = transcript.find((message) => message.queued);
+
       // Like OpenCode, a delivered message joins the context after everything
       // already in it.
       if (deliver && next) {
@@ -955,12 +988,14 @@ export async function harness(options: Options = {}) {
         model,
         options: { ...requestOptions } as Record<string, unknown>,
       };
+
       await hook(event);
       return event;
     },
     // A compaction request through the compaction hook.
     compact: async (sessionID = 'one', messages: unknown[] = []) => {
       const event = { sessionID, system: [], messages, tools: {}, model, options: {} };
+
       if (!compactionHook) throw new Error('No compaction hook');
       await compactionHook(event);
       return event;
@@ -969,11 +1004,13 @@ export async function harness(options: Options = {}) {
     // Switches the session to another model, as `provider/model`.
     useModel: (key: string) => {
       const [providerID, ...id] = key.split('/');
+
       model = { providerID, id: id.join('/') };
     },
     // A user prompt, which ends any summary turn.
     prompt: (sessionID = 'one') => {
       const transcript = transcripts.get(sessionID) ?? [];
+
       transcript.push({ type: 'user', id: `msg_user_${transcript.length}` });
       transcripts.set(sessionID, transcript);
     },
@@ -1011,6 +1048,7 @@ export async function harness(options: Options = {}) {
         effect: string;
         message?: string;
       };
+
       await permissionHook(event);
       return event.effect;
     },
@@ -1020,6 +1058,7 @@ export async function harness(options: Options = {}) {
         effect: string;
         message?: string;
       };
+
       await permissionHook(event);
       return event;
     },
@@ -1034,6 +1073,7 @@ export function feedbackReader() {
   let gate: Promise<void> | undefined;
   let open = () => {};
   let reads = 0;
+
   return {
     now: () => clock,
     reads: () => reads,
@@ -1061,9 +1101,11 @@ export function feedbackReader() {
 
 export async function watchedFeedback(extra: Partial<Options> = {}) {
   const forge = new StatusForge();
+
   forge.set('group/a', '1');
   const reader = feedbackReader();
   const app = await harness({ status: forge, feedback: reader.read, now: reader.now, ...extra });
+
   await app.set({ target: projectA });
   await app.watch(['one'], 'one');
   await settle();
@@ -1078,6 +1120,7 @@ export async function watchedFeedback(extra: Partial<Options> = {}) {
 export async function watchedTargets(urls: string[], extra: Partial<Options> = {}) {
   const forge = extra.status ?? new StatusForge();
   const app = await harness({ ...extra, status: forge });
+
   await app.set({ targets: urls });
   await app.watch(['one'], 'one');
   await settle();

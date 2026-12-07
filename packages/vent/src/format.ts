@@ -19,6 +19,7 @@ function sanitizeMarkdownSection(text: string, options?: { demoteH2?: boolean })
     }
 
     const openFence = line.match(/^[ ]{0,3}(`{3,}|~{3,})(.*)$/);
+
     if (openFence && (openFence[1][0] !== '`' || !openFence[2].includes('`'))) {
       fenceChar = openFence[1][0] as '`' | '~';
       fenceLength = openFence[1].length;
@@ -27,6 +28,7 @@ function sanitizeMarkdownSection(text: string, options?: { demoteH2?: boolean })
     }
 
     let nextLine = line.replace(/^(\s*)\/(?=[A-Za-z])/, '$1\\/');
+
     if (options?.demoteH2) {
       nextLine = nextLine.replace(/^([ ]{0,3})##(?=\s)/, '$1###');
     }
@@ -47,14 +49,17 @@ function formatCodeSpan(value: string): string {
   const maxRun = backtickRuns.reduce((max, run) => Math.max(max, run.length), 0);
   const fence = '`'.repeat(maxRun + 1);
   const needsPadding = singleLine.startsWith('`') || singleLine.endsWith('`');
+
   return needsPadding ? `${fence} ${singleLine} ${fence}` : `${fence}${singleLine}${fence}`;
 }
 
 function forgeProjectUrl(remote: string): string | undefined {
   const slashIndex = remote.indexOf('/');
+
   if (slashIndex <= 0) return undefined;
 
   const host = remote.slice(0, slashIndex);
+
   if (!host.includes('.') || remote.length === slashIndex + 1) return undefined;
 
   return `https://${remote}`;

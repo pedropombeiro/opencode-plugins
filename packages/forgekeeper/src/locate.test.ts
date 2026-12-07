@@ -85,6 +85,7 @@ function catalog(
     kind,
     forHost: (host) => {
       const match = kind(host);
+
       return match ? forges[match] : undefined;
     },
     projects: async (_directory, match) => extra.projects?.[match] ?? [],
@@ -123,6 +124,7 @@ class FailingForge extends FakeForge {
     this.peak = Math.max(this.peak, ++this.running);
     if (this.hold) {
       const gate = deferred();
+
       this.gates.push(gate);
       await gate.promise;
     }
@@ -141,6 +143,7 @@ describe('locate', () => {
       { gitlab, github },
       { projects: onGitLab, repository: repository('gitlab.com') },
     );
+
     expect(await locate(forges, { directory: '/repo', targets: target(merge.url) })).toEqual({
       kind: 'found',
       sessionTarget: merge.url,
@@ -174,6 +177,7 @@ describe('locate', () => {
   test('never falls back to the branch for an unresolved explicit target or an issue', async () => {
     const gitlab = new FakeForge('gitlab', undefined, [merge]);
     const forges = catalog({ gitlab }, { repository: repository('gitlab.com') });
+
     expect(await locate(forges, { directory: '/repo', targets: target(merge.url) })).toEqual({
       kind: 'none',
       reason: 'Explicit MR target could not be resolved',
@@ -184,6 +188,7 @@ describe('locate', () => {
       directory: '/repo',
       targets: target('https://gitlab.com/g/p/-/issues/3'),
     });
+
     expect(issue).toEqual({
       kind: 'none',
       reason: 'The session target is not an MR (https://gitlab.com/g/p/-/issues/3)',
@@ -194,6 +199,7 @@ describe('locate', () => {
 
   test('rethrows the lookup error of a single target', async () => {
     const gitlab = new FailingForge(new Map(), new Set(['45']));
+
     await expect(
       locate(catalog({ gitlab }), { directory: '/repo', targets: target(merge.url) }),
     ).rejects.toThrow('glab failed');
@@ -210,6 +216,7 @@ describe('locate', () => {
       directory: '/repo',
       targets: targets(mergeOf('2').url, 'https://gitlab.com/g/p/-/issues/9', mergeOf('1').url),
     });
+
     expect(lookup).toEqual({
       kind: 'found',
       sessionTarget: '2 MRs set with set_session_target',
@@ -227,6 +234,7 @@ describe('locate', () => {
       explicitTarget: true,
       requests: [mergeOf('2', { duoReviewState: 'REVIEW_STARTED' })],
     };
+
     expect(
       await locate(catalog({ gitlab }), { directory: '/repo', targets: urls, previous }),
     ).toMatchObject({
@@ -247,6 +255,7 @@ describe('locate', () => {
     const failing = new FailingForge(new Map(), new Set(['1', '2']));
     const urls = targets(mergeOf('1').url, mergeOf('2').url);
     const rejection = locate(catalog({ gitlab: failing }), { directory: '/repo', targets: urls });
+
     await expect(rejection).rejects.toThrow('glab failed');
     await expect(rejection).rejects.toBeInstanceOf(TargetLookupError);
     expect(
@@ -279,8 +288,10 @@ describe('locate', () => {
       new Map(Array.from({ length: 10 }, (_, index) => [`${index + 1}`, mergeOf(`${index + 1}`)])),
     );
     const urls = targets(...Array.from({ length: 10 }, (_, index) => mergeOf(`${index + 1}`).url));
+
     gitlab.hold = true;
     const located = locate(catalog({ gitlab }), { directory: '/repo', targets: urls });
+
     // The lookups fill the limit, and the rest wait for slots.
     await until(() => gitlab.running === 4);
     for (let released = 0; released < 10; released++) {
@@ -289,6 +300,7 @@ describe('locate', () => {
     }
 
     const lookup = await located;
+
     expect(lookup).toMatchObject({ kind: 'found' });
     expect(lookup.kind === 'found' && lookup.requests.map((request) => request.iid)).toEqual([
       '1',
@@ -318,6 +330,7 @@ describe('locate', () => {
         throw new Error('Unexpected repository lookup');
       },
     };
+
     expect(await locate(forges, { directory: '/repo' })).toEqual({
       kind: 'none',
       reason: 'No session target is set',

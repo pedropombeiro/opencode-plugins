@@ -60,6 +60,7 @@ describe('approval automation', () => {
         submitted.push(text);
       },
     });
+
     expect(await f.automation.selectAutomatic(entry)).toBe(true);
     await Promise.allSettled(f.automation.tasks());
     expect(submitted).toHaveLength(1);
@@ -67,6 +68,7 @@ describe('approval automation', () => {
     expect(submitted[0]).not.toContain('untrusted JSON data');
     expect(submitted[0]).not.toContain('The MR is still a draft.');
     const record = f.records.get(automationBatch(entry));
+
     expect(record?.state).toBe('completed');
     expect(record?.payload).toContain('The MR is still a draft.');
     expect(record?.payload).not.toContain('1 unresolved thread remains.');
@@ -88,6 +90,7 @@ describe('approval automation', () => {
         throw new Ineligible('Human reviewer approvals cannot start a turn with tools.');
       },
     });
+
     expect(await f.automation.selectAutomatic(humanItem)).toBe(false);
     expect(f.submits()).toBe(0);
     await expect(f.automation.act(humanItem)).rejects.toThrow(
@@ -102,6 +105,7 @@ describe('approval automation', () => {
       inbox: async () => ({ items: [entry], paused: false }),
       approvals: async () => ({ request: mrRequest, approvers: [] }),
     });
+
     expect(await revoked.automation.selectAutomatic(entry)).toBe(false);
     expect(revoked.records.get(automationBatch(entry))?.state).toBe('skipped');
     expect(revoked.submits()).toBe(0);
@@ -117,6 +121,7 @@ describe('approval automation', () => {
         ],
       }),
     });
+
     expect(await restricted.automation.selectAutomatic(entry)).toBe(false);
     expect(restricted.records.get(automationBatch(entry))?.state).toBe('skipped');
     expect(restricted.submits()).toBe(0);
@@ -133,6 +138,7 @@ describe('approval automation', () => {
       rules: [rule],
       inbox: async () => ({ items: [watchOnly], paused: false }),
     });
+
     await expect(f.automation.act(watchOnly)).rejects.toThrow(
       'No automation rule authorizes follow-up turns for this reviewer approval',
     );
@@ -156,6 +162,7 @@ describe('approval automation', () => {
       rules: [ghBareRule],
       inbox: async () => ({ items: [botItem], paused: false }),
     });
+
     expect(await bare.automation.selectAutomatic(botItem)).toBe(false);
     await expect(bare.automation.act(botItem)).rejects.toThrow(
       'No automation rule authorizes follow-up turns for this reviewer approval',

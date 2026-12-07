@@ -35,6 +35,7 @@ export const reference = (request: ReviewRequest) => traitsOf(request).reference
 
 export function sharedForge(forges: Iterable<ForgeKind | undefined>): ForgeKind | undefined {
   const unique = new Set<ForgeKind>();
+
   for (const forge of forges) {
     if (forge) unique.add(forge);
   }
@@ -44,6 +45,7 @@ export function sharedForge(forges: Iterable<ForgeKind | undefined>): ForgeKind 
 
 export function forgeScope(forges: Iterable<ForgeKind | undefined>): ForgeScope | undefined {
   const unique = new Set<ForgeKind>();
+
   for (const forge of forges) {
     if (forge) unique.add(forge);
   }
@@ -99,6 +101,7 @@ export function requestFullNoun(forge?: ForgeScope): string {
 export function parseUrl(url: string): ReviewRef | undefined {
   for (const kind of kinds) {
     const ref = registry[kind].parseUrl(url);
+
     if (ref) return ref;
   }
 
@@ -109,9 +112,11 @@ export function parseUrl(url: string): ReviewRef | undefined {
 export function parseReference(url: string): { ref: ReviewRef; issue: boolean } | undefined {
   for (const kind of kinds) {
     const request = registry[kind].parseUrl(url);
+
     if (request) return { ref: request, issue: false };
 
     const issue = registry[kind].parseIssueUrl(url);
+
     if (issue) return { ref: issue, issue: true };
   }
 
@@ -122,9 +127,11 @@ export function parseReference(url: string): { ref: ReviewRef; issue: boolean } 
 // when the URL names neither a PR/MR nor an issue.
 export function shortReference(url: string): string | undefined {
   const parsed = parseReference(url);
+
   if (!parsed) return undefined;
 
   const forge = traits(parsed.ref.forge);
+
   return parsed.issue ? forge.issueReference(parsed.ref.iid) : forge.reference(parsed.ref.iid);
 }
 
@@ -137,6 +144,7 @@ export function hostsFrom(options: Record<string, unknown>): ForgeHosts {
     Array.isArray(value)
       ? value.filter((host): host is string => typeof host === 'string')
       : [fallback];
+
   return {
     gitlab: list(options.hosts, 'gitlab.com'),
     github: list(options.githubHosts, 'github.com'),
@@ -173,12 +181,14 @@ export class Forges implements ForgeCatalog {
 
   forHost(host: string, directory: string): Forge | undefined {
     const kind = this.kind(host);
+
     return kind ? registry[kind].open(this.run, directory) : undefined;
   }
 
   // The checkout's projects on one forge, `origin` first.
   async projects(directory: string, kind: ForgeKind): Promise<RemoteProject[]> {
     const lookup = await resolveProjects(this.run, directory, (host) => this.kind(host) === kind);
+
     return lookup.kind === 'projects' ? lookup.projects : [];
   }
 
@@ -188,10 +198,12 @@ export class Forges implements ForgeCatalog {
 
   async detectForge(directory: string): Promise<ForgeKind | undefined> {
     const entries = await resolveRemoteProjects(this.run, directory);
+
     if (!entries?.length) return undefined;
 
     const origin = entries.find((entry) => entry.remote === 'origin');
     const originForge = origin ? this.kind(origin.project.host) : undefined;
+
     if (originForge) return originForge;
 
     return sharedForge(entries.map((entry) => this.kind(entry.project.host)));

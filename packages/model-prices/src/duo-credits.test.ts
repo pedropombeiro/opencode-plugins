@@ -95,8 +95,10 @@ describe('normalizeDuoModelKey', () => {
       'duo-chat-opus-5-5',
       'duo-chat-sonnet-5-5',
     ];
+
     for (const modelID of enabled) {
       const key = normalizeDuoModelKey(modelID);
+
       expect(key).toBeDefined();
       expect(FALLBACK_RATES[key!]).toBeDefined();
     }
@@ -106,6 +108,7 @@ describe('normalizeDuoModelKey', () => {
 describe('parseGitLabCreditsMarkdown', () => {
   test('parses basic/premium tables, tiers, equal-tier collapse, and promo footnotes while ignoring feature-specific rows', () => {
     const rates = parseGitLabCreditsMarkdown(SAMPLE_DOCS, '2026-12-04');
+
     expect(rates['codestral-2501']).toEqual({ type: 'flat', credits: 0.125 });
     expect(rates['haiku-4-5']).toEqual({ type: 'flat', credits: 0.149 });
     expect(rates['kimi-k3-1-pro']).toEqual({ type: 'flat', credits: 0.35 });
@@ -133,10 +136,12 @@ describe('parseGitLabCreditsMarkdown', () => {
 
     // On Nov 30 itself, promo is still active (inclusive end date).
     const nov = parseGitLabCreditsMarkdown(SAMPLE_DOCS, '2026-11-30');
+
     expect(nov['gemini-4-argon']).toEqual({ type: 'flat', credits: 0.35 });
 
     // On Jan 1, Dec 31 promo has expired.
     const jan = parseGitLabCreditsMarkdown(SAMPLE_DOCS, '2027-01-01');
+
     expect(jan['gemini-3-6-flash']).toEqual({ type: 'flat', credits: 0.303 });
   });
 
@@ -205,6 +210,7 @@ describe('createDuoCreditsStore', () => {
   test('fetches public GitLab Docs, caches to disk, deduplicates inflight refreshes, and invalidates on day change', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'duo-credits-test-'));
     const cachePath = join(dir, 'duo-credits.json');
+
     try {
       let currentNow = Date.parse('2026-12-04T10:00:00Z');
       let fetchCalls = 0;
@@ -221,6 +227,7 @@ describe('createDuoCreditsStore', () => {
       expect(store.isFresh()).toBe(false);
 
       const [first, second] = await Promise.all([store.refresh(), store.refresh()]);
+
       expect(first).toBe(true);
       expect(second).toBe(true);
       expect(fetchCalls).toBe(1);
@@ -235,6 +242,7 @@ describe('createDuoCreditsStore', () => {
         now: () => currentNow + 60_000,
         fetchDocs: async () => undefined,
       });
+
       expect(reloaded.catalog().source).toBe('gitlab-docs');
       expect(reloaded.isFresh()).toBe(true);
       expect(JSON.parse(readFileSync(cachePath, 'utf8')).resolvedFor).toBe('2026-12-04');
@@ -251,6 +259,7 @@ describe('createDuoCreditsStore', () => {
   test('keeps fallback offline, ignores corrupt cache files, and respects abort signals', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'duo-credits-fallback-'));
     const corruptPath = join(dir, 'corrupt.json');
+
     try {
       writeFileSync(corruptPath, JSON.stringify({ version: 2, source: 'unknown' }), 'utf8');
       const now = () => Date.parse('2026-12-04T10:00:00Z');
@@ -260,11 +269,13 @@ describe('createDuoCreditsStore', () => {
         now,
         fetchDocs: async () => undefined,
       });
+
       expect(offlineStore.catalog().source).toBe('fallback');
       expect(await offlineStore.refresh()).toBe(false);
       expect(offlineStore.lookup('duo-chat-opus-5-5')).toEqual({ type: 'flat', credits: 0.741 });
 
       const controller = new AbortController();
+
       controller.abort();
       let called = false;
       const abortedStore = createDuoCreditsStore({
@@ -276,6 +287,7 @@ describe('createDuoCreditsStore', () => {
           return SAMPLE_DOCS;
         },
       });
+
       expect(await abortedStore.refresh()).toBe(false);
       expect(called).toBe(false);
     } finally {

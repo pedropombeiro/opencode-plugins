@@ -14,6 +14,7 @@ function deps(links: Record<string, string>, versions: Record<string, string>) {
   const value: KittyDeps = {
     readlink(path) {
       const target = links[path];
+
       if (target === undefined) throw new Error('ENOENT');
       return target;
     },
@@ -22,6 +23,7 @@ function deps(links: Record<string, string>, versions: Record<string, string>) {
       return versions[binary];
     },
   };
+
   return { deps: value, calls };
 }
 
@@ -78,6 +80,7 @@ describe('isKittyHost', () => {
 describe('kittyBinaries', () => {
   test('uses the running kitty via /proc first', () => {
     const { deps: d } = deps({ '/proc/42/exe': '/opt/kitty.app/bin/kitty' }, {});
+
     expect(
       kittyBinaries({ KITTY_PID: '42', KITTY_INSTALLATION_DIR: '/opt/kitty.app/lib/kitty' }, d),
     ).toEqual(['/proc/42/exe', '/opt/kitty.app/bin/kitty', '/opt/kitty.app/MacOS/kitty']);
@@ -85,16 +88,19 @@ describe('kittyBinaries', () => {
 
   test('accepts a running kitty whose binary was replaced', () => {
     const { deps: d } = deps({ '/proc/42/exe': '/usr/bin/kitty (deleted)' }, {});
+
     expect(kittyBinaries({ KITTY_PID: '42' }, d)).toEqual(['/proc/42/exe']);
   });
 
   test('skips a reused KITTY_PID that is not kitty', () => {
     const { deps: d } = deps({ '/proc/42/exe': '/usr/bin/bash' }, {});
+
     expect(kittyBinaries({ KITTY_PID: '42' }, d)).toEqual([]);
   });
 
   test('skips /proc when unavailable', () => {
     const { deps: d } = deps({}, {});
+
     expect(
       kittyBinaries(
         {
@@ -113,6 +119,7 @@ describe('kittyBinaries', () => {
 describe('detectKittyVersion', () => {
   test('ignores TERM_PROGRAM_VERSION owned by another program', async () => {
     const { deps: d } = deps({}, {});
+
     expect(
       await detectKittyVersion(
         { KITTY_WINDOW_ID: '1', TERM_PROGRAM: 'tmux', TERM_PROGRAM_VERSION: '3.4' },
@@ -123,6 +130,7 @@ describe('detectKittyVersion', () => {
 
   test('trusts TERM_PROGRAM_VERSION when TERM_PROGRAM is kitty', async () => {
     const { deps: d, calls } = deps({}, {});
+
     expect(
       await detectKittyVersion({ TERM_PROGRAM: 'kitty', TERM_PROGRAM_VERSION: '0.48.1' }, d),
     ).toEqual([0, 48, 1]);
@@ -134,6 +142,7 @@ describe('detectKittyVersion', () => {
       {},
       { '/Applications/kitty.app/Contents/MacOS/kitty': 'kitty 0.47.0 created by Kovid Goyal' },
     );
+
     expect(
       await detectKittyVersion(
         {
@@ -151,6 +160,7 @@ describe('detectKittyVersion', () => {
 
   test('ignores output that is not from kitty', async () => {
     const { deps: d } = deps({}, { '/x/bin/kitty': 'something 1.0.0' });
+
     expect(await detectKittyVersion({ KITTY_INSTALLATION_DIR: '/x/lib/kitty' }, d)).toBeUndefined();
   });
 });
@@ -161,6 +171,7 @@ describe('detectKitty', () => {
       { '/proc/7/exe': '/usr/bin/kitty' },
       { '/proc/7/exe': 'kitty 0.49.2 created by Kovid Goyal' },
     );
+
     expect(await detectKitty({ KITTY_WINDOW_ID: '1', KITTY_PID: '7' }, d)).toBe(true);
   });
 
@@ -169,6 +180,7 @@ describe('detectKitty', () => {
       { '/proc/7/exe': '/usr/bin/kitty' },
       { '/proc/7/exe': 'kitty 0.35.2 created by Kovid Goyal' },
     );
+
     expect(
       await detectKitty(
         { KITTY_WINDOW_ID: '1', KITTY_PID: '7', TERM_PROGRAM: 'tmux', TERM_PROGRAM_VERSION: '3.4' },
@@ -179,6 +191,7 @@ describe('detectKitty', () => {
 
   test('disables kitty when the version is unknown', async () => {
     const { deps: d } = deps({}, {});
+
     expect(await detectKitty({ KITTY_WINDOW_ID: '1' }, d)).toBe(false);
   });
 });

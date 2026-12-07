@@ -108,6 +108,7 @@ function sameChecked(
 ): boolean {
   const leftKeys = left ? Object.keys(left) : [];
   const rightKeys = right ? Object.keys(right) : [];
+
   if (leftKeys.length !== rightKeys.length) return false;
 
   return leftKeys.every((key) => left?.[key] === right?.[key]);
@@ -115,6 +116,7 @@ function sameChecked(
 
 function canonicalTargetKey(url: string): string {
   const parsed = parseReference(url);
+
   if (!parsed) return url;
 
   return JSON.stringify([
@@ -136,14 +138,18 @@ function hasPendingLifecycle(
 
   for (const { value } of issueRecords) {
     const record = value as { pending?: unknown; merge?: unknown } | undefined;
+
     if (record?.pending || record?.merge) return true;
   }
 
   const targetKey = canonicalTargetKey(url);
+
   for (const { key, value } of lifecycleRecords) {
     const record = value as { url?: string; state?: string; pending?: unknown[] } | undefined;
+
     if (!record) continue;
     let recordUrl = record.url;
+
     if (!recordUrl) {
       try {
         recordUrl = decodeURIComponent(key.slice(lifecyclePrefix.length));
@@ -171,9 +177,11 @@ async function loadCandidates(
   },
 ): Promise<{ candidates: Candidate[]; liveIDs?: Set<string>; hadError: boolean } | undefined> {
   const { marksMatch, canRefreshForge, checked, now, cooldownMs } = options;
+
   if (deps.listSessions) {
     const liveSessions: SweepSession[] = [];
     const liveIDs = new Set<string>();
+
     try {
       let page = await deps.listSessions({
         directory: deps.directory,
@@ -181,6 +189,7 @@ async function loadCandidates(
         archived: false,
         limit: 200,
       });
+
       for (;;) {
         for (const session of page.data) {
           if (liveIDs.has(session.id)) continue;
@@ -191,6 +200,7 @@ async function loadCandidates(
         if (deps.isClosing()) return undefined;
 
         const next = page.cursor?.next;
+
         if (!next) break;
         page = await deps.listSessions({ cursor: next, limit: 200 });
       }
@@ -204,6 +214,7 @@ async function loadCandidates(
       if (marksMatch && isRecentlyChecked(checked[session.id], now, cooldownMs)) return undefined;
 
       let stored: StoredSessionRecord | undefined;
+
       try {
         stored = (await deps.storage.get(`sessions/${session.id}`)) as
           StoredSessionRecord | undefined;
@@ -222,6 +233,7 @@ async function loadCandidates(
         prefix: stored.prefix,
       } satisfies Candidate;
     });
+
     return {
       candidates: loaded.filter((entry): entry is Candidate => entry !== undefined),
       liveIDs,
@@ -230,6 +242,7 @@ async function loadCandidates(
   }
 
   let records: { key: string; value: unknown }[];
+
   try {
     records = await scanAll(deps.storage, 'sessions/');
   } catch {
@@ -252,9 +265,11 @@ async function loadCandidates(
       canRefreshForge &&
       targets.length > 0 &&
       !isRecentlyChecked(checked[sessionID], now, cooldownMs);
+
     if (!needsMarks && !needsForge) return undefined;
 
     let session: SweepSession | undefined;
+
     try {
       session = await deps.getSession(sessionID);
     } catch {
@@ -272,6 +287,7 @@ async function loadCandidates(
       prefix: stored?.prefix,
     } satisfies Candidate;
   });
+
   return {
     candidates: loaded.filter((entry): entry is Candidate => entry !== undefined),
     hadError,
@@ -285,6 +301,7 @@ export async function runStartupSweep(deps: StartupSweepDependencies): Promise<v
   const maxTargets = deps.maxTargets ?? STARTUP_REFRESH_MAX_TARGETS;
 
   let previous: StartupSweepState | undefined;
+
   try {
     previous = (await deps.storage.get(sweepKey)) as StartupSweepState | undefined;
   } catch {
@@ -297,6 +314,7 @@ export async function runStartupSweep(deps: StartupSweepDependencies): Promise<v
 
   const marksMatch = sameMarks(previous?.marks, deps.marks);
   const canRefreshForge = Boolean(deps.forges);
+
   if (marksMatch && !canRefreshForge) return;
 
   const previousChecked: Record<string, number> = previous?.checked ? { ...previous.checked } : {};
@@ -307,6 +325,7 @@ export async function runStartupSweep(deps: StartupSweepDependencies): Promise<v
     now,
     cooldownMs,
   });
+
   if (!loaded || deps.isClosing()) return;
 
   const { candidates, liveIDs } = loaded;
@@ -319,6 +338,7 @@ export async function runStartupSweep(deps: StartupSweepDependencies): Promise<v
         Boolean(candidate.session.title) &&
         needsMarksUpdate(candidate.targets, candidate.retired, candidate.prefix, deps.marks),
     );
+
     await mapLimit(toRename, CONCURRENCY, async (candidate) => {
       if (deps.isClosing()) return;
 
@@ -334,6 +354,7 @@ export async function runStartupSweep(deps: StartupSweepDependencies): Promise<v
 
   // Phase 2: batch-check active targets against the forge and retire closed ones.
   const nextChecked: Record<string, number> = {};
+
   for (const [sessionID, checkedAt] of Object.entries(previousChecked)) {
     if (!isRecentlyChecked(checkedAt, now, cooldownMs)) continue;
     if (liveIDs && !liveIDs.has(sessionID)) continue;
@@ -359,8 +380,10 @@ export async function runStartupSweep(deps: StartupSweepDependencies): Promise<v
     const selected: Candidate[] = [];
     const selectedUrls = new Set<string>();
     const batchTargets: Target[] = [];
+
     for (const candidate of refreshable) {
       const added = candidate.targets.filter((target) => !selectedUrls.has(target.url));
+
       if (selected.length > 0 && selectedUrls.size + added.length > maxTargets) continue;
       selected.push(candidate);
       for (const target of added) {
@@ -380,6 +403,7 @@ export async function runStartupSweep(deps: StartupSweepDependencies): Promise<v
           signal: deps.signal,
         },
       );
+
       if (deps.isClosing()) return;
 
       const closedSet = new Set(closed);
@@ -387,6 +411,7 @@ export async function runStartupSweep(deps: StartupSweepDependencies): Promise<v
 
       let inboxReady = true;
       const inboxKeys = new Set<string>();
+
       if (closedSet.size > 0 && deps.inboxItems) {
         try {
           for (const item of await deps.inboxItems()) {
@@ -416,6 +441,7 @@ export async function runStartupSweep(deps: StartupSweepDependencies): Promise<v
             const lifecyclePrefix = `status/lifecycle/${encodedSessionID}/`;
             let issueRecords: { key: string; value: unknown }[] | undefined;
             let lifecycleRecords: { key: string; value: unknown }[] | undefined;
+
             try {
               [issueRecords, lifecycleRecords] = await Promise.all([
                 scanAll(deps.storage, `status/issues/${encodedSessionID}/`),
@@ -443,6 +469,7 @@ export async function runStartupSweep(deps: StartupSweepDependencies): Promise<v
         if (retirable.size > 0 && !deps.isClosing()) {
           try {
             const count = await deps.retireTargets(candidate.sessionID, retirable);
+
             if (count > 0) {
               retiredTargets += count;
               retiredSessions++;
@@ -470,6 +497,7 @@ export async function runStartupSweep(deps: StartupSweepDependencies): Promise<v
   const changed =
     !sameMarks(previous?.marks, nextState.marks) ||
     !sameChecked(previous?.checked, nextState.checked);
+
   if (changed) {
     try {
       await deps.storage.set(sweepKey, nextState);

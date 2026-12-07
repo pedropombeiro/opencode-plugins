@@ -26,17 +26,20 @@ const EXCERPT_LENGTH = 120;
 
 export function clip(text: string, length = EXCERPT_LENGTH) {
   const line = text.replace(/\s+/g, ' ').trim();
+
   return line.length > length ? `${line.slice(0, length - 1)}…` : line;
 }
 
 export function describeSearch(search: Pick<Attempt, 'mode' | 'include'>) {
   const parts = [search.mode === 'words' ? 'all words' : 'exact phrase'];
+
   if (search.include.includes('tools')) parts.push('tool output');
   return parts.join(', ');
 }
 
 export function noMatches(result: Result) {
   const searches = result.searches.map(describeSearch).join('; ');
+
   return `No sessions matched "${clip(result.query, 40)}". Searched: ${searches}.`;
 }
 
@@ -50,6 +53,7 @@ export function dialogTitle(result: Result, searching = false) {
       ? `, ${describeSearch(result)}`
       : '';
   const status = searching ? ', searching messages…' : '';
+
   return `Sessions matching "${clip(result.query, 40)}" (${count}${fallback}${status})`;
 }
 
@@ -66,16 +70,19 @@ export interface SearchState {
 
 export function stateTitle(state: SearchState) {
   const title = searchTitle(state);
+
   if (!state.searching) return title;
 
   const spinner =
     state.frame === undefined ? '⋯' : SPINNER_FRAMES[state.frame % SPINNER_FRAMES.length];
+
   return `${spinner} ${title}`;
 }
 
 function searchTitle(state: SearchState) {
   const query = clip(state.query, 40);
   const { result } = state;
+
   if (result?.sessions.length) return dialogTitle(result, state.searching);
   if (state.searching) return `Searching sessions for "${query}"…`;
   if (state.failed) return `Session search failed for "${query}"`;
@@ -89,6 +96,7 @@ export function withTitleMatches(full: Result, titles: Result, limit = LIMIT): R
   const shown = new Set(titles.sessions.map((session) => session.id));
   const added = full.sessions.filter((session) => !shown.has(session.id));
   const sessions = [...kept, ...added].slice(0, limit);
+
   return {
     ...full,
     total_sessions: Math.max(full.total_sessions, sessions.length),
@@ -98,6 +106,7 @@ export function withTitleMatches(full: Result, titles: Result, limit = LIMIT): R
 
 function formatDirectory(raw: string, formatPath: (value: string) => string): string {
   const formatted = formatPath(raw);
+
   return formatted === '~' && raw !== '~' ? `~ (${raw})` : formatted;
 }
 
@@ -115,8 +124,10 @@ export function describeProject(
   const canonical = rawCanonical ? formatDirectory(rawCanonical, formatPath) : undefined;
 
   const lines: string[] = [];
+
   if (name) {
     const projectLabel = canonical ? `${name} (${canonical})` : name;
+
     lines.push(`Project: ${projectLabel}`);
   } else if (canonical) {
     lines.push(`Project: ${canonical}`);
@@ -127,8 +138,10 @@ export function describeProject(
       lines.push(`Directory: ${dir}`);
     } else {
       const rawDir = session.directory.replace(/\/+$/, '') || '/';
+
       if (rawDir !== rawCanonical) {
         const label = rawDir.startsWith(`${rawCanonical}/`) ? 'Directory' : 'Worktree';
+
         lines.push(`${label}: ${dir}`);
       }
     }
@@ -151,14 +164,17 @@ export function toOptions(
 
   const current = sessions.filter((session) => session.same_project === true);
   const other = sessions.filter((session) => session.same_project !== true);
+
   return [...current, ...other].map((session) => {
     const details = [session.last_match.slice(0, 10)];
+
     if (session.same_project !== true && session.directory) {
       details.push(formatDirectory(session.directory, formatPath));
     }
 
     if (session.archived) details.push('archived');
     const excerpt = session.matches[0]?.excerpt;
+
     if (excerpt) details.push(clip(excerpt));
     return {
       title: session.title || session.id,
@@ -173,10 +189,12 @@ type Searchable = { title: string; category?: string };
 
 export function filterOptions<T extends Searchable>(query: string, options: readonly T[]): T[] {
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+
   if (!terms.length) return [...options];
 
   return options.filter((option) => {
     const text = `${option.title} ${option.category ?? ''}`.toLowerCase();
+
     return terms.every((term) => text.includes(term));
   });
 }
@@ -196,6 +214,7 @@ export function openSession(
     const formatPath = ui.format ? (value: string) => ui.format!.path(value) : undefined;
     const location = describeProject(session, project, formatPath);
     const reopen = `Reopen it via the opencode://session/${session.id} deep link, or:\nopencode --session ${session.id}`;
+
     return {
       title: 'Session belongs to another project',
       message: location ? `${location}\n\n${reopen}` : reopen,
@@ -241,6 +260,7 @@ export async function summarize(
     return { title: 'Summary requested', message: clip(session.title, 60), variant: 'success' };
   } catch (error) {
     const reason = errorMessage(error);
+
     return { message: `Could not request the summary: ${reason}`, variant: 'error' };
   }
 }

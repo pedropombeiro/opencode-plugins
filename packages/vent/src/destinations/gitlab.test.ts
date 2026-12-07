@@ -187,6 +187,7 @@ describe('GitLab destination', () => {
 
     expect(calls).toHaveLength(3);
     const payload = JSON.parse(calls[2].stdin!) as Record<string, unknown>;
+
     expect(payload.confidential).toBe(true);
     expect(payload.labels).toBe('workflow,permissions,agent-friction');
     expect(payload.description).toContain('/epic https://gitlab.com/groups/gitlab-org/-/epics/100');
@@ -196,6 +197,7 @@ describe('GitLab destination', () => {
     const endpoints: string[] = [];
     const mockExec: Exec = async (_file, args, options?: ExecOptions): Promise<ExecResult> => {
       const endpoint = args.at(-1)!;
+
       endpoints.push(endpoint);
       if (!args.includes('--method')) return { stdout: '[]', stderr: '', code: 0 };
 
@@ -288,6 +290,7 @@ describe('GitLab destination', () => {
       sampleMetadata,
       { exec: mockExec, threshold: 0.45 },
     );
+
     expect(result).toMatchObject({
       action: 'closed-match',
       url,

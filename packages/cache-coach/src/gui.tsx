@@ -59,6 +59,7 @@ export default Plugin.define({
 
     const routed = (server: ServerRef, sessionID: string) => {
       const session = ctx.sessions.current();
+
       return session?.server.id === server.id && session.id === sessionID ? session : undefined;
     };
 
@@ -67,6 +68,7 @@ export default Plugin.define({
 
     const visible = (server: ServerRef, sessionID: string) => {
       const root = server.data.session.root(sessionID);
+
       return ctx.sessions
         .list()
         .some((ref) => ref.server.id === server.id && server.data.session.root(ref.id) === root);
@@ -81,6 +83,7 @@ export default Plugin.define({
       input: { title: string; message: string },
     ) {
       const ref = openRef(server, sessionID);
+
       ctx.toast.show({
         title: input.title,
         description: input.message,
@@ -103,6 +106,7 @@ export default Plugin.define({
 
     function showTip(server: ServerRef, sessionID: string, tip: Tip | undefined) {
       const taken = gate.take(`${server.id}\n${sessionID}`, tip);
+
       if (!taken) return;
 
       toast(server, sessionID, taken);
@@ -131,9 +135,11 @@ export default Plugin.define({
     }
 
     const coaches = new WeakMap<object, ServerCoach>();
+
     function coachFor(server: ServerRef): ServerCoach {
       const data = server.data;
       const existing = coaches.get(data);
+
       if (existing) return existing;
 
       const starts = new Map<string, { id: string; at: number; model?: ModelRef }>();
@@ -149,29 +155,35 @@ export default Plugin.define({
           settings,
           selectedModel(sessionID) {
             const model = routed(server, sessionID) && ctx.screen.current()?.composer.model();
+
             if (model) return { providerID: model.providerID, id: model.modelID };
 
             return data.session.get(sessionID)?.model;
           },
           startedAt(sessionID, id) {
             const start = starts.get(sessionID);
+
             return start?.id === id ? start.at : undefined;
           },
           startedModel(sessionID, id) {
             const start = starts.get(sessionID);
+
             return start?.id === id ? start.model : undefined;
           },
         }),
       };
+
       coaches.set(data, entry);
       return entry;
     }
 
     const clock = setInterval(() => {
       const time = Date.now();
+
       setNow(time);
       for (const id of ctx.servers.list()) {
         const server = ctx.servers.get(id);
+
         if (server) coaches.get(server.data)?.notices.check(time);
       }
     }, 1000);
@@ -184,6 +196,7 @@ export default Plugin.define({
             () => ctx.servers.get(id)?.data,
             (data) => {
               const server = ctx.servers.get(id);
+
               if (!server) return;
 
               const { coach, notices, starts } = coachFor(server);
@@ -191,6 +204,7 @@ export default Plugin.define({
                 data.on('config.updated', coach.configUpdated),
                 data.on('session.step.started', (event) => {
                   const { sessionID, assistantMessageID, model } = event.data;
+
                   coach.prepare(sessionID);
                   notices.set(sessionID, undefined);
                   starts.set(sessionID, { id: assistantMessageID, at: Date.now(), model });
@@ -198,6 +212,7 @@ export default Plugin.define({
                 data.on('session.step.ended', (event) => {
                   const { sessionID } = event.data;
                   const result = coach.stepEnded(event.data, visible(server, sessionID));
+
                   if (!result) return;
 
                   notices.set(sessionID, result.notice);
@@ -205,6 +220,7 @@ export default Plugin.define({
                 }),
                 data.on('session.tool.success', (event) => {
                   const { sessionID } = event.data;
+
                   if (visible(server, sessionID))
                     showTip(server, sessionID, coach.toolOutput(event.data));
                 }),
@@ -214,6 +230,7 @@ export default Plugin.define({
                   coach.compacted(event.data.sessionID);
                 }),
               ];
+
               onCleanup(() => {
                 for (const stop of stops) stop();
               });
@@ -224,6 +241,7 @@ export default Plugin.define({
 
     const watchSwitch = createSwitchWatcher((key, selected) => {
       const session = ctx.sessions.current();
+
       if (session?.key === key)
         showTip(
           session.server,
@@ -231,16 +249,19 @@ export default Plugin.define({
           coachFor(session.server).coach.switchTip(session.id, selected),
         );
     });
+
     createKeyed(
       () => {
         const session = ctx.sessions.current();
         const model = session && ctx.screen.current()?.composer.model();
+
         return session && model
           ? JSON.stringify([session.key, model.providerID, model.modelID])
           : undefined;
       },
       (key) => {
         const [sessionKey, providerID, modelID] = JSON.parse(key) as [string, string, string];
+
         watchSwitch(sessionKey, { providerID, modelID });
       },
       { otherwise: () => watchSwitch(undefined, undefined) },
@@ -253,6 +274,7 @@ export default Plugin.define({
       show: (input): ComposerPillView | undefined => {
         const value = viewOf(input.session);
         const current = value.indicator;
+
         if (!current) return undefined;
 
         return {
@@ -270,6 +292,7 @@ export default Plugin.define({
       const value = () => viewOf(props.session);
       const sections = () => {
         const groups: string[][] = [[]];
+
         for (const line of lines()) {
           if (line) groups[groups.length - 1].push(line);
           else groups.push([]);
@@ -285,6 +308,7 @@ export default Plugin.define({
 
       const tone = () => {
         const current = value().indicator;
+
         if (current?.tone === 'success') return 'cc-success';
 
         return current ? 'cc-warning' : 'cc-muted';
@@ -316,6 +340,7 @@ export default Plugin.define({
     }
 
     const detailsTab: PanelTab = { id: DETAILS_TAB, title: 'Prompt cache', closable: 'hover' };
+
     ctx.add(Panel, {
       id: DETAILS_TAB,
       region: 'side',
@@ -332,6 +357,7 @@ export default Plugin.define({
       enabled: !!ctx.sessions.current(),
       run: () => {
         const session = ctx.sessions.current();
+
         if (session) openDetails(session);
       },
     }));

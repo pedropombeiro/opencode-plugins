@@ -31,8 +31,10 @@ export function boundedReport(report: string): string {
   const room = MAX_REPORT_BYTES - reportBytes(REPORT_OMITTED);
   const lines: string[] = [];
   let used = 0;
+
   for (const line of report.split('\n')) {
     const size = reportBytes(line) + (lines.length ? 1 : 0);
+
     if (used + size > room) break;
     lines.push(line);
     used += size;
@@ -67,15 +69,18 @@ export const MAX_LINK_LENGTH = 300;
 // Numbered lines around `line`, for an excerpt of a file.
 export function excerpt(content: string, line: number): string | undefined {
   const lines = content.split('\n');
+
   if (line < 1 || line > lines.length) return undefined;
 
   const start = Math.max(1, line - EXCERPT_RADIUS);
   const end = Math.min(lines.length, line + EXCERPT_RADIUS);
+
   return lines
     .slice(start - 1, end)
     .map((text, index) => {
       const number = start + index;
       const shown = text.length > MAX_LINE ? `${text.slice(0, MAX_LINE)}…` : text;
+
       return `${number === line ? '>' : ' '}${number}: ${shown}`;
     })
     .join('\n');
@@ -253,6 +258,7 @@ export function linkedContext(state: LinkedState, room: number): { text: string;
       state.notes.filter((note) => note.status === status).map((note) => note.url);
     const omitted = [...missing('omitted'), ...dropped];
     const unavailable = missing('unavailable');
+
     return [
       ...(unavailable.length
         ? [`Linked notes that could not be read: ${unavailable.join(', ')}`]
@@ -269,11 +275,13 @@ export function linkedContext(state: LinkedState, room: number): { text: string;
   const size = (parts: string[]) => parts.reduce((total, part) => total + part.length + 2, 0);
   // The status lines' longest form, with every fetched note left out.
   let left = room - size(list) - size(statuses(fetched.map((note) => note.url)));
+
   if (left < 0)
     return { text: room >= LINKED_LEFT_OUT.length + 2 ? LINKED_LEFT_OUT : '', tool: false };
 
   const kept: string[] = [];
   const dropped: string[] = [];
+
   for (const note of fetched) {
     if (note.block.length + 2 > left) {
       dropped.push(note.url);
@@ -309,6 +317,7 @@ export function addLinked(
       ? `${note.body.slice(0, MAX_LINKED_BODY - marker.length)}${marker}`
       : note.body);
   let result: LinkedResult;
+
   if (!note) {
     result = { url, status: 'unavailable' };
   } else if (used + body!.length > MAX_LINKED_TOTAL) {
@@ -324,6 +333,7 @@ export function addLinked(
 // dropped, so a detail lookup can't pull in another PR/MR's text.
 export function findingsText(title: string, url: string, details: CommentDetail[]): string {
   const { blocks, omitted } = commentBlocks(url, details);
+
   return [
     `Summarize this review feedback: ${title}`,
     `PR/MR: ${url}`,
@@ -345,6 +355,7 @@ export function requestText(
   const { blocks, omitted } = commentBlocks(url, details, true);
   const unread = Math.max(0, expected - details.length);
   let emptyNotice: string;
+
   if (unavailable) {
     emptyNotice =
       "The author's replies could not be read. Say so, without guessing whether there are any.";
@@ -369,6 +380,7 @@ function commentBlocks(url: string, details: CommentDetail[], resolution = false
   const blocks: string[] = [];
   let total = 0;
   let omitted = Math.max(0, own.length - MAX_FINDINGS);
+
   for (const detail of own.slice(0, MAX_FINDINGS)) {
     const location = detail.path ? `${detail.path}${detail.line ? `:${detail.line}` : ''}` : '';
     const replies = (detail.replies ?? [])
@@ -396,6 +408,7 @@ function commentBlocks(url: string, details: CommentDetail[], resolution = false
       '</review-text>',
       '</review-comment>',
     ].join('\n');
+
     if (total + block.length > MAX_TOTAL) {
       omitted++;
       continue;
@@ -427,6 +440,7 @@ const isResumeInput = (message: ContextMessage) =>
 
 const isOrdinaryInput = (message: ContextMessage) =>
   message.type === 'user' || isResumeInput(message);
+
 export const isTurnInput = (message: ContextMessage) =>
   isOrdinaryInput(message) || isForgekeeperInput(message);
 
@@ -435,6 +449,7 @@ export const isTurnInput = (message: ContextMessage) =>
 // their own here, so they don't end a Forgekeeper step.
 export const turnInput = (messages: readonly ContextMessage[]) => {
   const input = messages.findLast(isTurnInput);
+
   return input && isResumeInput(input) ? { ...input, type: 'user' } : input;
 };
 
@@ -442,6 +457,7 @@ export const turnInput = (messages: readonly ContextMessage[]) => {
 // ends its turn. A message that hasn't been delivered yet isn't over.
 export function superseded(messages: readonly ContextMessage[], id: string): boolean {
   const index = messages.findIndex((message) => message.id === id);
+
   return index >= 0 && messages.slice(index + 1).some(isOrdinaryInput);
 }
 
@@ -463,6 +479,7 @@ interface RequestMessage {
 
 function messageText(message: RequestMessage | undefined): string {
   const parts = Array.isArray(message?.content) ? (message.content as unknown[]) : [];
+
   return parts
     .map((part) => (part as { text?: unknown })?.text)
     .filter((value): value is string => typeof value === 'string')
@@ -471,6 +488,7 @@ function messageText(message: RequestMessage | undefined): string {
 
 function hasSummaryMetadata(message: RequestMessage | undefined): boolean {
   const metadata = message?.metadata;
+
   return (
     typeof metadata === 'object' &&
     metadata !== null &&
@@ -480,8 +498,10 @@ function hasSummaryMetadata(message: RequestMessage | undefined): boolean {
 
 function hasToolPart(message: RequestMessage | undefined): boolean {
   const parts = Array.isArray(message?.content) ? (message.content as unknown[]) : [];
+
   return parts.some((part) => {
     const type = (part as { type?: unknown })?.type;
+
     return type === 'tool-call' || type === 'tool-result';
   });
 }
@@ -490,10 +510,12 @@ function isOutputLimitContinuation(message: RequestMessage | undefined): boolean
   if (message?.role !== 'user' || hasSummaryMetadata(message)) return false;
 
   const parts = Array.isArray(message.content) ? (message.content as unknown[]) : [];
+
   if (!parts.length) return false;
   if (!parts.every((part) => (part as { type?: unknown })?.type === 'text')) return false;
 
   const text = messageText(message).trim();
+
   return OUTPUT_LIMIT_CONTINUATION.test(text) && !TAG_RE.test(text);
 }
 
@@ -501,6 +523,7 @@ function isSummaryAnchor(message: RequestMessage | undefined, messageID: string)
   if (message?.role !== 'user') return false;
 
   const text = messageText(message);
+
   if (text.includes(messageTag(messageID))) return true;
 
   return hasSummaryMetadata(message) && !TAG_RE.test(text);
@@ -510,6 +533,7 @@ function isMaxStepsPrompt(message: RequestMessage | undefined): boolean {
   if (message?.role !== 'assistant' || hasToolPart(message)) return false;
 
   const parts = Array.isArray(message.content) ? (message.content as unknown[]) : [];
+
   if (!parts.length) return false;
   if (!parts.every((part) => (part as { type?: unknown })?.type === 'text')) return false;
 
@@ -525,6 +549,7 @@ function continuationMessages(messages: readonly unknown[], messageID?: string):
 
   const list = messages as RequestMessage[];
   const anchorIndex = list.findLastIndex((entry) => isSummaryAnchor(entry, messageID));
+
   if (anchorIndex < 0) return [];
 
   const afterAnchor = list.slice(anchorIndex + 1);
@@ -532,17 +557,21 @@ function continuationMessages(messages: readonly unknown[], messageID?: string):
   // MAX_STEPS_PROMPT after the transcript; recognize the continuation
   // immediately before it and drop that trailing instruction.
   const trimmed = isMaxStepsPrompt(afterAnchor.at(-1)) ? afterAnchor.slice(0, -1) : afterAnchor;
+
   if (!trimmed.length || !isOutputLimitContinuation(trimmed.at(-1))) return [];
 
   const validTurn = trimmed.every(
     (entry) =>
       entry?.role === 'assistant' || entry?.role === 'tool' || isOutputLimitContinuation(entry),
   );
+
   if (!validTurn) return [];
 
   let start = trimmed.length;
+
   while (start > 0) {
     const entry = trimmed[start - 1];
+
     if (isOutputLimitContinuation(entry)) {
       start--;
       continue;
@@ -565,8 +594,10 @@ export function taggedInput(messages: readonly unknown[] | undefined): string | 
   if (!Array.isArray(messages)) return undefined;
 
   const list = messages as RequestMessage[];
+
   for (let index = list.length - 1; index >= 0; index--) {
     const entry = list[index];
+
     if (entry?.role !== 'user' || isOutputLimitContinuation(entry)) continue;
     return [...messageText(entry).matchAll(TAG_ALL)].at(-1)?.[1];
   }
@@ -602,6 +633,7 @@ export function restrictRequest(
     metadata: { forgekeeper: SUMMARY_KIND },
   };
   const continuation = continuationMessages(event.messages, messageID);
+
   for (const name of Object.keys(event.tools)) delete event.tools[name];
   if (tool) event.tools[tool.name] = tool.value;
   event.system.splice(0, event.system.length, { type: 'text', text: system });

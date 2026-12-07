@@ -31,8 +31,10 @@ describe('PR/MR status', () => {
     } satisfies InboxState;
     const storage = new Map<string, unknown>([['feedback-inbox/%2Frepo', inbox]]);
     const app = await harness({ storage, status: new StatusForge() });
+
     try {
       const remaining = ['unread', 'other-session'];
+
       expect((await app.acknowledgeManyFeedback(['selected'])).items.map(({ id }) => id)).toEqual(
         remaining,
       );
@@ -44,10 +46,13 @@ describe('PR/MR status', () => {
 
   test("serves a shown session's status and publishes changes", async () => {
     const forge = new StatusForge();
+
     forge.set('group/a', '1', { title: 'Add things' });
     const app = await harness({ status: forge, pluginOptions: quiet });
+
     await app.set({ target: projectA });
     const watched = await app.watch(['one'], 'one');
+
     expect(watched.enabled).toBe(true);
     await settle();
     expect(app.lastStatus()?.snapshot.lookup).toMatchObject({
@@ -63,8 +68,10 @@ describe('PR/MR status', () => {
 
   test('publishes whether the targets include a PR/MR before looking them up', async () => {
     const forge = new StatusForge();
+
     forge.set('group/a', '1');
     const app = await harness({ status: forge, pluginOptions: quiet });
+
     await app.watch(['one'], 'one');
     await settle();
     expect(app.lastStatus()?.snapshot.targeted).toBeUndefined();
@@ -91,8 +98,10 @@ describe('PR/MR status', () => {
         value !== null &&
         Object.values(value).some((entry) => hasUndefined(entry)));
     const forge = new StatusForge();
+
     forge.set('group/a', '1');
     const app = await harness({ status: forge, pluginOptions: quiet });
+
     await app.set({ target: projectA });
     await app.watch(['one'], 'one');
     await settle();
@@ -101,6 +110,7 @@ describe('PR/MR status', () => {
       await app.watch(['one'], 'one'),
       ...app.emitted.map((event) => event.data),
     ];
+
     expect(outputs.filter(hasUndefined)).toEqual([]);
     await app.cleanup();
   });
@@ -108,18 +118,22 @@ describe('PR/MR status', () => {
   test('never notifies about a target removed while its lookup was running', async () => {
     // Same MR number in two projects, so the title prefix doesn't change.
     const forge = new StatusForge();
+
     forge.set('group/a', '1', { duoReviewState: 'REVIEW_STARTED' });
     forge.set('group/b', '1');
     const app = await harness({ status: forge, pluginOptions: quiet });
+
     await app.set({ target: projectA });
     await app.watch(['one'], 'one');
     await settle();
 
     forge.gated = true;
     const polling = app.refresh();
+
     await settle();
     await app.set({ target: projectB });
     const changed = app.emitted.length;
+
     forge.set('group/a', '1', { duoReviewState: 'REVIEWED' });
     forge.open();
     await polling;
@@ -129,12 +143,14 @@ describe('PR/MR status', () => {
     expect(app.lastStatus()?.snapshot.lookup).toMatchObject({ requests: [{ url: projectB }] });
     // The old target's result is discarded, not shown or watched.
     const published = app.emitted.slice(changed).filter((event) => event.name === 'status');
+
     expect(JSON.stringify(published)).not.toContain('"REVIEWED"');
     await app.cleanup();
   });
 
   test("records a target's published Duo findings without an agent message", async () => {
     const forge = new StatusForge();
+
     forge.set('group/a', '1', { duoReviewState: 'REVIEW_STARTED' });
     let comments: ReviewComment[] = [];
     const app = await harness({
@@ -142,6 +158,7 @@ describe('PR/MR status', () => {
       pluginOptions: { ...quiet, delivery: { reviews: 'inbox' } },
       feedback: async () => ({ complete: true, viewerID: 'me', comments }),
     });
+
     await app.set({ target: projectA });
     await app.watch(['one'], 'one');
     await settle();
@@ -161,6 +178,7 @@ describe('PR/MR status', () => {
 
   test('keeps failed Duo findings unannounced and reports the failure', async () => {
     const forge = new StatusForge();
+
     forge.set('group/a', '1', { duoReviewState: 'REVIEW_STARTED' });
     let comments: ReviewComment[] = [];
     const app = await harness({
@@ -169,6 +187,7 @@ describe('PR/MR status', () => {
       failingInbox: 1,
       feedback: async () => ({ complete: true, viewerID: 'me', comments }),
     });
+
     await app.set({ target: projectA });
     await app.watch(['one'], 'one');
     await settle();
@@ -184,6 +203,7 @@ describe('PR/MR status', () => {
 
   test('ignores branch and title references and removes only the old managed prefix', async () => {
     const forge = new StatusForge();
+
     forge.set('group/project', '1', { state: 'closed' });
     forge.branch = [
       {
@@ -200,6 +220,7 @@ describe('PR/MR status', () => {
       pluginOptions: quiet,
       branch: { current: '123-feature', default: 'main' },
     });
+
     app.sessions.get('two')!.title = '[!1] [#12, !1] Other session';
     app.sessions.get('one')!.title = '[#12, !1] General question';
     await app.watch(['two'], 'two');
@@ -223,8 +244,10 @@ describe('PR/MR status', () => {
 
   test('clearing the last target clears status in a visible session', async () => {
     const forge = new StatusForge();
+
     forge.set('group/a', '1');
     const app = await harness({ status: forge, pluginOptions: quiet });
+
     await app.set({ target: projectA });
     await app.watch(['one'], 'one');
     await settle();
@@ -243,8 +266,10 @@ describe('PR/MR status', () => {
 
   test('stops polling a session that no CLI leases', async () => {
     const forge = new StatusForge();
+
     forge.set('group/a', '1');
     const app = await harness({ status: forge, pluginOptions: quiet });
+
     await app.set({ target: projectA });
     await app.refresh();
     expect(forge.lookups).toHaveLength(1);
@@ -258,6 +283,7 @@ describe('PR/MR status', () => {
 
   test('reports monitoring without enrolling sessions, fetching, or emitting events', async () => {
     const forge = new StatusForge();
+
     forge.set('group/a', '1');
     const reader = feedbackReader();
     const storage = new Map<string, unknown>([['sessions/one', { targets: [{ url: projectA }] }]]);
@@ -268,6 +294,7 @@ describe('PR/MR status', () => {
       now: reader.now,
       activity: reader.now(),
     });
+
     await settle();
     const before = {
       lookups: forge.lookups.length,
@@ -275,6 +302,7 @@ describe('PR/MR status', () => {
       events: app.emitted.length,
     };
     const status = await app.monitoringStatus();
+
     expect(status).toMatchObject({
       enabled: true,
       directory: '/repo',
@@ -297,6 +325,7 @@ describe('PR/MR status', () => {
       ],
     });
     const unknown = await app.monitoringStatus('unknown');
+
     expect(unknown).toMatchObject({
       discovered: false,
       leased: false,
@@ -319,6 +348,7 @@ describe('PR/MR status', () => {
 
   test('reports an incomplete feedback fetch as unusable instead of healthy', async () => {
     const forge = new StatusForge();
+
     forge.set('group/a', '1');
     const reader = feedbackReader();
     const storage = new Map<string, unknown>([['sessions/one', { targets: [{ url: projectA }] }]]);
@@ -329,8 +359,10 @@ describe('PR/MR status', () => {
       activity: reader.now(),
       feedback: async () => ({ complete: false, viewerID: 'me', comments: [] }),
     });
+
     await settle();
     const [target] = (await app.monitoringStatus()).targets;
+
     expect(target.feedback).toEqual({
       loading: false,
       attemptedAt: reader.now(),
@@ -342,6 +374,7 @@ describe('PR/MR status', () => {
 
   test('reports disabled monitoring without starting status lookups', async () => {
     const app = await harness();
+
     expect(await app.monitoringStatus()).toMatchObject({
       enabled: false,
       polling: false,
@@ -361,6 +394,7 @@ describe('PR/MR status', () => {
       state: 'opened',
       copilotReview: { requested: true, comments: 0 },
     } as GitHubPullRequest;
+
     forge.requests.set('group/a!1', request);
     const reader = feedbackReader();
     const app = await harness({
@@ -369,6 +403,7 @@ describe('PR/MR status', () => {
       now: reader.now,
       pluginOptions: { delivery: { reviews: 'inbox' } },
     });
+
     await app.set({ target: url });
     await app.watch(['one'], 'one');
     await settle();
@@ -380,19 +415,23 @@ describe('PR/MR status', () => {
     await app.refresh();
     await settle();
     const automated = (await app.feedback()).items;
+
     expect(automated).toHaveLength(1);
     const first = { ...reader.comment('7'), url: `${url}#discussion_r7` };
+
     reader.set([first]);
     reader.advance(SETTLE_TIME);
     await app.refresh();
     await settle();
     expect((await app.feedback()).items).toHaveLength(2);
     const second = { ...reader.comment('8'), url: `${url}#discussion_r8` };
+
     reader.set([first, second]);
     reader.advance(SETTLE_TIME);
     await app.refresh();
     await settle();
     const items = (await app.feedback()).items;
+
     expect(items).toHaveLength(3);
     expect(items).toEqual(expect.arrayContaining(automated));
     expect(items.map((item) => item.links)).toEqual(
@@ -409,6 +448,7 @@ describe('PR/MR status', () => {
 
   test('shares status and feedback fetches across sessions but keeps notification baselines separate', async () => {
     const forge = new StatusForge();
+
     forge.set('group/a', '1');
     const reader = feedbackReader();
     const storage = new Map<string, unknown>([
@@ -422,6 +462,7 @@ describe('PR/MR status', () => {
       now: reader.now,
       pluginOptions: { delivery: { reviews: 'inbox' } },
     });
+
     await app.watch(['one', 'two'], 'one');
     await settle();
     expect(forge.lookups).toEqual(['group/a!1']);
@@ -440,6 +481,7 @@ describe('PR/MR status', () => {
     expect(app.syntheticStarted()).toBe(0);
     forge.set('group/a', '1', { state: 'merged' });
     const refreshed = await app.refresh('one');
+
     expect(refreshed.snapshot.lookup).toMatchObject({ requests: [{ state: 'merged' }] });
     await app.cleanup();
   });
@@ -448,11 +490,13 @@ describe('PR/MR status', () => {
     const { app, reader } = await watchedFeedback({
       pluginOptions: { delivery: { reviews: 'inbox' } },
     });
+
     await app.refresh();
     await settle();
     expect((await app.feedback()).items).toHaveLength(1);
     expect(app.syntheticStarted()).toBe(0);
     const context = await app.context();
+
     expect(context).not.toContain('New review feedback');
     reader.advance(FETCH_INTERVAL);
     await app.refresh();
@@ -466,6 +510,7 @@ describe('PR/MR status', () => {
     const { app } = await watchedFeedback({
       pluginOptions: { resumeSession: true, delivery: { reviews: 'inbox' } },
     });
+
     await app.refresh();
     await settle();
     expect((await app.feedback()).items).toHaveLength(1);
@@ -483,6 +528,7 @@ describe('PR/MR status', () => {
     const { app, reader } = await watchedFeedback({
       pluginOptions: { delivery: { reviews: 'inbox' } },
     });
+
     await app.pauseFeedback(true);
     await app.refresh();
     await settle();
@@ -499,6 +545,7 @@ describe('PR/MR status', () => {
 
   test('surfaces discovered feedback without a CLI or agent execution', async () => {
     const forge = new StatusForge();
+
     forge.set('group/a', '1');
     const reader = feedbackReader();
     const storage = new Map<string, unknown>([['sessions/one', { targets: [{ url: projectA }] }]]);
@@ -510,6 +557,7 @@ describe('PR/MR status', () => {
       activity: reader.now(),
       pluginOptions: { delivery: { reviews: 'inbox' } },
     });
+
     await settle();
     expect(reader.reads()).toBe(1);
     reader.advance(FETCH_INTERVAL);
@@ -518,9 +566,11 @@ describe('PR/MR status', () => {
     await settle();
     expect(app.syntheticStarted()).toBe(0);
     const state = await app.feedback();
+
     expect(state.items).toMatchObject([{ sessionID: 'one', links: [`${projectA}#note_7`] }]);
     await app.cleanup();
     const reloaded = await harness({ storage, status: forge, now: reader.now });
+
     expect((await reloaded.feedback()).items).toEqual(state.items);
     await reloaded.acknowledgeFeedback(state.items[0].id);
     expect((await reloaded.feedback()).items).toEqual([]);
@@ -531,11 +581,13 @@ describe('PR/MR status', () => {
 
   test('never tells a session about feedback read after cleanup started', async () => {
     const { app, reader } = await watchedFeedback();
+
     reader.hold();
     await app.refresh();
     await settle();
     expect(reader.reads()).toBe(2);
     const stopping = app.cleanup();
+
     await settle();
     reader.release();
     // Cleanup waits for the running check instead of its 5-second limit.
@@ -548,6 +600,7 @@ describe('PR/MR status', () => {
 
   test('looks up a hidden session after a restart, so its reviews stay watched', async () => {
     const forge = new StatusForge();
+
     forge.set('group/a', '1', { duoReviewState: 'REVIEW_STARTED' });
     const storage = new Map<string, unknown>([['sessions/one', { targets: [{ url: projectA }] }]]);
     let comments: ReviewComment[] = [];
@@ -557,6 +610,7 @@ describe('PR/MR status', () => {
       pluginOptions: quiet,
       feedback: async () => ({ complete: true, viewerID: 'me', comments }),
     });
+
     // The CLI renews its lease on the hidden session; another one is on screen.
     await app.watch(['one', 'two'], 'two');
     await settle();
@@ -571,8 +625,10 @@ describe('PR/MR status', () => {
 
   test("leaves a session that moved to another checkout to that checkout's instance", async () => {
     const forge = new StatusForge();
+
     forge.set('group/a', '1', { duoReviewState: 'REVIEW_STARTED' });
     const app = await harness({ status: forge, pluginOptions: quiet });
+
     await app.set({ target: projectA });
     await app.watch(['one'], 'one');
     await settle();
@@ -591,6 +647,7 @@ describe('PR/MR status', () => {
 
   test('never tells a session that moved while its feedback was read', async () => {
     const { app, reader } = await watchedFeedback();
+
     reader.hold();
     await app.refresh();
     await settle();
@@ -610,13 +667,16 @@ describe('PR/MR status', () => {
 
   test('never tells a session that moved while its status was looked up', async () => {
     const forge = new StatusForge();
+
     forge.set('group/a', '1', { duoReviewState: 'REVIEW_STARTED' });
     const app = await harness({ status: forge, pluginOptions: quiet });
+
     await app.set({ target: projectA });
     await app.watch(['one'], 'one');
     await settle();
     forge.gated = true;
     const polling = app.refresh();
+
     await settle();
     app.sessions.get('one')!.location.directory = '/repo-worktree';
     forge.set('group/a', '1', { duoReviewState: 'REVIEWED' });
@@ -630,6 +690,7 @@ describe('PR/MR status', () => {
 
   test('stores the outcome of an automated notification that finishes during cleanup', async () => {
     const forge = new StatusForge();
+
     forge.set('group/a', '1', { duoReviewState: 'REVIEWED' });
     const storage = new Map<string, unknown>([
       ['sessions/one', { targets: [{ url: projectA }] }],
@@ -653,10 +714,12 @@ describe('PR/MR status', () => {
         comments: [duoComment(projectA, '7')],
       }),
     });
+
     await app.watch(['one'], 'one');
     await settle();
     expect(app.inboxStarted()).toBe(1);
     const stopping = app.cleanup();
+
     await settle();
     app.releaseInbox();
     await stopping;
@@ -667,10 +730,12 @@ describe('PR/MR status', () => {
 
   test('stores the comments of a feedback notification that finishes during cleanup', async () => {
     const { app } = await watchedFeedback({ holdInbox: true });
+
     await app.refresh();
     await settle();
     expect(app.inboxStarted()).toBe(1);
     const stopping = app.cleanup();
+
     await settle();
     app.releaseInbox();
     await stopping;
@@ -683,14 +748,17 @@ describe('PR/MR status', () => {
       holdInbox: true,
       pluginOptions: { delivery: { reviews: 'passive' } },
     });
+
     await app.refresh();
     await settle();
     expect(app.inboxStarted()).toBe(1);
     const stopping = app.cleanup();
+
     await settle();
     app.releaseInbox();
     await stopping;
     const [item] = (await app.feedback()).items;
+
     expect(item.notifiedAt).toBeUndefined();
     expect(app.passive).toEqual([]);
     // The inbox has it, so the review watcher doesn't announce it again.
@@ -702,6 +770,7 @@ describe('PR/MR status', () => {
       now: reader.now,
       pluginOptions: { delivery: { reviews: 'passive' } },
     });
+
     await settle();
     expect(reloaded.passive).toEqual([]);
     expect((await reloaded.feedback()).items[0].passiveContext).toBe(true);
@@ -718,6 +787,7 @@ describe('PR/MR status', () => {
   ) {
     forge.gated = true;
     const polling = app.refresh();
+
     await settle();
     arm();
     forge.open();
@@ -727,6 +797,7 @@ describe('PR/MR status', () => {
 
   test('never tells a session about a target removed while ownership was read', async () => {
     const forge = new StatusForge();
+
     forge.set('group/a', '1', { duoReviewState: 'REVIEW_STARTED' });
     let comments: ReviewComment[] = [];
     const app = await harness({
@@ -734,12 +805,14 @@ describe('PR/MR status', () => {
       pluginOptions: quiet,
       feedback: async () => ({ complete: true, viewerID: 'me', comments }),
     });
+
     await app.set({ target: projectA });
     await app.watch(['one'], 'one');
     await settle();
     forge.set('group/a', '1', { duoReviewState: 'REVIEWED' });
     comments = [duoComment(projectA, '7')];
     let release = () => {};
+
     await finishDuringRead(app, forge, () => (release = app.holdNextRead()));
     await app.set({ target: projectB });
     release();
@@ -752,6 +825,7 @@ describe('PR/MR status', () => {
   test('tells a session only about the targets it still has after ownership was read', async () => {
     const projectC = 'https://gitlab.com/group/c/-/merge_requests/1';
     const forge = new StatusForge();
+
     forge.set('group/a', '1', { duoReviewState: 'REVIEW_STARTED' });
     forge.set('group/c', '1', { duoReviewState: 'REVIEW_STARTED' });
     let ready = false;
@@ -764,6 +838,7 @@ describe('PR/MR status', () => {
         comments: ready ? [duoComment(request.url, '7')] : [],
       }),
     });
+
     await app.set({ targets: [projectA, projectC] });
     await app.watch(['one'], 'one');
     await settle();
@@ -771,6 +846,7 @@ describe('PR/MR status', () => {
     forge.set('group/c', '1', { duoReviewState: 'REQUESTED_CHANGES' });
     ready = true;
     let release = () => {};
+
     await finishDuringRead(app, forge, () => (release = app.holdNextRead()));
     await app.set({ targets: [projectA], operation: 'remove' });
     release();
@@ -783,6 +859,7 @@ describe('PR/MR status', () => {
 
   test("keeps Duo findings unannounced when the session can't be read", async () => {
     const forge = new StatusForge();
+
     forge.set('group/a', '1', { duoReviewState: 'REVIEWED' });
     const storage = new Map<string, unknown>([
       ['sessions/one', { targets: [{ url: projectA }] }],
@@ -805,6 +882,7 @@ describe('PR/MR status', () => {
         comments: [duoComment(projectA, '7')],
       }),
     });
+
     forge.gated = true;
     await app.watch(['one'], 'one');
     await settle();
@@ -820,6 +898,7 @@ describe('PR/MR status', () => {
 
   test("doesn't count feedback as announced when the session can't be read", async () => {
     const { app, reader } = await watchedFeedback();
+
     reader.hold();
     await app.refresh();
     await settle();
@@ -837,6 +916,7 @@ describe('PR/MR status', () => {
     const forge = new StatusForge();
     const mr1 = 'https://gitlab.com/group/a/-/merge_requests/1';
     const issue10 = 'https://gitlab.com/group/a/-/issues/10';
+
     forge.set('group/a', '1', { state: 'opened' });
     forge.issues.set('group/a#10', {
       forge: 'gitlab',
@@ -846,6 +926,7 @@ describe('PR/MR status', () => {
     });
 
     const sessions = defaultSessions();
+
     sessions.set('issue-session', {
       title: 'Triage issue',
       location: { directory: '/repo' },
@@ -857,6 +938,7 @@ describe('PR/MR status', () => {
       sessions,
       pluginOptions: { inbox: true, delivery: { reviews: 'inbox', lifecycle: 'inbox' } },
     });
+
     try {
       await app.set({ target: mr1 }, 'one');
       await app.set({ target: issue10 }, 'issue-session');
@@ -876,6 +958,7 @@ describe('PR/MR status', () => {
       });
       const refreshedMr = await app.refresh('one');
       const refreshedIssue = await app.refresh('issue-session');
+
       await settle();
 
       // Snapshot.lookup.cleanupReady is set for both, and transition notices fired once:
@@ -905,10 +988,12 @@ describe('PR/MR status', () => {
       expect((await app.feedback()).items.some((item) => item.sessionID === 'one')).toBe(true);
 
       const scan = await app.cleanupCandidates();
+
       expect(scan.enabled).toBe(true);
       expect(scan.candidates.map((c) => c.sessionID).sort()).toEqual(['issue-session', 'one']);
 
       const cleaned = await app.cleanupSessions(['one', 'issue-session']);
+
       expect(cleaned).toEqual({
         archived: ['one', 'issue-session'],
         alreadyArchived: [],
@@ -932,6 +1017,7 @@ describe('PR/MR status', () => {
   test('prunes inbox items when session.archived event fires', async () => {
     const forge = new StatusForge();
     const mr1 = 'https://gitlab.com/group/a/-/merge_requests/1';
+
     forge.set('group/a', '1', { state: 'merged' });
     const sessions = defaultSessions();
     const app = await harness({
@@ -958,6 +1044,7 @@ describe('PR/MR status', () => {
       ]),
       pluginOptions: { inbox: true, delivery: { reviews: 'inbox' } },
     });
+
     try {
       await app.set({ target: mr1 }, 'one');
       await settle();
@@ -973,6 +1060,7 @@ describe('PR/MR status', () => {
 
     // With status disabled, cleanupCandidates reports enabled: false and cleanupSessions rejects:
     const disabled = await harness({ pluginOptions: { status: false } });
+
     try {
       expect(await disabled.cleanupCandidates()).toEqual({
         enabled: false,
@@ -990,8 +1078,10 @@ describe('PR/MR status', () => {
 
     // Invalidated in-flight lookup (e.g. target detached mid-refresh) does not emit a stale cleanupWatch notice:
     const raceForge = new StatusForge();
+
     raceForge.set('group/a', '1', { state: 'opened' });
     const raceApp = await harness({ status: raceForge });
+
     try {
       await raceApp.set({ target: mr1 }, 'one');
       await raceApp.watch(['one'], 'one');
@@ -1000,6 +1090,7 @@ describe('PR/MR status', () => {
       raceForge.set('group/a', '1', { state: 'merged' });
       raceForge.gated = true;
       const pendingRefresh = raceApp.refresh('one');
+
       await settle();
       await raceApp.set({ target: 'none' }, 'one');
       raceForge.open();
@@ -1019,6 +1110,7 @@ describe('PR/MR status', () => {
 
     // When ctx.session.update ignores `archived`, allowClientArchive + finalizeArchived completes cleanup:
     const fallbackForge = new StatusForge();
+
     fallbackForge.set('group/a', '1', { state: 'merged' });
     const fallbackSessions = defaultSessions();
     const fallbackApp = await harness({
@@ -1046,11 +1138,13 @@ describe('PR/MR status', () => {
       ]),
       pluginOptions: { inbox: true, delivery: { reviews: 'inbox' } },
     });
+
     try {
       await fallbackApp.set({ target: mr1 }, 'one');
       await settle();
 
       const firstPass = await fallbackApp.cleanupSessions(['one'], { allowClientArchive: true });
+
       expect(firstPass).toEqual({
         archived: [],
         alreadyArchived: [],
@@ -1059,9 +1153,11 @@ describe('PR/MR status', () => {
       });
       // Simulate client archiving via HTTP API:
       const sessionOne = fallbackSessions.get('one') as { time?: { archived?: number } };
+
       sessionOne.time = { ...sessionOne.time, archived: 500 };
 
       const finalized = await fallbackApp.cleanupSessions(['one'], { finalizeArchived: true });
+
       expect(finalized).toEqual({
         archived: ['one'],
         alreadyArchived: [],

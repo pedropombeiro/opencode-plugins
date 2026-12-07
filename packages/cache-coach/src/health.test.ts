@@ -30,6 +30,7 @@ function driver(health: Health = createHealth()) {
   let clock = 0;
   let count = 0;
   const findings: Finding[] = [];
+
   function step(value: Step) {
     clock += value.gap ?? 30 * SECOND;
     count += 1;
@@ -48,6 +49,7 @@ function driver(health: Health = createHealth()) {
         cache: { read: value.read ?? 0, write: value.write ?? 0 },
       },
     });
+
     if (finding) findings.push(finding);
     return finding;
   }
@@ -62,6 +64,7 @@ function driver(health: Health = createHealth()) {
 describe('createHealth', () => {
   test('allows warm-up and stays quiet while reads are healthy', () => {
     const { findings, step, repeat, health } = driver();
+
     step(cold);
     repeat(8, warm);
     expect(findings).toEqual([]);
@@ -70,6 +73,7 @@ describe('createHealth', () => {
 
   test('detects sustained misses after warm-up and flags them once when they persist', () => {
     const { findings, step, repeat } = driver();
+
     step(cold);
     repeat(3, miss);
     expect(findings).toEqual([]);
@@ -102,6 +106,7 @@ describe('createHealth', () => {
 
   test('detects a regression from a healthy baseline as a partial read', () => {
     const { findings, step, repeat } = driver();
+
     step(cold);
     repeat(9, warm);
     repeat(3, { read: 20_000, write: 80_000, input: 1000 });
@@ -110,14 +115,17 @@ describe('createHealth', () => {
     expect(findings[0]).toMatchObject({ type: 'low', reason: 'regression' });
     expect(findings[1]).toMatchObject({ record: { pattern: 'partial' } });
     const { record } = findings[1] as Extract<Finding, { type: 'persistent' }>;
+
     expect(record.partialShare).toBeCloseTo(0.198, 2);
     const finding = findings[0] as Extract<Finding, { type: 'low' }>;
+
     expect(finding.baseline).toBeCloseTo(0.95, 2);
     expect(finding.window.share).toBeCloseTo(0.198, 2);
   });
 
   test('ignores an isolated miss and mild fluctuation', () => {
     const { findings, step, repeat } = driver();
+
     step(cold);
     repeat(9, warm);
     step(miss);
@@ -129,6 +137,7 @@ describe('createHealth', () => {
 
   test('keeps the baseline through a long failure and reports recovery once', () => {
     const { findings, step, repeat, health } = driver();
+
     step(cold);
     repeat(9, warm);
     repeat(12, miss);
@@ -153,6 +162,7 @@ describe('createHealth', () => {
 
   test('does not recover on mixed results near the warning threshold', () => {
     const { findings, step, repeat } = driver();
+
     step(cold);
     repeat(4, miss);
     for (let index = 0; index < 12; index += 1)
@@ -162,6 +172,7 @@ describe('createHealth', () => {
 
   test('counts only later misses toward persistence', () => {
     const { findings, step, repeat } = driver();
+
     step(cold);
     repeat(4, miss);
     step(miss);
@@ -177,6 +188,7 @@ describe('createHealth', () => {
     const health = createHealth();
     const price = { input: 5, output: 25, read: 0.5, write: 6.25 };
     let clock = 0;
+
     for (let index = 0; index < 5; index += 1) {
       clock += 30 * SECOND;
       health.observe({
@@ -192,6 +204,7 @@ describe('createHealth', () => {
     }
 
     const summary = health.summary('s');
+
     expect(summary).toMatchObject({ incidents: 1, open: 1, lost: 404_000 });
     expect(summary.extra).toBeCloseTo(4 * (0.63 - 0.0505), 4);
     expect(summary.last).toMatchObject({ key: 'anthropic/opus', requests: 4, pattern: 'full' });
@@ -201,6 +214,7 @@ describe('createHealth', () => {
 
   test('ignores tiny prompts and windows with too little input', () => {
     const { findings, step, repeat } = driver();
+
     step(cold);
     repeat(10, { write: 5000, input: 1000 });
     repeat(10, { write: 20_000, input: 0 });
@@ -209,6 +223,7 @@ describe('createHealth', () => {
 
   test('resets eligibility after an idle gap longer than the cache lifetime', () => {
     const { findings, step, repeat } = driver();
+
     step(cold);
     repeat(9, warm);
     repeat(8, { ...miss, gap: TTL + SECOND });
@@ -217,6 +232,7 @@ describe('createHealth', () => {
 
   test('resets eligibility and the baseline after compaction', () => {
     const { findings, step, repeat, health } = driver();
+
     step(cold);
     repeat(9, warm);
     health.compacted('s');
@@ -230,6 +246,7 @@ describe('createHealth', () => {
 
   test('keeps the incident window in the status after a reset', () => {
     const { step, repeat, health } = driver();
+
     step(cold);
     repeat(4, miss);
     step({ ...warm, gap: TTL + SECOND });
@@ -241,6 +258,7 @@ describe('createHealth', () => {
 
   test('closes an open incident without a recovery after compaction', () => {
     const { findings, step, repeat, health } = driver();
+
     step(cold);
     repeat(4, miss);
     health.compacted('s');
@@ -251,6 +269,7 @@ describe('createHealth', () => {
 
   test('resets eligibility on model and variant switches', () => {
     const { findings, step } = driver();
+
     for (let index = 0; index < 12; index += 1)
       step({ ...miss, model: index % 2 ? sol : opus, priced: true });
     for (let index = 0; index < 12; index += 1)
@@ -260,6 +279,7 @@ describe('createHealth', () => {
 
   test('resets eligibility on agent switches and keeps a baseline per agent', () => {
     const { findings, step, repeat, health } = driver();
+
     step({ ...cold, agent: 'build' });
     repeat(9, { ...warm, agent: 'build' });
     for (let index = 0; index < 12; index += 1)
@@ -275,6 +295,7 @@ describe('createHealth', () => {
 
   test('does not borrow continuity or baselines across sessions', () => {
     const { findings, step, repeat } = driver();
+
     step(cold);
     repeat(9, warm);
     step({ ...miss, session: 'other' });
@@ -288,6 +309,7 @@ describe('createHealth', () => {
 
   test('treats missing cache telemetry as unknown, not as misses', () => {
     const { findings, repeat, health } = driver();
+
     repeat(10, { input: 100_000 });
     expect(findings).toEqual([]);
     expect(health.status('s', opus)).toEqual({ kind: 'unknown' });
@@ -295,6 +317,7 @@ describe('createHealth', () => {
 
   test('assumes caching from cache prices when the provider reports none, without escalating', () => {
     const { findings, repeat, health } = driver();
+
     repeat(5, { input: 100_000, priced: true });
     expect(findings).toHaveLength(1);
     expect(findings[0]).toMatchObject({ reason: 'miss', assumed: true });
@@ -307,6 +330,7 @@ describe('createHealth', () => {
 
   test('replaces an assumed incident once the provider reports cache use', () => {
     const { findings, repeat, health } = driver();
+
     repeat(5, { input: 100_000, priced: true });
     expect(findings).toMatchObject([{ type: 'low', assumed: true, incident: 1 }]);
     repeat(4, { ...miss, priced: true });
@@ -319,6 +343,7 @@ describe('createHealth', () => {
   test('keeps session totals beyond the bounded history', () => {
     const { step, repeat, health } = driver();
     const incidents = THRESHOLDS.history + 1;
+
     for (let index = 0; index < incidents; index += 1) {
       health.compacted('s');
       step(cold);
@@ -335,6 +360,7 @@ describe('createHealth', () => {
 
   test('identifies incidents by the start of the request that opened them', () => {
     const { step, repeat, health } = driver();
+
     step(cold);
     repeat(4, miss);
     expect(health.summary('s').last).toMatchObject({ incident: 1, opened: 150 * SECOND });
@@ -342,6 +368,7 @@ describe('createHealth', () => {
 
   test('ignores invalid values and steps without usage', () => {
     const { findings, step, repeat, health } = driver();
+
     step(cold);
     repeat(6, { input: 0 });
     repeat(6, { input: Number.NaN, write: 100_000 });
@@ -353,6 +380,7 @@ describe('createHealth', () => {
   test('ignores output and reasoning tokens', () => {
     const heavy = driver();
     const light = driver();
+
     for (const { step } of [heavy, light]) step(cold);
     heavy.repeat(6, { ...miss, output: 50_000, reasoning: 200_000 });
     light.repeat(6, { ...miss, output: 0 });
@@ -362,6 +390,7 @@ describe('createHealth', () => {
 
   test('detects healthy reuse without cache writes', () => {
     const { findings, repeat, health } = driver();
+
     repeat(6, { read: 90_000, input: 10_000 });
     expect(findings).toEqual([]);
     expect(health.status('s', opus)).toMatchObject({ kind: 'ok', window: { share: 0.9 } });
@@ -369,6 +398,7 @@ describe('createHealth', () => {
 
   test('does not warn about writes from normal prefix growth', () => {
     const { findings, step, repeat } = driver();
+
     step(cold);
     repeat(10, { read: 60_000, write: 40_000, input: 500 });
     expect(findings).toEqual([]);
@@ -376,6 +406,7 @@ describe('createHealth', () => {
 
   test('counts duplicate, late, and failed steps once at most', () => {
     const { findings, step, repeat, health, now } = driver();
+
     step(cold);
     repeat(2, miss);
     step({ ...miss, id: 'twice' });
@@ -392,6 +423,7 @@ describe('createHealth', () => {
       cachePriced: false,
       tokens: { input: 1000, output: 0, reasoning: 0, cache: { read: 0, write: 100_000 } },
     });
+
     expect(late).toBeUndefined();
     expect(health.status('s', opus)).toMatchObject({ kind: 'waiting' });
     step(miss);
@@ -400,6 +432,7 @@ describe('createHealth', () => {
 
   test('bounds the number of tracked sessions', () => {
     const { step, health } = driver();
+
     for (let index = 0; index <= THRESHOLDS.sessions; index += 1)
       step({ ...warm, session: `s${index}` });
     expect(health.status('s0', opus)).toEqual({ kind: 'unknown' });
@@ -408,6 +441,7 @@ describe('createHealth', () => {
 
   test('accepts custom thresholds', () => {
     const { findings, step } = driver(createHealth({ ...THRESHOLDS, missRequests: 2 }));
+
     step(cold);
     step(miss);
     step(miss);
@@ -450,6 +484,7 @@ describe('health messages', () => {
       { type: 'persistent', key: 'anthropic/opus', incident: 1, window, record },
       'Opus',
     );
+
     expect(tip).toEqual({
       key: 'cache-health:anthropic/opus:1000',
       title: 'Cache reuse still low',
@@ -478,6 +513,7 @@ describe('health messages', () => {
       },
       'Opus',
     );
+
     expect(tip?.key).toBe('cache-health:k:2000');
     expect(tip?.message).toContain('20% of 400K input tokens');
     expect(tip?.message).toContain('down from 95% earlier in this session');
@@ -509,6 +545,7 @@ describe('health messages', () => {
 
   test('summarizes the status and the session incidents for the details view', () => {
     const none = { incidents: 0, open: 0, lost: 0, assumed: 0 };
+
     expect(healthLines({ kind: 'unknown' }, none)).toEqual([]);
     expect(healthLines({ kind: 'waiting' }, none)).toEqual([
       'Cache health: waiting for more requests on this model',
@@ -545,6 +582,7 @@ describe('health messages', () => {
 test('traces why each step counts or not', () => {
   const skips: string[] = [];
   const { step } = driver(createHealth(THRESHOLDS, (skip) => skips.push(skip)));
+
   step({ input: 100_000 });
   step({ input: 100_000 });
   step(cold);

@@ -25,6 +25,7 @@ describe('parseTarget', () => {
     ['https://github.example.com/owner/repo/pull/456', '[🟡 #456]'],
   ])('formats %s', (url, prefix) => {
     const target = parseTarget({ target: url });
+
     expect(target).toEqual({ url });
     expect(targetPrefix(target!)).toBe(prefix);
   });
@@ -34,6 +35,7 @@ describe('parseTarget', () => {
       target: 'https://gitlab.com/group/project/-/merge_requests/456/?tab=changes#note_1',
       issue_url: 'https://gitlab.com/group/other/-/issues/789',
     });
+
     expect(target?.url).toBe('https://gitlab.com/group/project/-/merge_requests/456');
     expect(targetPrefix(target!)).toBe('[🟡 #789, !456]');
   });
@@ -90,6 +92,7 @@ describe('target requests and prefixes', () => {
 
   test('uses a branch-derived issue unless an explicit issue is set', () => {
     const url = 'https://gitlab.com/group/project/-/merge_requests/456';
+
     expect(targetPrefix({ url, branchIssue: '123' })).toBe('[🟡 #123, !456]');
     expect(
       targetPrefix({
@@ -105,6 +108,7 @@ describe('target requests and prefixes', () => {
 
   test('does not infer an issue with the same number as a GitHub pull request', () => {
     const url = 'https://github.com/owner/repo/pull/42';
+
     expect(targetPrefix({ url, branchIssue: '42' })).toBe('[🟡 #42]');
     expect(targetPrefix({ url, branchIssue: '0042' })).toBe('[🟡 #42]');
     expect(targetPrefix({ url, branchIssue: '17' })).toBe('[🟡 #17, #42]');
@@ -119,6 +123,7 @@ describe('target requests and prefixes', () => {
 
   test('allows a GitLab issue and merge request to share a number', () => {
     const url = 'https://gitlab.com/group/project/-/merge_requests/42';
+
     expect(targetPrefix({ url, branchIssue: '42' })).toBe('[🟡 #42, !42]');
   });
 
@@ -160,14 +165,17 @@ describe('target requests and prefixes', () => {
     expect(targetsPrefix([1, 2, 3, 4, 5, 6].map(mr))).toBe('[🟡 #9, !1, !2, !3, +3]');
     // An explicit issue matches the same issue inferred from a source branch.
     const explicit = { url: mr(2).url, issueUrl: 'https://gitlab.com/group/project/-/issues/9' };
+
     expect(targetsPrefix([mr(1), explicit])).toBe('[🟡 #9, !1, !2]');
     // The same number in another project is another issue.
     const elsewhere = {
       url: 'https://gitlab.com/group/other/-/merge_requests/3',
       branchIssue: '9',
     };
+
     expect(targetsPrefix([mr(1), elsewhere])).toBe('[🟡 !1, !3]');
     const shared = 'https://gitlab.com/group/project/-/issues/9';
+
     expect(targetsPrefix([{ ...elsewhere, issueUrl: shared }, explicit])).toBe('[🟡 #9, !3, !2]');
   });
 });
@@ -275,6 +283,7 @@ describe('parseTargetChange', () => {
     // repeat the same broken shape, so the error names what arrived and tells
     // the model to give up after one retry.
     const dropped = { operation: 'add', issue_url: issue };
+
     expect(() => parseTargetChange(dropped)).toThrow(
       'The target or targets field did not arrive in this call; only issue_url arrived',
     );
@@ -346,6 +355,7 @@ describe('applyTargetChange', () => {
 
   test('a target that becomes active again leaves the retired list', () => {
     const retired = [{ url: c, branchIssue: '7' }];
+
     expect(
       applyTargetChange(current, { operation: 'add', targets: [{ url: c }] }, retired),
     ).toEqual({
@@ -364,6 +374,7 @@ describe('applyTargetChange', () => {
 
   test('removing a target also drops it from the retired list without reporting it missing', () => {
     const retired = [{ url: c }];
+
     expect(
       applyTargetChange(current, { operation: 'remove', targets: [{ url: c }] }, retired),
     ).toEqual({
@@ -372,6 +383,7 @@ describe('applyTargetChange', () => {
       missing: [],
     });
     const unknown = 'https://gitlab.com/group/project/-/merge_requests/999';
+
     expect(
       applyTargetChange(
         current,
@@ -400,6 +412,7 @@ describe('applyTargetChange', () => {
     const more = Array.from({ length: 30 }, (_, index) => ({
       url: `${c.slice(0, -1)}${index + 10}`,
     }));
+
     expect(() => applyTargetChange(many, { operation: 'add', targets: more })).toThrow(
       'at most 50',
     );

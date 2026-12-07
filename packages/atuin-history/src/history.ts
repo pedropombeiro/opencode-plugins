@@ -27,6 +27,7 @@ export function exitCode(metadata: ShellMetadata | undefined): number {
 
   if (typeof metadata?.signal === 'string') {
     const signal = constants.signals[metadata.signal as NodeJS.Signals];
+
     if (typeof signal === 'number') return 128 + signal;
   }
 
@@ -36,6 +37,7 @@ export function exitCode(metadata: ShellMetadata | undefined): number {
 export function startArgs(command: string, input: ShellInput | undefined): string[] {
   const args = ['history', 'start', '--author', AUTHOR, '--author-kind', 'agent'];
   const intent = input?.description;
+
   if (typeof intent === 'string' && intent.trim()) args.push('--intent', intent.trim());
   return [...args, '--', command];
 }

@@ -94,6 +94,7 @@ describe('GitHub destination', () => {
       'repos/owner/repo/issues?state=closed&per_page=100&labels=friction',
     );
     const payload = JSON.parse(calls[2].stdin!) as { labels: string[] };
+
     expect(payload.labels).toEqual(['friction', 'permissions', 'agent-friction']);
   });
 

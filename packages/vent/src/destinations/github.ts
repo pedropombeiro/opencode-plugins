@@ -37,12 +37,14 @@ async function ghApi<T>(
   },
 ): Promise<T> {
   const args = ['api', '--hostname', host];
+
   if (options.paginate) args.push('--paginate');
   if (options.method && options.method !== 'GET') {
     args.push('--method', options.method);
   }
 
   let stdin: string | undefined;
+
   if (options.body !== undefined) {
     args.push('--input', '-');
     stdin = JSON.stringify(options.body);
@@ -58,6 +60,7 @@ async function ghApi<T>(
 
   if (result.code !== 0) {
     const detail = (result.stderr || result.stdout).trim();
+
     throw new Error(`gh api ${options.method ?? 'GET'} ${endpoint} failed: ${detail}`);
   }
 
@@ -86,6 +89,7 @@ export async function ventToGitHub(
       paginate: true,
     },
   );
+
   if (!Array.isArray(issues)) {
     throw new Error('GitHub open issue lookup did not return a list.');
   }
@@ -139,6 +143,7 @@ export async function ventToGitHub(
       paginate: true,
     },
   );
+
   if (!Array.isArray(closed)) {
     throw new Error('GitHub closed issue lookup did not return a list.');
   }
@@ -155,6 +160,7 @@ export async function ventToGitHub(
   const pinnedCandidate = input.closedMatchUrl
     ? closedCandidates.find((candidate) => candidate.issue.html_url === input.closedMatchUrl)
     : undefined;
+
   if (input.closedMatchUrl && !pinnedCandidate) {
     if (bestClosedMatch) {
       throw new Error(
@@ -188,6 +194,7 @@ export async function ventToGitHub(
 
     if (input.onClosedMatch === 'reopen') {
       const kept = withoutResolutionLabels(closedLabels, destination.resolutionLabelPrefix);
+
       await ghApi<GitHubIssue>(
         deps.exec,
         destination.host,
@@ -204,6 +211,7 @@ export async function ventToGitHub(
         },
       );
       let comment: GitHubComment;
+
       try {
         comment = await ghApi<GitHubComment>(
           deps.exec,
@@ -218,6 +226,7 @@ export async function ventToGitHub(
         );
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
+
         throw new Error(
           `Reopened ${closedIssue.html_url}, but adding the occurrence comment failed: ${detail}`,
           { cause: error },

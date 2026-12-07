@@ -76,6 +76,7 @@ export function snapshotForge(
           ...(lookup.failed ?? []).map((failure) => parseUrl(failure.url)?.forge),
         ])
       : undefined);
+
   switch (scope) {
     case 'gitlab':
     case 'github':
@@ -140,6 +141,7 @@ export function createStatusStore(options: StoreOptions) {
 
   const entry = (key: string) => {
     let value = entries.get(key);
+
     if (!value) {
       value = { snapshot: { loading: false }, refs: 0, failures: 0 };
       entries.set(key, value);
@@ -174,6 +176,7 @@ export function createStatusStore(options: StoreOptions) {
     if (disposed || value.refs === 0) return;
 
     const lookup = value.snapshot.lookup;
+
     // Without a PR/MR there is nothing to watch; turn ends, branch changes, and
     // the command still look again. Explicit targets that couldn't be resolved
     // are retried, with backoff, since they may become available.
@@ -194,6 +197,7 @@ export function createStatusStore(options: StoreOptions) {
     if (disposed) return Promise.resolve({ loading: false });
 
     const value = entry(key);
+
     if (value.inflight) return value.inflight;
 
     value.stale = false;
@@ -207,6 +211,7 @@ export function createStatusStore(options: StoreOptions) {
           if (disposed || value.invalidated) return;
 
           const previous = value.snapshot.lookup;
+
           // An unresolved explicit target backs off like a failure.
           value.failures = unresolved(lookup) ? value.failures + 1 : 0;
           update(key, value, {
@@ -234,6 +239,7 @@ export function createStatusStore(options: StoreOptions) {
           value.failures++;
           const target = error instanceof TargetLookupError;
           const cause = target ? error.cause : error;
+
           update(key, value, {
             loading: false,
             error: {
@@ -264,16 +270,19 @@ export function createStatusStore(options: StoreOptions) {
     },
     acquire(key: string): () => void {
       const value = entry(key);
+
       value.refs++;
       // Showing a session again, such as on a tab switch, reuses cached data
       // until the next poll would have been due, and resumes that poll schedule.
       if (value.refs === 1 && !value.inflight) {
         const remaining = lastAttempt(value) + pollDelay(key, value) - now();
+
         if (value.stale || remaining <= 0) void refresh(key);
         else schedule(key, value, remaining);
       }
 
       let released = false;
+
       return () => {
         if (released) return;
 
@@ -289,9 +298,11 @@ export function createStatusStore(options: StoreOptions) {
     // Refreshes a key that something polls, unless it was fetched moments ago.
     notify(key: string) {
       const value = entries.get(key);
+
       if (!value || value.refs === 0 || value.inflight) return;
 
       const last = Math.max(value.snapshot.fetchedAt ?? 0, value.snapshot.error?.at ?? 0);
+
       if (now() - last < minEventInterval) return;
 
       void refresh(key);
@@ -301,6 +312,7 @@ export function createStatusStore(options: StoreOptions) {
     // even when nothing polls the key anymore.
     invalidate(key: string) {
       const value = entries.get(key);
+
       if (!value) return;
 
       if (value.inflight) value.invalidated = true;
@@ -312,6 +324,7 @@ export function createStatusStore(options: StoreOptions) {
     setTargeted(key: string, targeted: boolean, forge?: ForgeScope) {
       const value = entries.get(key);
       const nextForge = targeted ? forge : undefined;
+
       if (
         !value ||
         disposed ||

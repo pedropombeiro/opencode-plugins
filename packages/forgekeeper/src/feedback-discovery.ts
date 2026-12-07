@@ -43,8 +43,10 @@ export function createFeedbackDiscovery(options: {
     running = (async () => {
       while (!stopped && (full || pending.size)) {
         const scan = full;
+
         full = false;
         const changed = [...pending];
+
         pending.clear();
         if (await options.paused()) {
           scannedAt = undefined;
@@ -61,6 +63,7 @@ export function createFeedbackDiscovery(options: {
         const ids = rebuild
           ? await options.candidates()
           : new Set([...changed, ...(scan ? retry : [])]);
+
         if (rebuild) {
           activityBySession.clear();
           retry.clear();
@@ -76,6 +79,7 @@ export function createFeedbackDiscovery(options: {
             if (!rebuild && !(await options.candidate(id))) return;
 
             const session = await options.session(id);
+
             if (
               session.parentID ||
               session.time.archived !== undefined ||
@@ -85,6 +89,7 @@ export function createFeedbackDiscovery(options: {
               return;
 
             const activity = await options.activity(id);
+
             if (activity !== undefined) activityBySession.set(id, activity);
           } catch (error) {
             if (options.missing?.(error)) return;
@@ -95,6 +100,7 @@ export function createFeedbackDiscovery(options: {
         });
         const watched: string[] = [];
         const now = (options.now ?? Date.now)();
+
         for (const [id, activity] of activityBySession) {
           if (now - activity > RECENT_ACTIVITY) activityBySession.delete(id);
           else if (activity <= now) watched.push(id);

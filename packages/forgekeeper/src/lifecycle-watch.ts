@@ -154,6 +154,7 @@ function parentOf(child: ReviewRequest, requests: readonly ReviewRequest[]) {
       same(request.sourceProject, child.targetProject) &&
       request.sourceBranch === child.targetBranch,
   );
+
   return candidates.length === 1 ? candidates[0] : undefined;
 }
 
@@ -161,6 +162,7 @@ function parentOf(child: ReviewRequest, requests: readonly ReviewRequest[]) {
 // doesn't identify counts as none.
 function pipelineState(request: ReviewRequest): PipelineState {
   const pipeline = request.pipeline?.id ? request.pipeline : undefined;
+
   return {
     ...(pipeline ? { id: pipeline.id } : {}),
     failed: pipelineFails(pipeline),
@@ -178,6 +180,7 @@ function seenFailures(previous: PipelineState | undefined, current: PipelineStat
   const earlier =
     previous && previous.id === current.id ? (previous.seen ?? previous.jobs.map(jobKey)) : [];
   const now = current.jobs.map(jobKey).filter((key) => !earlier.includes(key));
+
   return [...earlier, ...now].slice(-MAX_SEEN_FAILURES);
 }
 
@@ -189,6 +192,7 @@ function newFailures(previous: PipelineState, current: PipelineState): string[] 
   const known = new Set(
     previous.id === current.id ? [...failureKeys(previous), ...(previous.seen ?? [])] : [],
   );
+
   return failureKeys(current).filter((key) => !known.has(key));
 }
 
@@ -273,6 +277,7 @@ export function observe(
       ? { ...previous.changeRequesterCycles }
       : undefined;
     const newChangeEvents: { id: string; requester: ChangeRequester; cycle: number }[] = [];
+
     if (hasStructuredRequesters) {
       const currentRequesters = changeRequestersOf(request) ?? [];
       const complete = changeRequestersComplete(request);
@@ -280,17 +285,22 @@ export function observe(
       const seeded =
         !!previous &&
         (previous.changeRequesters !== undefined || previous.changesRequested === false);
+
       if (seeded && request.state === 'opened' && !request.draft) {
         const previousSet = new Set(previous.changeRequesters ?? []);
         const processed = new Set<string>();
+
         for (const requester of currentRequesters) {
           const key = changeRequesterKey(requester);
+
           if (processed.has(key)) continue;
           processed.add(key);
           const isNew = requester.reviewID ? !seen.has(requester.reviewID) : !previousSet.has(key);
+
           if (!isNew) continue;
           nextRequesterCycles ??= {};
           const cycle = (nextRequesterCycles[key] ?? 0) + 1;
+
           nextRequesterCycles[key] = cycle;
           newChangeEvents.push({
             id: JSON.stringify([sessionID, request.url, 'changes-requested', key, cycle]),
@@ -319,6 +329,7 @@ export function observe(
       const observedRequest = changesRequestedState(request);
       const reviewIDs =
         request.forge === 'github' && observedRequest ? request.changeReviewIDs : undefined;
+
       requested =
         observedRequest === true && previous?.changesRequested === false && reviewIDs?.length
           ? reviewIDs.some((id) => !seen.has(id))
@@ -346,6 +357,7 @@ export function observe(
 
       const rule = policy(kind);
       const mode = delivery();
+
       pending.push({
         kind,
         id,
@@ -364,8 +376,10 @@ export function observe(
     // Jobs that newly failed, whether the pipeline still runs or not, as one
     // event per lookup.
     const failures = known && request.state === 'opened' && ci.id ? newFailures(known, ci) : [];
+
     if (ci.id && failures.length) {
       const jobs = failures.sort();
+
       add('ci-failed', JSON.stringify([sessionID, request.url, 'ci-failed', ci.id, jobs]), {
         pipeline: ci.id,
         jobs,
@@ -422,6 +436,7 @@ export function observe(
       readyToMergeCycles++;
       const readyMode =
         observedReadyState && observedReadyState !== 'none' ? observedReadyState : undefined;
+
       add(
         'ready-to-merge',
         JSON.stringify([sessionID, request.url, 'ready-to-merge', readyToMergeCycles]),
@@ -500,8 +515,10 @@ export function createLifecycleWatcher(options: LifecycleWatcherOptions) {
   async function flush(sessionID: string) {
     let failure: { error: unknown } | undefined;
     const records = await options.records(sessionID);
+
     for (const record of records) {
       let current = record;
+
       for (const event of record.pending) {
         try {
           await options.deliver(current, event, records);
@@ -532,6 +549,7 @@ export function createLifecycleWatcher(options: LifecycleWatcherOptions) {
           (await options.records(sessionID)).map((record) => [record.url, record]),
         );
         let checkIssues: (() => Promise<void>) | undefined;
+
         if (options.prepareIssues) {
           const fresh = failed ? requests.filter((request) => !failed.has(request.url)) : requests;
           const merged = new Set(
@@ -542,6 +560,7 @@ export function createLifecycleWatcher(options: LifecycleWatcherOptions) {
               )
               .map((request) => request.url),
           );
+
           checkIssues = await options.prepareIssues(sessionID, fresh, merged);
         }
 
@@ -566,11 +585,13 @@ export function createLifecycleWatcher(options: LifecycleWatcherOptions) {
     // Retries every waiting event, such as after a reload or a failure.
     retry: async () => {
       const sessions = new Set((await options.waiting()).map((record) => record.sessionID));
+
       for (const sessionID of sessions)
         await queue
           .run(sessionID, () => flush(sessionID))
           .catch((error) => options.onError?.(error));
       const issues = await options.waitingIssues?.().catch((error) => options.onError?.(error));
+
       for (const sessionID of issues ?? [])
         await queue
           .run(sessionID, () => options.retryIssues?.(sessionID) ?? Promise.resolve())

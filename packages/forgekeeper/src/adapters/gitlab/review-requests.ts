@@ -16,6 +16,7 @@ interface ActivityNode {
 }
 
 const PAGE_SIZE = 100;
+
 // The newest activity notes the plugin reads. A new request is always among
 // the newest, so older ones only tell when the previous request was.
 export const MAX_ACTIVITY_PAGES = 10;
@@ -53,6 +54,7 @@ export function requestedReviewers(body: string): string[] {
   if (!body.startsWith(REQUESTED)) return [];
 
   const requested = body.slice(REQUESTED.length).split(REMOVED)[0];
+
   return [...requested.matchAll(/@([A-Za-z0-9_][A-Za-z0-9_.-]*)/g)].map((match) =>
     match[1].replace(/\.+$/, '').toLowerCase(),
   );
@@ -69,6 +71,7 @@ export function toRequest(
   const id = noteNumber(node.id);
   const at = Date.parse(node.createdAt);
   const action = node.systemNoteMetadata?.action;
+
   if (!node.system || (action && action !== 'reviewer')) return undefined;
   if (!/^\d+$/.test(id) || !Number.isFinite(at)) return undefined;
   if (!requestedReviewers(node.body).includes(username.toLowerCase())) return undefined;
@@ -90,11 +93,13 @@ export function toOutgoingRequest(
   const id = noteNumber(node.id);
   const at = Date.parse(node.createdAt);
   const action = node.systemNoteMetadata?.action;
+
   if (!node.system || (action && action !== 'reviewer')) return undefined;
   if (!/^\d+$/.test(id) || !Number.isFinite(at)) return undefined;
   if (node.author?.id !== viewerID) return undefined;
 
   const reviewers = requestedReviewers(node.body);
+
   if (!reviewers.length) return undefined;
 
   return {
@@ -123,11 +128,13 @@ export async function fetchReviewRequests(
           .flatMap((node) => toOutgoingRequest(node, viewer!.id) ?? [])
           .sort((a, b) => a.order - b.order)
       : [];
+
     return {
       complete: complete && viewer !== undefined,
       ...(viewer ? { viewerID: viewer.id } : {}),
       newest: nodes.reduce((highest, node) => {
         const id = Number(noteNumber(node.id));
+
         return Number.isFinite(id) ? Math.max(highest, id) : highest;
       }, 0),
       requests: viewer
@@ -141,10 +148,13 @@ export async function fetchReviewRequests(
 
   for (let page = 0; page < MAX_ACTIVITY_PAGES; page++) {
     const variables: Record<string, string> = { project, iid };
+
     if (before) variables.before = before;
     const data = await graphql(host, ACTIVITY_QUERY, variables);
+
     viewer ??= data.currentUser ?? undefined;
     const connection = data.project?.mergeRequest?.notes;
+
     if (!connection) return page === 0 ? undefined : history(false);
 
     pages.push(connection.nodes);

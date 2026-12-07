@@ -101,6 +101,7 @@ export function buildMatchQuery(input: { title: string; friction: string; eviden
   body: string;
 } {
   const body = [input.friction, input.evidence].filter(Boolean).join('\n');
+
   return { title: input.title, body };
 }
 
@@ -112,14 +113,17 @@ export function extractWords(text: string): Set<string> {
     .replace(/[^\p{L}\p{N}/_-]+/gu, ' ');
 
   const words = new Set<string>();
+
   for (const raw of cleaned.split(/\s+/)) {
     if (!raw) continue;
     const parts = raw.split(/[/_-]+/).filter(Boolean);
+
     for (const part of parts) {
       if (part.length < 2 || STOPWORDS.has(part)) continue;
       words.add(stemWord(part));
       for (const match of part.matchAll(CJK_RUN_RE)) {
         const run = match[0];
+
         for (let i = 0; i <= run.length - 2; i += 1) {
           words.add(run.slice(i, i + 2));
         }
@@ -133,8 +137,10 @@ export function extractWords(text: string): Set<string> {
 export function extractIdentifiers(text: string): Set<string> {
   const identifiers = new Set<string>();
   const backticks = stripDetails(text).matchAll(/`([^`\n]{2,80})`/g);
+
   for (const match of backticks) {
     const value = match[1]?.trim().toLowerCase();
+
     if (value) identifiers.add(value);
   }
 
@@ -145,6 +151,7 @@ function overlapScore(a: Set<string>, b: Set<string>): number {
   if (a.size === 0 || b.size === 0) return 0;
 
   let shared = 0;
+
   for (const word of a) {
     if (b.has(word)) shared += 1;
   }
@@ -154,6 +161,7 @@ function overlapScore(a: Set<string>, b: Set<string>): number {
   const union = a.size + b.size - shared;
   const jaccard = shared / union;
   const containment = shared / Math.min(a.size, b.size);
+
   return 0.6 * jaccard + 0.4 * containment;
 }
 
@@ -163,6 +171,7 @@ export function similarityScore(
 ): number {
   const normalizedQuery = query.title.trim().toLowerCase();
   const normalizedCandidate = candidate.title.trim().toLowerCase();
+
   if (normalizedQuery.length > 0 && normalizedQuery === normalizedCandidate) {
     return 1;
   }
@@ -179,6 +188,7 @@ export function similarityScore(
   const queryIds = extractIdentifiers(`${query.title}\n${query.body}`);
   const candidateIds = extractIdentifiers(`${candidate.title}\n${candidate.body ?? ''}`);
   let sharedIds = 0;
+
   for (const id of queryIds) {
     if (candidateIds.has(id)) sharedIds += 1;
   }
@@ -194,8 +204,10 @@ export function findBestMatch<T extends CandidateItem>(
   threshold: number,
 ): MatchResult<T> | undefined {
   let best: MatchResult<T> | undefined;
+
   for (const candidate of candidates) {
     const score = similarityScore(query, candidate);
+
     if (score >= threshold && (!best || score > best.score)) {
       best = { item: candidate, score };
     }

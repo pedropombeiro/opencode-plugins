@@ -8,9 +8,11 @@ function call(socketPath: string, path: string, method = 'GET') {
   return new Promise<{ status: number; body: unknown }>((resolve, reject) => {
     const req = request({ socketPath, path, method }, (response) => {
       let body = '';
+
       response.on('data', (chunk) => (body += chunk));
       response.on('end', () => resolve({ status: response.statusCode!, body: JSON.parse(body) }));
     });
+
     req.on('error', reject);
     req.end();
   });
@@ -24,6 +26,7 @@ describe('waiting session navigation', () => {
       selected.push(sessionID);
       return true;
     }, waiting);
+
     try {
       expect(statSync(dirname(bridge.socket)).mode & 0o777).toBe(0o700);
       expect(await call(bridge.socket, '/waiting')).toEqual({
@@ -57,6 +60,7 @@ describe('waiting session navigation', () => {
       },
       new Set(['ses_a']),
     );
+
     try {
       expect(await call(bridge.socket, '/select/ses_a', 'POST')).toEqual({
         status: 502,
@@ -81,6 +85,7 @@ describe('waiting session navigation', () => {
         return 'ok';
       },
     });
+
     try {
       expect(await call(bridge.socket, '/info')).toEqual({
         status: 200,

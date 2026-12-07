@@ -27,6 +27,7 @@ export function createDesktopSearch(
   async function run(input: string) {
     cancel();
     const query = input.trim();
+
     update({ query, titleCount: 0, searching: !!query });
     if (!query) return;
 
@@ -34,6 +35,7 @@ export function createDesktopSearch(
     const signal = AbortSignal.any([request.signal, AbortSignal.timeout(SEARCH_TIMEOUT_MS)]);
     const body = { query, limit: LIMIT };
     let preview: Result | undefined;
+
     void Promise.resolve()
       .then(() => (signal.aborted ? undefined : search({ ...body, titles: true }, signal)))
       .then((result) => {
@@ -45,9 +47,11 @@ export function createDesktopSearch(
       .catch(() => {});
     try {
       const full = await search(body, signal);
+
       if (active !== request) return;
 
       const result = preview ? withTitleMatches(full, preview) : full;
+
       update({ query, result, titleCount: preview?.sessions.length ?? 0, searching: false });
     } catch (error) {
       if (active !== request) return;

@@ -53,6 +53,8 @@ standalone `--` followed by a space disables task-aware completion.
 - Prefer `switch` statements over multiple `if`/`else if` branches when dispatching on a value or
   discriminant
 - Leave a blank line after multi-line block statements (`if`, `for`, `while`, `switch`, `try`)
+- Leave a blank line after variable declaration blocks (`const`, `let`, `var`) before other
+  statements
 - Leave a blank line after a single-line `if (...) return;` statement before the next non-guard
   statement (consecutive single-line `if (...) return;` guards stay grouped)
 

@@ -37,6 +37,7 @@ export interface State {
 
 const statePath = () => {
   const path = process.env.FAKE_GH_STATE;
+
   if (!path) throw new Error('FAKE_GH_STATE is not set');
   return path;
 };
@@ -45,6 +46,7 @@ export const readState = (): State => JSON.parse(readFileSync(statePath(), 'utf8
 
 export function updateState(change: Partial<State>): State {
   const next = { ...readState(), ...change };
+
   writeFileSync(statePath(), JSON.stringify(next));
   return next;
 }
@@ -52,5 +54,6 @@ export function updateState(change: Partial<State>): State {
 // Commands the agent runs show up in the mock GitHub pane.
 export function logCommand(args: string[]) {
   const path = process.env.FAKE_GH_LOG;
+
   if (path) appendFileSync(path, `${args.join(' ')}\n`);
 }

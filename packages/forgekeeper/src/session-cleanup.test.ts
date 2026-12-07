@@ -101,16 +101,20 @@ function createFakeCatalog(options: {
     findNumberByBranch: async () => undefined,
     findByNumber: async (projects, iid) => {
       const key = `${projects[0]?.path}#${iid}`;
+
       mrCalls.push(key);
       const entry = options.mrs?.get(key);
+
       if (entry instanceof Error) throw entry;
       return entry;
     },
     sourceBranch: async () => undefined,
     issue: async (ref: ReviewRef) => {
       const key = `${kind}:${ref.project}#${ref.iid}`;
+
       issueCalls.push(key);
       const entry = options.issues?.get(key);
+
       if (entry instanceof Error) throw entry;
       return entry;
     },
@@ -163,6 +167,7 @@ describe('session-cleanup helpers', () => {
       loading: false,
       lookup: { kind: 'found' as const, explicitTarget: true, requests: [makeMr('1', 'merged')] },
     };
+
     expect(allRequestsMerged(singleMerged)).toBe(true);
     expect(cleanupReadyOf(singleMerged)).toEqual({
       kind: 'merged-requests',
@@ -177,6 +182,7 @@ describe('session-cleanup helpers', () => {
         requests: [makeMr('1', 'merged'), makeMr('2', 'merged')],
       },
     };
+
     expect(cleanupReadyOf(multiMerged)).toEqual({
       kind: 'merged-requests',
       reason: 'All MRs merged',
@@ -190,6 +196,7 @@ describe('session-cleanup helpers', () => {
         requests: [{ ...makeMr('7', 'merged'), forge: 'github' as const, url: prUrl('7') }],
       },
     };
+
     expect(cleanupReadyOf(prMerged)).toEqual({
       kind: 'merged-requests',
       reason: 'PR merged',
@@ -206,6 +213,7 @@ describe('session-cleanup helpers', () => {
         ],
       },
     };
+
     expect(cleanupReadyOf(mixedMerged)).toEqual({
       kind: 'merged-requests',
       reason: 'All PRs/MRs merged',
@@ -219,6 +227,7 @@ describe('session-cleanup helpers', () => {
         cleanupReady: { kind: 'closed-issues' as const, reason: 'Tracked issue closed' },
       },
     };
+
     expect(cleanupReadyOf(closedIssueSnapshot)).toEqual({
       kind: 'closed-issues',
       reason: 'Tracked issue closed',
@@ -232,6 +241,7 @@ describe('session-cleanup helpers', () => {
       { url: glIssueUrl('10') },
       { url: ghIssueUrl('20') },
     ]);
+
     expect(split.unknown).toBe(0);
     expect(split.mergeRequests).toHaveLength(1);
     expect(split.issues).toHaveLength(2);
@@ -286,6 +296,7 @@ describe('session-cleanup helpers', () => {
         };
       },
     });
+
     expect(sessions.map((s) => s.id)).toEqual(['s1', 's2']);
     expect(calls).toEqual([
       { project: 'proj-1', parentID: null, archived: false, limit: 200 },
@@ -308,6 +319,7 @@ describe('session-cleanup helpers', () => {
         };
       },
     });
+
     expect(partial.map((s) => s.id)).toEqual(['s1']);
     expect(abortedCalls).toHaveLength(1);
   });
@@ -426,6 +438,7 @@ describe('cleanupCandidates & cleanupSessions', () => {
       ['error-mr', [{ url: mrUrl('4') }]],
       ['untargeted', []],
     ]);
+
     // Also add an explicit open issue on merged-with-open-issue to verify PR/MR precedence:
     targetsBySession.get('merged-with-open-issue')!.push({ url: glIssueUrl('11') });
 
@@ -652,6 +665,7 @@ describe('cleanupCandidates & cleanupSessions', () => {
       [{ url: mrUrl('1') }],
       async () => undefined,
     );
+
     expect(mergedLookup.lookup.cleanupReady).toEqual({
       kind: 'merged-requests',
       reason: 'MR merged',
@@ -662,6 +676,7 @@ describe('cleanupCandidates & cleanupSessions', () => {
       [{ url: glIssueUrl('10') }],
       async () => makeGlIssue(false),
     );
+
     expect(closedIssueLookup.lookup.cleanupReady).toEqual({
       kind: 'closed-issues',
       reason: 'Tracked issue closed',
@@ -671,6 +686,7 @@ describe('cleanupCandidates & cleanupSessions', () => {
   test('pruneForeignInboxSession prunes only when foreign instance is not active', async () => {
     const storage = new Map<string, unknown>();
     const inboxKey = `feedback-inbox/${encodeURIComponent('/repo-wt')}`;
+
     storage.set(inboxKey, {
       paused: false,
       items: [
@@ -736,6 +752,7 @@ describe('cleanupCandidates & cleanupSessions', () => {
       requestStates: async (project, numbers) => {
         mrBatches.push({ project: project.path, numbers });
         const map = new Map();
+
         for (const iid of numbers) {
           map.set(iid, {
             iid,
@@ -751,6 +768,7 @@ describe('cleanupCandidates & cleanupSessions', () => {
       issueStates: async (project, numbers) => {
         issueBatches.push({ project: project.path, numbers });
         const map = new Map();
+
         for (const iid of numbers) {
           map.set(iid, { iid, open: false });
         }
@@ -809,6 +827,7 @@ describe('cleanupCandidates & cleanupSessions', () => {
     const targetMap = new Map<string, readonly Target[]>(
       Array.from({ length: 30 }, (_, i) => [`mr-session-${i}`, [{ url: mrUrl(String(i + 1)) }]]),
     );
+
     targetMap.set('issue-session', [
       { url: glIssueUrl('10') },
       { url: ghIssueUrl('20', 'acme/app') },
@@ -904,6 +923,7 @@ describe('cleanupCandidates & cleanupSessions', () => {
       sessions.find((s) => s.id === 'mr-session-0')!,
     ];
     const cycleMap = new Map(targetMap);
+
     cycleMap.set('detached-fork', []);
     const archivedFallbackCalls: string[] = [];
     const cycleScan = await cleanupCandidates({
@@ -918,6 +938,7 @@ describe('cleanupCandidates & cleanupSessions', () => {
       storedTargetsMap: async () => cycleMap,
       pendingFeedbackCount: async () => 0,
     });
+
     expect(cycleScan.candidates.map((c) => c.sessionID).sort()).toEqual([
       'fork-from-archived',
       'hop-1',
@@ -927,6 +948,7 @@ describe('cleanupCandidates & cleanupSessions', () => {
     expect(archivedFallbackCalls).toEqual(['fork-from-archived']);
 
     const abortController = new AbortController();
+
     abortController.abort();
     const abortedScan = await cleanupCandidates({
       projectID: 'proj',
@@ -938,6 +960,7 @@ describe('cleanupCandidates & cleanupSessions', () => {
       storedTargetsMap: async () => targetMap,
       pendingFeedbackCount: async () => 0,
     });
+
     expect(abortedScan.candidates).toEqual([]);
   });
 
@@ -985,6 +1008,7 @@ describe('cleanupCandidates & cleanupSessions', () => {
       storedTargets: async () => [{ url: mrUrl('1') }],
       onSessionCleaned: async (id, directory) => void cleaned.push({ id, directory }),
     });
+
     expect(unsupportedFailure).toEqual({
       archived: [],
       alreadyArchived: [],
@@ -1009,6 +1033,7 @@ describe('cleanupCandidates & cleanupSessions', () => {
       storedTargets: async () => [{ url: mrUrl('1') }],
       onSessionCleaned: async (id, directory) => void cleaned.push({ id, directory }),
     });
+
     expect(delegated).toEqual({
       archived: [],
       alreadyArchived: [],
@@ -1033,6 +1058,7 @@ describe('cleanupCandidates & cleanupSessions', () => {
       storedTargets: async () => [{ url: mrUrl('1') }],
       onSessionCleaned: async (id, directory) => void cleaned.push({ id, directory }),
     });
+
     expect(finalized).toEqual({
       archived: ['s1'],
       alreadyArchived: [],
@@ -1082,6 +1108,7 @@ describe('cleanupCandidates & cleanupSessions', () => {
         onSessionCleaned: async () => {},
       },
     );
+
     expect(rejected.failed).toEqual([
       { sessionID: 'subagent', reason: 'Only root sessions can be cleaned up' },
       { sessionID: 'untargeted', reason: 'Session has no tracked PR or issue targets' },
@@ -1111,6 +1138,7 @@ describe('cleanupCandidates & cleanupSessions', () => {
       autoSafe: true,
       removable: true,
     };
+
     expect(formatWorktreeCleanupSubtitle(clean)).toBe('!1 merged · ready to remove');
     expect(worktreeNeedsForceConfirm(clean)).toBe(false);
 
@@ -1129,6 +1157,7 @@ describe('cleanupCandidates & cleanupSessions', () => {
       autoSafe: false,
       removable: true,
     };
+
     expect(formatWorktreeCleanupSubtitle(blocked)).toBe(
       '!2 merged · 2 uncommitted files · unpushed commits · 1 unarchived session',
     );
@@ -1147,6 +1176,7 @@ describe('cleanupCandidates & cleanupSessions', () => {
       reasons: ['superseded', 'dirty'],
       autoSafe: false,
     };
+
     expect(formatWorktreeCleanupSubtitle(superseded)).toBe('!3 superseded · 1 uncommitted file');
     expect(worktreeNeedsForceConfirm(superseded)).toBe(true);
 
@@ -1183,6 +1213,7 @@ describe('cleanupCandidates & cleanupSessions', () => {
       worktrees: [clean, blocked],
     };
     const afterSession = applySessionCleanupToScan(scan, ['s1'], ['/wt/a']);
+
     expect(afterSession.candidates.map((c) => c.sessionID)).toEqual(['s2']);
     expect(afterSession.worktrees).toEqual([
       expect.objectContaining({
@@ -1195,6 +1226,7 @@ describe('cleanupCandidates & cleanupSessions', () => {
 
     // Syncing scan state after worktree cleanup also removes archived sessions from candidates.
     const afterWorktree = applyWorktreeCleanupToScan(scan, ['/wt/b'], ['s1']);
+
     expect(afterWorktree.worktrees?.map((w) => w.directory)).toEqual(['/wt/a']);
     expect(afterWorktree.candidates.map((c) => c.sessionID)).toEqual(['s2']);
   });
@@ -1241,6 +1273,7 @@ describe('closedTargetUrls', () => {
       catalogStub(forge, 'gitlab'),
       '/repo',
     );
+
     // One batched call covers every target of the project.
     expect(requested).toEqual(['456', '789', '101']);
     expect(result).toEqual({ closed: [mr], unchecked: [nextMr] });
@@ -1253,6 +1286,7 @@ describe('closedTargetUrls', () => {
       },
     });
     const result = await closedTargetUrls([{ url: mr }], catalogStub(forge, 'gitlab'), '/repo');
+
     expect(result).toEqual({ closed: [], unchecked: [mr] });
   });
 
@@ -1266,6 +1300,7 @@ describe('closedTargetUrls', () => {
       catalogStub(forge, 'gitlab'),
       '/repo',
     );
+
     expect(result).toEqual({ closed: [issue], unchecked: [otherIssue] });
   });
 
@@ -1276,6 +1311,7 @@ describe('closedTargetUrls', () => {
       },
     });
     const result = await closedTargetUrls([{ url: issue }], catalogStub(forge, 'gitlab'), '/repo');
+
     expect(result).toEqual({ closed: [], unchecked: [issue] });
   });
 
@@ -1285,6 +1321,7 @@ describe('closedTargetUrls', () => {
       catalogStub(forgeStub({ issue: async () => undefined }), 'gitlab'),
       '/repo',
     );
+
     expect(misses).toEqual({ closed: [], unchecked: [issue] });
     const fails = await closedTargetUrls(
       [{ url: issue }],
@@ -1298,17 +1335,20 @@ describe('closedTargetUrls', () => {
       ),
       '/repo',
     );
+
     expect(fails).toEqual({ closed: [], unchecked: [issue] });
     const withoutIssue = await closedTargetUrls(
       [{ url: issue }],
       catalogStub(forgeStub({}), 'gitlab'),
       '/repo',
     );
+
     expect(withoutIssue).toEqual({ closed: [], unchecked: [issue] });
   });
 
   test('keeps every target when the checkout has no forge for the target host', async () => {
     const result = await closedTargetUrls([{ url: mr }], catalogStub(undefined, 'gitlab'), '/repo');
+
     expect(result).toEqual({ closed: [], unchecked: [mr] });
   });
 
@@ -1322,6 +1362,7 @@ describe('closedTargetUrls', () => {
       catalogStub(forge, 'gitlab'),
       '/repo',
     );
+
     expect(result).toEqual({ closed: [mr], unchecked: ['not-a-forge-url'] });
   });
 
@@ -1349,12 +1390,14 @@ describe('closedTargetUrls', () => {
       catalogStub(forge, 'gitlab'),
       '/repo',
     );
+
     expect(mrBatches).toEqual([25, 2]);
     expect(issueBatches).toEqual([25, 1]);
     expect(result.closed).toHaveLength(53);
     expect(result.unchecked).toEqual([]);
 
     const controller = new AbortController();
+
     controller.abort();
     const abortedCalls: string[] = [];
     const abortedForge = forgeStub({
@@ -1371,6 +1414,7 @@ describe('closedTargetUrls', () => {
         signal: controller.signal,
       },
     );
+
     expect(abortedCalls).toEqual([]);
     expect(aborted).toEqual({ closed: [], unchecked: [] });
   });

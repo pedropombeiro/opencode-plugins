@@ -35,6 +35,7 @@ function matchesChangeRequest(
     item.requesterID && requester.id
       ? requester.id === item.requesterID
       : !!item.reviewers?.some((name) => name.toLowerCase() === requester.username.toLowerCase());
+
   if (!accountMatch) return false;
   if (item.changeReviewID && requester.reviewID !== item.changeReviewID) return false;
 
@@ -64,6 +65,7 @@ export function settledFeedback(
       lookup?.kind === 'found'
         ? lookup.requests.find((entry) => entry.url === item.url)
         : undefined;
+
     if (!request) return false;
     if (request.state !== 'opened') return true;
 
@@ -78,11 +80,13 @@ export function settledFeedback(
 
   const request =
     lookup?.kind === 'found' ? lookup.requests.find((entry) => entry.url === item.url) : undefined;
+
   if (!request) return false;
   if (request.state !== 'opened') return true;
 
   if (item.kind === 'ready-to-merge') {
     const state = traitsOf(request).readyToMergeState?.(request);
+
     if (state !== undefined) return state !== (item.readyMode ?? 'auto-merge');
 
     return traitsOf(request).readyToMerge?.(request) === false;
@@ -102,6 +106,7 @@ export function settledFeedback(
 
   if (item.kind === 'merge-blocked') {
     const state = mergeBlockedState(request);
+
     return state !== undefined && state !== (item.mergeBlocker ?? 'threads');
   }
 
@@ -112,6 +117,7 @@ export function settledFeedback(
   }
 
   const pipeline = request.pipeline;
+
   return !!pipeline?.id && (pipeline.id !== item.pipeline || !pipelineFails(pipeline));
 }
 
@@ -122,13 +128,16 @@ export function feedbackProgress(
   if (item.kind) return undefined;
 
   const ids = commentIDsOf(item);
+
   if (!ids.length) return undefined;
 
   const byId = new Map(snapshot.comments.map((comment) => [comment.id, comment]));
   const threads = new Map<string, ReviewComment[]>();
   let standaloneComments = 0;
+
   for (const id of ids) {
     const comment = byId.get(id);
+
     // The fetch window may not include every comment in this batch.
     if (!comment) return undefined;
 
@@ -138,6 +147,7 @@ export function feedbackProgress(
     ) {
       const key = comment.discussionID ?? comment.id;
       const group = threads.get(key) ?? [];
+
       group.push(comment);
       threads.set(key, group);
     } else if (comment.resolvable === false) {
@@ -146,9 +156,11 @@ export function feedbackProgress(
   }
 
   const totalThreads = threads.size;
+
   if (totalThreads === 0) return undefined;
 
   let resolvedThreads = 0;
+
   for (const group of threads.values()) {
     if (group.every((comment) => comment.resolved)) resolvedThreads++;
   }
@@ -171,29 +183,36 @@ export function isWaitingForReviewer(
   if (!snapshot?.complete || !history?.complete) return false;
 
   const ids = commentIDsOf(item);
+
   if (!ids.length) return false;
 
   const byId = new Map(snapshot.comments.map((comment) => [comment.id, comment]));
   const matched: ReviewComment[] = [];
+
   for (const id of ids) {
     const comment = byId.get(id);
+
     if (!comment) return false;
 
     matched.push(comment);
   }
 
   const remaining = matched.filter((comment) => !comment.resolved);
+
   if (!remaining.length) return false;
   if (remaining.some((comment) => comment.bot)) return false;
 
   const outgoing = history.outgoing ?? [];
+
   if (!outgoing.length) return false;
 
   const viewerID = snapshot.viewerID ?? history.viewerID;
   const byDiscussion = new Map<string, ReviewComment[]>();
+
   for (const comment of snapshot.comments) {
     if (!comment.discussionID) continue;
     const group = byDiscussion.get(comment.discussionID) ?? [];
+
     group.push(comment);
     byDiscussion.set(comment.discussionID, group);
   }
@@ -201,6 +220,7 @@ export function isWaitingForReviewer(
   for (const comment of remaining) {
     const reviewer = comment.username.toLowerCase();
     let latestRequest: OutgoingReviewRequest | undefined;
+
     for (const candidate of outgoing) {
       if (
         candidate.reviewers.some((name) => name.toLowerCase() === reviewer) &&
@@ -215,6 +235,7 @@ export function isWaitingForReviewer(
 
     if (comment.discussionID) {
       const thread = byDiscussion.get(comment.discussionID) ?? [];
+
       for (const reply of thread) {
         if (viewerID !== undefined && reply.authorID === viewerID) continue;
         if (reply.order > latestRequest.order || reply.editedAt > latestRequest.at) return false;
@@ -236,12 +257,14 @@ export function resolvedFeedback(url: string, snapshot: FeedbackSnapshot) {
   const resolved = new Set(
     snapshot.comments.filter((comment) => comment.resolved).map((comment) => comment.id),
   );
+
   return (item: FeedbackItem): boolean => {
     // A review request's comments are context, which stays useful once the
     // author resolves their threads.
     if (!snapshot.complete || item.url !== url || isReviewRequest(item)) return false;
 
     const ids = commentIDsOf(item);
+
     return ids.length > 0 && ids.every((id) => resolved.has(id));
   };
 }
@@ -261,6 +284,7 @@ export function closedFeedback(lookup: Lookup) {
           .map((request) => request.url)
       : [],
   );
+
   return (item: FeedbackItem) =>
     item.kind !== 'merged' &&
     closed.has(item.url) &&

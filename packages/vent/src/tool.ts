@@ -85,6 +85,7 @@ function summarizeDestinationOption(name: string, config: DestinationConfig): st
 
 function buildDestinationSchema(destinations?: Record<string, DestinationConfig>) {
   const entries = Object.entries(destinations ?? {});
+
   if (entries.length === 0) {
     return {
       type: 'string',
@@ -97,6 +98,7 @@ function buildDestinationSchema(destinations?: Record<string, DestinationConfig>
   const summary = entries
     .map(([name, config]) => summarizeDestinationOption(name, config))
     .join(', ');
+
   return {
     type: 'string',
     enum: names,
@@ -208,6 +210,7 @@ function optionalString(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
 
   const trimmed = value.trim();
+
   return trimmed ? trimmed : undefined;
 }
 
@@ -228,6 +231,7 @@ function optionalStringArray(value: unknown): string[] | undefined {
   const items = value
     .map((item) => optionalString(item))
     .filter((item): item is string => item !== undefined);
+
   return items.length > 0 ? items : undefined;
 }
 
@@ -253,6 +257,7 @@ export function parseVentInput(raw: unknown): VentInput {
     optionalString(record.unrelatedReason) ?? optionalString(record.localReason);
   const onClosedMatch = optionalClosedMatchAction(record.onClosedMatch);
   const closedMatchUrl = optionalString(record.closedMatchUrl);
+
   if (closedMatchUrl && !onClosedMatch) {
     throw new Error('`closedMatchUrl` requires `onClosedMatch`.');
   }
@@ -351,6 +356,7 @@ export function formatVentResult(result: VentResult): string {
   switch (result.action) {
     case 'commented': {
       const score = result.matchScore === undefined ? '' : ` (similarity ${result.matchScore})`;
+
       lines.push(
         `Recorded new occurrence on existing ${result.destinationType} entry "${result.matchedTitle ?? result.title}"${score}: ${target}`,
       );
@@ -364,6 +370,7 @@ export function formatVentResult(result: VentResult): string {
       break;
     case 'closed-match': {
       const score = result.matchScore === undefined ? '' : ` (similarity ${result.matchScore})`;
+
       lines.push(
         `Found a similar closed ${result.destinationType} issue "${result.matchedTitle}"${score}: ${target}`,
       );
@@ -417,6 +424,7 @@ export async function executeVent(
           needBranch: runtime.branch === undefined,
         })
       : {};
+
   runtime.signal?.throwIfAborted();
 
   const rawRemote = runtime.remote ?? git.remote;
@@ -448,6 +456,7 @@ export async function executeVent(
     !(input.labels ?? []).some((label) => label.startsWith('repo::'))
   ) {
     const scope = repoScopeLabel(selected.config, remote);
+
     if (scope) {
       input = { ...input, labels: [...(input.labels ?? []), scope] };
     }

@@ -89,6 +89,7 @@ const link = (request: ReviewRequest): Segment => ({
 
 function ci(request: ReviewRequest): Segment {
   const tone = pipelineTone(request.pipeline);
+
   if (!request.pipeline) return { text: `no ${traitsOf(request).ci}`, compact: 'no CI', tone };
 
   return {
@@ -110,6 +111,7 @@ function targetsSummary(requests: ReviewRequest[]): Segment[] {
   const open = requests.filter((request) => request.state === 'opened');
   const segments: Segment[] = [{ text: count, tone: 'muted', essential: true }];
   const reviewing = open.filter((request) => automatedReview(request)?.state === 'running').length;
+
   if (reviewing)
     segments.push({
       text: `🤖 ${reviewing} reviewing`,
@@ -118,9 +120,11 @@ function targetsSummary(requests: ReviewRequest[]): Segment[] {
       essential: true,
     });
   const failing = open.filter((request) => pipelineTone(request.pipeline) === 'error').length;
+
   if (failing)
     segments.push({ text: `${failing} CI failed`, compact: `CI ✗ ${failing}`, tone: 'error' });
   const conflicts = open.filter((request) => request.conflicts).length;
+
   if (conflicts)
     segments.push({ text: plural(conflicts, 'conflict'), tone: 'error', essential: true });
   const blockers = open.map(mergeBlockedReason);
@@ -132,6 +136,7 @@ function targetsSummary(requests: ReviewRequest[]): Segment[] {
   const mergeReady = readyStates.filter((state) => state === 'merge').length;
   const maintainerReady = readyStates.filter((state) => state === 'maintainer-merge').length;
   const autoMergeReady = readyStates.filter((state) => state === 'auto-merge').length;
+
   if (threadBlocked)
     segments.push({
       text: `${threadBlocked} ${threadBlocked === 1 ? 'needs' : 'need'} threads resolved`,
@@ -166,10 +171,13 @@ function targetsSummary(requests: ReviewRequest[]): Segment[] {
   const approved = open.filter(
     (request) => request.approved && request.awaitingReviewers.length === 0,
   ).length;
+
   if (approved) segments.push({ text: `${approved} approved`, tone: 'success' });
   const merged = requests.filter((request) => request.state === 'merged').length;
+
   if (merged) segments.push({ text: `${merged} merged`, tone: 'success' });
   const closed = requests.length - open.length - merged;
+
   if (closed) segments.push({ text: `${closed} closed`, tone: 'muted' });
   return segments;
 }
@@ -177,11 +185,13 @@ function targetsSummary(requests: ReviewRequest[]): Segment[] {
 export function footerSegments(snapshot: Snapshot, defaultForge?: ForgeKind): Segment[] {
   const { lookup, error } = snapshot;
   const stale: Segment[] = error ? [{ text: 'stale', tone: 'warning', essential: true }] : [];
+
   // Without a PR/MR to show, only explicit PR/MR targets warn. A failed
   // branch lookup, such as in a new session, may concern no PR/MR at all;
   // /forge-status still explains it.
   if (!lookup || lookup.kind === 'none' || lookup.requests.length === 0) {
     const noun = requestNoun(snapshotForge(snapshot, defaultForge));
+
     return snapshot.targeted && (error || lookup?.explicitTarget)
       ? [{ text: `${noun} status unavailable`, tone: 'warning' }]
       : [];
@@ -196,10 +206,12 @@ export function footerSegments(snapshot: Snapshot, defaultForge?: ForgeKind): Se
   }
 
   const requests = lookup.requests;
+
   if (lookup.explicitTarget && requests.length > 1) return [...targetsSummary(requests), ...stale];
 
   if (requests.length > 1) {
     const noun = traitsOf(requests[0]).noun;
+
     return [
       ...requests.map(link),
       {
@@ -211,6 +223,7 @@ export function footerSegments(snapshot: Snapshot, defaultForge?: ForgeKind): Se
   }
 
   const [request] = requests;
+
   if (request.state !== 'opened') {
     return [
       link(request),
@@ -225,9 +238,11 @@ export function footerSegments(snapshot: Snapshot, defaultForge?: ForgeKind): Se
 
   const segments = [link(request), ci(request)];
   const nextStep = mergeNextStep(request);
+
   if (nextStep) segments.push(nextStep);
   if (request.unresolvedThreads > 0 || !request.threadsComplete) {
     const text = threadsText(request);
+
     segments.push({ text, compact: text.replace('unresolved ', ''), tone: 'warning' });
   }
 
@@ -239,6 +254,7 @@ export function footerSegments(snapshot: Snapshot, defaultForge?: ForgeKind): Se
   if (request.conflicts) segments.push({ text: 'conflicts', tone: 'error', essential: true });
   if (!request.conflictsKnown) segments.push({ text: 'mergeability unknown', tone: 'muted' });
   const reviewIndicators = traitsOf(request).reviewIndicators;
+
   if (reviewIndicators) segments.push(...reviewIndicators(request));
   else if (request.awaitingReviewers.length)
     segments.push({ text: awaitingText(request.awaitingReviewers), tone: 'muted' });
@@ -255,24 +271,29 @@ export function responsiveFooterSegments(
   defaultForge?: ForgeKind,
 ): Segment[] {
   const full = footerSegments(snapshot, defaultForge);
+
   if (segmentsWidth(full) <= width) return full;
 
   const compact = full.map((segment): Segment => ({
     ...segment,
     text: segment.compact ?? segment.text,
   }));
+
   if (segmentsWidth(compact) <= width) return compact;
 
   const trimmed = compact.filter((segment) => !segment.optional);
+
   if (segmentsWidth(trimmed) <= width) return trimmed;
 
   const minimal = compact.filter((segment) => segment.essential);
+
   if (segmentsWidth(minimal) <= width) return minimal;
 
   // Keep the PR/MR link first, then add only complete indicators that fit.
   if (minimal[0] && segmentsWidth([minimal[0]]) > width) return [];
 
   const fitted: Segment[] = [];
+
   for (const segment of minimal) {
     if (segmentsWidth([...fitted, segment]) <= width) fitted.push(segment);
   }
@@ -310,6 +331,7 @@ function describe(
     ...traits.details(request),
   ];
   const review = automatedReview(request);
+
   if (review) lines.push(`${review.name} review: ${review.label}`);
   if (request.awaitingReviewers.length) {
     lines.push(
@@ -350,11 +372,13 @@ export function detailsMessage(
     lines.push(`No ${noun} lookup: ${lookup.reason}.`);
   } else {
     const { repository, sessionTarget, requests } = lookup;
+
     if (repository) {
       const branch =
         repository.branch === repository.sourceBranch
           ? repository.branch
           : `${repository.branch} (pushes to ${repository.sourceBranch})`;
+
       lines.push(`Branch: ${branch} in ${repository.source.path}`);
       if (requests.length === 0) lines.push('', `No open ${noun} for this branch.`);
     } else if (sessionTarget) {

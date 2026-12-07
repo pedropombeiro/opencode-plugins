@@ -31,6 +31,7 @@ describe('feedback inbox', () => {
         changed: () => {},
       });
     const inbox = open();
+
     expect((await inbox.list()).paused).toBe(true);
     await inbox.pause(false);
     const item = {
@@ -41,11 +42,14 @@ describe('feedback inbox', () => {
       links: [],
       at: 1,
     };
+
     await recordAndDeliver(inbox, item);
     const shown = (await inbox.list()).items.map((entry) => entry.id);
+
     await recordAndDeliver(inbox, { ...item, id: 'new' });
     await inbox.markRead(shown);
     const state = await open().list();
+
     expect(state.paused).toBe(false);
     expect(state.items.map((entry) => [entry.id, !!entry.read])).toEqual([
       ['new', false],
@@ -66,12 +70,14 @@ describe('feedback inbox', () => {
       items: [item('a', 'one'), item('b', 'one'), item('c', 'two')],
       paused: false,
     };
+
     expect(feedbackFooter(state, 'one')).toBe('📥 2');
     expect(feedbackFooter(state, 'two')).toBe('📥 1');
     expect(feedbackFooter(state, 'other')).toBeUndefined();
     // A new session has no ID until its first message.
     expect(feedbackFooter(state, undefined)).toBeUndefined();
     const paused = { ...state, paused: true };
+
     expect(feedbackFooter(paused, 'one')).toBe('📥 2 (paused)');
     expect(feedbackFooter(paused, 'other')).toBeUndefined();
     expect(sessionItems(state, 'one').map((entry) => entry.id)).toEqual(['a', 'b']);
@@ -100,6 +106,7 @@ describe('feedback inbox', () => {
         steps.push('summary');
       },
     });
+
     await recordAndDeliver(inbox, {
       id: 'one',
       sessionID: 's',
@@ -126,6 +133,7 @@ describe('feedback inbox', () => {
         return true;
       },
     });
+
     await recordAndDeliver(inbox, {
       id: 'one',
       sessionID: 's',
@@ -146,6 +154,7 @@ describe('feedback inbox', () => {
       url,
       links: [`${url}#note_7`, `${url}#note_8`, url, 'https://evil.example/#note_9'],
     });
+
     expect(options.map((option) => option.value)).toEqual([`${url}#note_7`, `${url}#note_8`, url]);
     expect(options[0].title).toBe('Comment 1 of 2 (#note_7)');
     expect(options.at(-1)?.title).toBe('MR overview');
@@ -155,22 +164,27 @@ describe('feedback inbox', () => {
       { title: 'MR overview', description: url, value: url },
     ]);
     const prUrl = 'https://github.com/o/r/pull/42';
+
     expect(linkOptions({ url: prUrl, links: [prUrl] })).toEqual([
       { title: 'PR overview', description: prUrl, value: prUrl },
     ]);
     const unknownUrl = 'https://custom.example/item/1';
+
     expect(linkOptions({ url: unknownUrl, links: [unknownUrl] })).toEqual([
       { title: 'PR/MR overview', description: unknownUrl, value: unknownUrl },
     ]);
     // The PR/MR's own link passes the same filter as comment links.
     const insecure = 'http://gitlab.com/g/p/-/merge_requests/1';
+
     expect(linkOptions({ url: insecure, links: [`${insecure}#note_7`] })).toEqual([]);
     expect(linkOptions({ url: 'javascript:alert(1)', links: [] })).toEqual([]);
     const credentials = 'https://user:pass@gitlab.com/g/p/-/merge_requests/1';
+
     expect(linkOptions({ url: credentials, links: [] })).toEqual([]);
   });
   test('labels the links of a failed-job update as jobs', () => {
     const url = 'https://gitlab.com/g/p/-/merge_requests/1';
+
     expect(
       linkOptions({ url, kind: 'ci-failed', links: ['https://gitlab.com/g/p/-/jobs/9', url] }).map(
         (option) => option.title,
@@ -181,12 +195,14 @@ describe('feedback inbox', () => {
   test('offers the issue link before the MR overview', () => {
     const url = 'https://gitlab.com/g/p/-/merge_requests/1';
     const issue = 'https://gitlab.com/g/p/-/issues/9';
+
     expect(linkOptions({ url, kind: 'issue-outdated', links: [issue, url] })).toEqual([
       { title: 'Issue', description: issue, value: issue },
       { title: 'MR overview', description: url, value: url },
     ]);
     const pr = 'https://github.com/acme/app/pull/42';
     const ghIssue = 'https://github.com/acme/platform/issues/9';
+
     expect(linkOptions({ url: pr, kind: 'issue-outdated', links: [ghIssue, pr] })).toEqual([
       { title: 'Issue', description: ghIssue, value: ghIssue },
       { title: 'PR overview', description: pr, value: pr },
@@ -196,6 +212,7 @@ describe('feedback inbox', () => {
   test("labels an update with its newest comment's time, or its detection time without comments", () => {
     const at = Date.UTC(2026, 9, 28, 14, 31);
     const postedAt = Date.UTC(2026, 9, 28, 14, 25);
+
     expect(feedbackTime({ at, postedAt })).toBe(`Latest comment: ${formatTime(postedAt)}`);
     expect(feedbackTime({ at })).toBe(`Detected: ${formatTime(at)}`);
     expect(formatTime(postedAt)).toContain('2026');
@@ -226,6 +243,7 @@ describe('feedback inbox', () => {
       at: 1,
     };
     const inbox = createFeedbackInbox(options);
+
     await expect(recordAndDeliver(inbox, item)).rejects.toThrow('session unavailable');
     expect((await inbox.list()).items).toEqual([item]);
     await inbox.pause(true);
@@ -252,6 +270,7 @@ describe('feedback inbox', () => {
       ...(delivery ? { delivery } : {}),
       at: 1,
     });
+
     state = {
       paused: false,
       items: [update('broken', 'summary'), update('ok', 'summary'), update('old')],
@@ -265,6 +284,7 @@ describe('feedback inbox', () => {
         if (item.id === 'broken') throw new Error('deleted session');
       },
     });
+
     await expect(inbox.notifyPending()).rejects.toThrow('deleted session');
     await expect(inbox.notifyPending()).rejects.toThrow('deleted session');
     // The failing update doesn't hold the next one back, and the update
@@ -292,6 +312,7 @@ describe('feedback inbox', () => {
       delivery: 'summary',
       at: 0,
     };
+
     await recordAndDeliver(inbox, item);
     expect(delivered).toEqual([]);
     expect((await inbox.list()).items[0].notifiedAt).toBeUndefined();
@@ -325,12 +346,14 @@ describe('feedback inbox', () => {
       at: 0,
     });
     const adding = recordAndDeliver(inbox, update('slow'));
+
     await Bun.sleep(0);
     expect(sent).toEqual(['slow']);
     // Reads and changes don't wait for the delivery.
     expect((await inbox.list()).items.map((item) => item.id)).toEqual(['slow']);
     await recordAndDeliver(inbox, { ...update('other'), delivery: undefined });
     const retries = Promise.all([inbox.notifyPending(), inbox.notifyPending()]);
+
     await Bun.sleep(0);
     expect(sent).toEqual(['slow']);
     release();
@@ -361,8 +384,10 @@ describe('feedback inbox', () => {
       delivery: 'summary',
       at: 0,
     });
+
     for (const id of ['kept', 'dismissed']) {
       const { delivery } = await inbox.record(update(id));
+
       await expect(delivery).rejects.toThrow('unavailable');
     }
 
@@ -398,11 +423,13 @@ describe('feedback inbox', () => {
       changed: () => {},
       notify: async (item) => void sent.push(item.id),
     });
+
     await inbox.pause(true);
     await inbox.notifyPending();
     expect(sent).toEqual([]);
     await inbox.pause(false);
     const pending = inbox.notifyPending();
+
     await inbox.acknowledge('a');
     await pending;
     expect(sent).toEqual([]);
@@ -426,6 +453,7 @@ describe('feedback inbox', () => {
       at: 0,
     });
     const same = (next: FeedbackItem) => (entry: FeedbackItem) => entry.pipeline === next.pipeline;
+
     await recordAndDeliver(inbox, item('a', 'p1'));
     await recordAndDeliver(inbox, item('other', 'p2'));
     await recordAndDeliver(inbox, item('b', 'p1'), same(item('b', 'p1')));
@@ -437,6 +465,7 @@ describe('feedback inbox', () => {
 
   test('opens only HTTPS links on the target origin without embedded credentials', () => {
     const url = 'https://gitlab.com/g/p/-/merge_requests/1';
+
     expect(
       feedbackLinks({
         url,
@@ -471,6 +500,7 @@ describe('feedback inbox', () => {
       links: [],
       at: 1,
     };
+
     await Promise.all([
       recordAndDeliver(inbox, item),
       recordAndDeliver(inbox, { ...item, id: 'b' }),
@@ -497,6 +527,7 @@ describe('feedback inbox', () => {
         throw new Error('must not emit');
       },
     });
+
     await expect(inbox.pause(true)).rejects.toThrow('disk full');
     expect(await inbox.list()).toEqual({ items: [], paused: false });
   });
@@ -521,12 +552,14 @@ describe('feedback inbox', () => {
     });
 
     const first = await inbox.record(approval('pending-outbox-event'));
+
     expect(first.recorded).toBe(true);
     await inbox.acknowledge('pending-outbox-event');
 
     // Insert 510 intervening approval events and retire each of them cleanly.
     for (let i = 0; i < 510; i++) {
       const id = `other-${i}`;
+
       await inbox.record(approval(id));
       await inbox.acknowledge(id);
       await inbox.releaseReceipts([id]);
@@ -534,6 +567,7 @@ describe('feedback inbox', () => {
 
     // The unreleased receipt for `pending-outbox-event` still prevents replay.
     const replay = await inbox.record(approval('pending-outbox-event'));
+
     expect(replay.recorded).toBe(false);
     expect((await inbox.list()).items).toEqual([]);
 
@@ -551,6 +585,7 @@ describe('feedback inbox', () => {
     };
     const humanApprovalComment = { humanApprovalOnly: true };
     const reviewComment = {};
+
     expect(canActOnFeedback(humanApproval)).toBe(false);
     expect(canActOnFeedback(humanApprovalComment)).toBe(false);
     expect(
@@ -578,6 +613,7 @@ describe('feedback inbox', () => {
       { kind: 'merge-blocked', mergeBlocker: 'threads', canAct: false },
       { kind: 'merge-blocked', mergeBlocker: 'rebase' },
     ] as const;
+
     expect(listAllowsAct(items)).toBe(false);
     expect(items.map(canReviewBlockingThreads)).toEqual([false, true, false, false]);
   });
@@ -605,6 +641,7 @@ describe('feedback inbox', () => {
     await inbox.acknowledge('orphan-old');
     // Startup housekeeping snapshots existing receipts before scanning outbox.
     const known = new Set(await inbox.receipts());
+
     // Concurrent observation records a brand-new approval and user acknowledges it before outbox removes it.
     await inbox.record(approval('concurrent-new'));
     await inbox.acknowledge('concurrent-new');
@@ -633,14 +670,17 @@ describe('feedback inbox', () => {
       ...(read ? { read } : {}),
       at: 0,
     });
+
     await inbox.record(item('read-1', true));
     await inbox.record(item('read-2', true));
     await inbox.record(item('unread-1'));
     const displayedReadIDs = ['read-1', 'read-2'];
+
     // New read/unread item arrives before confirmation completes.
     await inbox.record(item('concurrent-read', true));
     changes = 0;
     const updated = await inbox.acknowledgeMany(displayedReadIDs);
+
     expect(changes).toBe(1);
     expect(updated.items.map((entry) => entry.id)).toEqual(['concurrent-read', 'unread-1']);
     // Calling with IDs already absent does not write or fire changed.
@@ -668,6 +708,7 @@ describe('feedback inbox', () => {
       at: 0,
       ...extra,
     });
+
     expect(
       feedbackFooter(
         { items: [base('1', { waitingForReviewer: true }), base('2')], paused: false },

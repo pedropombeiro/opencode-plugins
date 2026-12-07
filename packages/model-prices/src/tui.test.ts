@@ -42,6 +42,7 @@ describe('createModelPricesPlugin', () => {
   test('shows Duo credits for gitlab/* models and USD token prices for non-Duo models', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'model-prices-tui-'));
     const cachePath = join(dir, 'duo-credits.json');
+
     try {
       let resolveDocs!: (value: string | undefined) => void;
       const docsPromise = new Promise<string | undefined>((resolve) => {
@@ -146,6 +147,7 @@ describe('createModelPricesPlugin', () => {
 
       // Missing model/provider does nothing.
       const countBeforeEmpty = toasts.length;
+
       current = undefined;
       effect!();
       expect(toasts.length).toBe(countBeforeEmpty);
@@ -173,6 +175,7 @@ describe('createModelPricesPlugin', () => {
 
       // Variant-only change (same providerID/modelID) does not re-toast.
       const countBefore = toasts.length;
+
       effect!();
       expect(toasts.length).toBe(countBefore);
 
@@ -216,6 +219,7 @@ describe('createModelPricesPlugin', () => {
   test('prefers model.id over model.modelID for alias variants', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'model-prices-alias-'));
     const cachePath = join(dir, 'duo-credits.json');
+
     try {
       let effect: (() => void) | undefined;
       const plugin = createModelPricesPlugin({
@@ -295,6 +299,7 @@ describe('createModelPricesPlugin', () => {
   test('re-toasts pricing once model list syncs after missing initial lookup', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'model-prices-sync-'));
     const cachePath = join(dir, 'duo-credits.json');
+
     try {
       let effect: (() => void) | undefined;
       const plugin = createModelPricesPlugin({

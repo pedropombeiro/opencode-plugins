@@ -17,6 +17,7 @@ describe('file destination', () => {
       sampleMetadata,
       { threshold: 0.45 },
     );
+
     expect(first.action).toBe('created');
 
     const secondInput: VentInput = {
@@ -31,6 +32,7 @@ describe('file destination', () => {
       sampleMetadata,
       { threshold: 0.45 },
     );
+
     expect(second.action).toBe('created');
 
     const recurring = await ventToFile(
@@ -48,11 +50,13 @@ describe('file destination', () => {
       },
       { threshold: 0.45 },
     );
+
     expect(recurring.action).toBe('commented');
     expect(recurring.matchedTitle).toBe(sampleInput.title);
 
     const content = await readFile(targetPath, 'utf8');
     const sections = parseMarkdownSections(content);
+
     expect(sections.map((section) => section.title)).toEqual([
       sampleInput.title,
       secondInput.title,
@@ -113,6 +117,7 @@ describe('file destination', () => {
 
     const content = await readFile(targetPath, 'utf8');
     const sections = parseMarkdownSections(content);
+
     expect(sections.map((section) => section.title)).toEqual([
       'First concurrent friction',
       'Second unrelated timeout issue',
@@ -137,6 +142,7 @@ describe('file destination', () => {
     ].join('\n');
 
     const sections = parseMarkdownSections(markdown);
+
     expect(sections.map((section) => section.title)).toEqual([
       'Real section',
       'Second real section',
@@ -145,6 +151,7 @@ describe('file destination', () => {
     const dir = await makeTempDir();
     const targetPath = join(dir, 'aborted.md');
     const controller = new AbortController();
+
     controller.abort();
 
     await expect(

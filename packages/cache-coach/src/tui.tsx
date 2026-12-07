@@ -43,8 +43,10 @@ export default {
       settings,
       selectedModel(sessionID) {
         const route = context.ui.router.current();
+
         if (route.type === 'session' && route.sessionID === sessionID) {
           const current = context.ui.model.current();
+
           if (current) return { providerID: current.providerID, id: current.modelID };
         }
 
@@ -52,10 +54,12 @@ export default {
       },
       startedAt(sessionID, id) {
         const start = starts[sessionID];
+
         return start?.id === id ? start.at : undefined;
       },
       startedModel(sessionID, id) {
         const start = starts[sessionID];
+
         return start?.id === id ? start.model : undefined;
       },
     });
@@ -80,6 +84,7 @@ export default {
 
     const clock = setInterval(() => {
       const time = Date.now();
+
       setNow(time);
       notices.check(time);
     }, 1000);
@@ -106,11 +111,13 @@ export default {
     function CacheDialog(props: { sessionID: string }) {
       const [height, setHeight] = createSignal(context.renderer.height);
       const onResize = () => setHeight(context.renderer.height);
+
       context.renderer.on('resize', onResize);
       onCleanup(() => context.renderer.off('resize', onResize));
 
       const lines = createMemo(() => coach.describe(props.sessionID, now()));
       const close = () => context.ui.dialog.clear();
+
       context.keymap.layer(() => ({
         mode: 'modal',
         commands: [{ bind: 'return', title: 'Close prompt cache details', run: close }],
@@ -138,6 +145,7 @@ export default {
 
                 const label = /^([^:]+:)(?: |$)/.exec(line)?.[1];
                 let status = context.theme.text.base;
+
                 if (line.startsWith('Cache: ')) {
                   if (line.includes('cold')) status = color('warning');
                   else if (line.includes('likely warm')) status = color('success');
@@ -159,6 +167,7 @@ export default {
     function showDetails(sessionID?: string) {
       const route = context.ui.router.current();
       const id = sessionID ?? (route.type === 'session' ? route.sessionID : undefined);
+
       if (!id) {
         context.ui.toast.show({ message: 'Open a session to see its cache', variant: 'info' });
         return;
@@ -170,6 +179,7 @@ export default {
 
     function showTip(sessionID: string, tip: Tip | undefined) {
       const shown = gate.take(sessionID, tip);
+
       if (!shown) return;
 
       context.ui.toast.show({
@@ -188,8 +198,10 @@ export default {
         if (!props.sessionID) return undefined;
 
         const value = coach.view(props.sessionID, now());
+
         return value.indicator;
       });
+
       return (
         <Show when={current()}>
           {(value: () => CacheIndicator) => (
@@ -208,6 +220,7 @@ export default {
 
     function ExpiryBanner(props: { sessionID: string }) {
       const banner = () => banners[props.sessionID];
+
       return (
         <Show when={banner()}>
           {(value: () => Notice) => (
@@ -261,6 +274,7 @@ export default {
           const route = context.ui.router.current();
           const current = context.ui.model.current();
           const sessionID = route.type === 'session' ? route.sessionID : undefined;
+
           untrack(() => watchSwitch(sessionID, current));
         });
         context.keymap.layer(() => ({
@@ -284,6 +298,7 @@ export default {
       context.data.on('config.updated', coach.configUpdated),
       context.data.on('session.step.started', (event) => {
         const { sessionID, assistantMessageID, model } = event.data;
+
         coach.prepare(sessionID);
         notices.set(sessionID, undefined);
         clearBanner(sessionID);
@@ -293,6 +308,7 @@ export default {
       }),
       context.data.on('session.step.ended', (event) => {
         const result = coach.stepEnded(event.data, shows(event));
+
         if (!result) return;
 
         notices.set(event.data.sessionID, result.notice);

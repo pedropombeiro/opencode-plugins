@@ -25,18 +25,22 @@ export function modelSwitchTip(input: {
   minCost: number;
 }): Tip | undefined {
   const { tokens, from, to } = input;
+
   if (tokens < input.minTokens) return undefined;
 
   const size = `~${formatTokens(tokens)} tokens`;
   const move = to.price && usd(tokens, to.price.write);
+
   if (input.warm) {
     const stay = from.price && usd(tokens, from.price.read);
+
     if (move !== undefined && stay !== undefined && move - stay < input.minCost) return undefined;
 
     const costs =
       move !== undefined && stay !== undefined
         ? ` (${aboutUsd(move)}). Staying on ${from.name} reads them from its cache (${aboutUsd(stay)})`
         : `. Staying on ${from.name} reads them from its cache instead`;
+
     return {
       key: 'model-switch',
       title: 'This model switch rewrites the cache',
@@ -46,6 +50,7 @@ export function modelSwitchTip(input: {
   }
 
   const stay = from.price && usd(tokens, from.price.write);
+
   if (stay === undefined) return undefined;
 
   const cheaper =
@@ -53,9 +58,11 @@ export function modelSwitchTip(input: {
     (move !== undefined && stay - move >= input.minCost
       ? { name: to.name, cost: move }
       : undefined);
+
   if (!cheaper) return undefined;
 
   const costs = `${move === undefined ? '' : `${aboutUsd(move)} on ${to.name}, `}${aboutUsd(stay)} on ${from.name}`;
+
   return {
     key: 'model-switch-cold',
     title: 'The cache already expired',
@@ -76,6 +83,7 @@ export function automaticCompactionTip(
     remaining > 0
       ? `About ${formatTokens(remaining)} tokens remain before automatic compaction.`
       : 'This session has reached the estimated automatic compaction threshold.';
+
   return {
     key: 'automatic-compaction',
     title: 'Approaching automatic compaction',
@@ -92,6 +100,7 @@ export function contextCeilingTip(input: {
   price?: Price;
 }): Tip | undefined {
   const { tokens, ceiling, price } = input;
+
   if (ceiling.tokens <= 0 || tokens < ceiling.tokens * input.ratio) return undefined;
 
   const costs = price
@@ -101,6 +110,7 @@ export function contextCeilingTip(input: {
     ceiling.reason === 'price'
       ? `~${formatTokens(tokens)} tokens, and this model charges a higher price for prompts over ${formatTokens(ceiling.tokens)} tokens`
       : `~${formatTokens(tokens)} of ${formatTokens(ceiling.tokens)} tokens`;
+
   return {
     key: 'context-limit',
     title: ceiling.reason === 'price' ? 'Close to a higher price' : 'Close to the context limit',
@@ -116,11 +126,13 @@ export function largeOutputTip(input: {
   price?: Price;
 }): Tip | undefined {
   const { tool, tokens, price } = input;
+
   if (tokens < input.threshold) return undefined;
 
   const cost = price
     ? `, adding ${aboutUsd(usd(tokens, price.read))} to each request as cache reads`
     : '';
+
   return {
     key: `large-output:${tool}`,
     title: 'Large tool output',
@@ -141,15 +153,18 @@ export function warmingTip(input: {
   price?: Price;
 }): Tip | undefined {
   const { gap, written, price } = input;
+
   if (gap <= input.ttl || gap >= input.warming.duration) return undefined;
   if (input.prompt < input.minTokens || written < input.prompt / 2) return undefined;
 
   const rewrite = price && usd(written, price.write);
+
   if (rewrite !== undefined && rewrite < input.minCost) return undefined;
 
   const minutes = Math.round(gap / 60_000);
   const away = `${minutes} minute${minutes === 1 ? '' : 's'}`;
   const cost = rewrite === undefined ? '' : ` (${aboutUsd(rewrite)})`;
+
   return {
     key: 'warming',
     title: "Warming didn't keep the cache",
@@ -176,6 +191,7 @@ export function healthTip(finding: Finding, model: string): Tip | undefined {
   if (finding.type === 'low') return undefined;
 
   const { record } = finding;
+
   if (finding.type === 'recovered') {
     if (!finding.notified) return undefined;
 
@@ -192,6 +208,7 @@ export function healthTip(finding: Finding, model: string): Tip | undefined {
     finding.baseline === undefined
       ? ''
       : `, down from ${formatShare(finding.baseline)} earlier in this session`;
+
   return {
     key: `cache-health:${finding.key}:${record.opened}`,
     title: 'Cache reuse still low',
@@ -203,6 +220,7 @@ export function healthTip(finding: Finding, model: string): Tip | undefined {
 
 export function healthLines(status: Status, summary: Summary): string[] {
   const lines: string[] = [];
+
   switch (status.kind) {
     case 'waiting':
       lines.push('Cache health: waiting for more requests on this model');
@@ -215,6 +233,7 @@ export function healthLines(status: Status, summary: Summary): string[] {
     case 'low': {
       const earlier =
         status.baseline === undefined ? '' : `, down from ${formatShare(status.baseline)}`;
+
       lines.push(
         `Cache health: reuse unexpectedly low, ${formatShare(status.window.share)} of ${formatTokens(status.window.input)} input tokens read from the cache across the last ${status.window.requests} requests${earlier}`,
       );
@@ -223,17 +242,21 @@ export function healthLines(status: Status, summary: Summary): string[] {
   }
 
   const { last } = summary;
+
   if (!last) return lines;
 
   const count = (value: number) => `${value} ${value === 1 ? 'incident' : 'incidents'}`;
+
   if (summary.incidents) {
     const ongoing = summary.open ? `, ${summary.open} ongoing` : '';
+
     lines.push(
       `Cache misses this session: ${count(summary.incidents)}${ongoing}. In total, ${missed(summary.lost, summary.extra)}.`,
     );
   }
 
   const assumed = last.assumed ? ', assumed' : '';
+
   lines.push(
     `Last incident on ${last.key}: ${last.requests} requests, ${last.open ? 'ongoing' : 'ended'}${assumed}. In most of the missed requests, ${patternOf(last)}.`,
   );

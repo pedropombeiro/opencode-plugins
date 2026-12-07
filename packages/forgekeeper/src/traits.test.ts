@@ -125,6 +125,7 @@ describe('forge traits', () => {
       unresolvedThreads: 1,
       mergeStatus: 'DISCUSSIONS_NOT_RESOLVED',
     };
+
     expect(mergeBlockedReason(blocked)).toBe('threads');
     expect(
       mergeBlockedReason({ ...blocked, approvalRequirementsSatisfied: false }),
@@ -139,6 +140,7 @@ describe('forge traits', () => {
       footerSegments({ loading: false, lookup: { kind: 'found', requests: [request] } }).map(
         (segment) => segment.text,
       );
+
     expect(text(merge)).toEqual(['!7', 'no pipeline', '🤖 reviewing']);
     expect(text(pull)).toEqual(['#7', 'no checks', 'changes requested']);
     const fit = (width: number) =>
@@ -146,6 +148,7 @@ describe('forge traits', () => {
         { loading: false, lookup: { kind: 'found', requests: [pull] } },
         width,
       ).map((segment) => segment.text);
+
     expect(fit(30)).toEqual(['#7', 'no CI', 'changes requested']);
     expect(fit(29)).toEqual(['#7', 'changes requested']);
   });
@@ -153,6 +156,7 @@ describe('forge traits', () => {
   test("name multiple requests with their forge's noun", () => {
     const text = (requests: (GitLabMergeRequest | GitHubPullRequest)[]) =>
       footerSegments({ loading: false, lookup: { kind: 'found', requests } }).at(-1)?.text;
+
     expect(text([merge, { ...merge, iid: '8' }])).toBe('2 open MRs, run /mr-status');
     expect(text([pull, { ...pull, iid: '8' }])).toBe('2 open PRs, run /pr-status');
   });

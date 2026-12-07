@@ -92,6 +92,7 @@ describe('executeVent and input parsing', () => {
     expect(formatVentResult(result)).toContain('Created new file vent');
 
     const saved = await readFile(targetPath, 'utf8');
+
     expect(saved).toContain('- **Repository**: `github.com/example/repo`');
     expect(saved).toContain('- **Branch**: `main`');
   });
@@ -139,6 +140,7 @@ describe('executeVent and input parsing', () => {
     });
 
     const saved = await readFile(targetPath, 'utf8');
+
     expect(saved).toContain('- **Repository**: `gitlab.com/example/repo`');
     expect(saved).not.toContain('glpat-dummy-token-xyz');
     expect(saved).not.toContain('oauth2');
@@ -167,6 +169,7 @@ describe('executeVent and input parsing', () => {
     });
 
     const saved = await readFile(targetPath, 'utf8');
+
     expect(saved).toContain('- **Plugin**: `opencode-vent@0.8.0`');
     expect(saved).toContain('- **OpenCode**: `2.4.2`');
     expect(saved).toContain('- **Host**: `nas (linux 6.12.1)`');
@@ -201,6 +204,7 @@ describe('executeVent and input parsing', () => {
     );
 
     const saved = await readFile(targetPath, 'utf8');
+
     expect(saved).toContain(
       '- **Unrelated**: The friction concerns the NAS shell, not this checkout.',
     );
@@ -273,6 +277,7 @@ describe('executeVent and input parsing', () => {
     });
 
     const saved = await readFile(targetPath, 'utf8');
+
     expect(saved).toContain(
       '- **Repository**: `github.com/owner/dotfiles` (<https://github.com/owner/dotfiles>)',
     );
@@ -300,6 +305,7 @@ describe('executeVent and input parsing', () => {
     });
 
     const saved = await readFile(targetPath, 'utf8');
+
     expect(saved).not.toContain('**Repository**');
     expect(invokedFiles).not.toContain('yadm');
   });
@@ -414,6 +420,7 @@ describe('executeVent and input parsing', () => {
       directory: '/workspace',
       exec: partialCloneExec,
     });
+
     expect(partialResult.destination).toBe('work');
     expect(
       selectDestination(options, {
@@ -488,6 +495,7 @@ describe('executeVent and input parsing', () => {
     );
 
     const body = typeof payloads[0]?.body === 'string' ? payloads[0].body : '';
+
     expect(body).not.toContain('/secret/work');
     expect(body).not.toContain('confidential-repo');
     expect(body).not.toContain('secret-feature');
@@ -524,6 +532,7 @@ describe('executeVent and input parsing', () => {
     };
 
     const runtime = { sessionID: 'ses_999', directory: dir, exec: mockExec };
+
     await expect(
       executeVent({ ...sampleInput, destination: 'local' }, options, runtime),
     ).rejects.toThrow('unrelatedReason');
@@ -540,6 +549,7 @@ describe('executeVent and input parsing', () => {
       options,
       runtime,
     );
+
     expect(personal.destinationType).toBe('file');
     expect(await Bun.file(targetPath).exists()).toBe(true);
     const legacy = await executeVent(
@@ -551,6 +561,7 @@ describe('executeVent and input parsing', () => {
       options,
       runtime,
     );
+
     expect(legacy.destinationType).toBe('file');
   });
 });
@@ -578,6 +589,7 @@ describe('closed matches', () => {
       calls.push({ args, stdin: options?.stdin });
       if (!args.includes('--method')) {
         const list = args.at(-1)!.includes('state=closed') ? closed : [];
+
         return { stdout: JSON.stringify(list), stderr: '', code: 0 };
       }
 
@@ -601,6 +613,7 @@ describe('closed matches', () => {
       exec,
       threshold: 0.45,
     });
+
     expect(result.action).toBe('closed-match');
     expect(result.closedLabels).toEqual(['agent-friction', 'resolution::cannot-reproduce']);
     expect(result.note).toContain('onClosedMatch: "reopen"');
@@ -613,6 +626,7 @@ describe('closed matches', () => {
       exec,
       threshold: 0.45,
     });
+
     expect(result.action).toBe('closed-match');
     expect(result.note).toContain('onClosedMatch: "create"');
     expect(result.note).toContain('regression');
@@ -629,8 +643,10 @@ describe('closed matches', () => {
       sampleMetadata,
       { exec, threshold: 0.45 },
     );
+
     expect(result.action).toBe('reopened');
     const writes = calls.filter((call) => call.args.includes('--method'));
+
     expect(writes).toHaveLength(2);
     expect(writes[0].args).toContain('PATCH');
     expect(writes[0].args).toContain('repos/owner/repo/issues/5');
@@ -652,11 +668,14 @@ describe('closed matches', () => {
       sampleMetadata,
       { exec, threshold: 0.45 },
     );
+
     expect(result.action).toBe('created');
     expect(result.note).toContain('https://github.com/owner/repo/issues/5');
     const writes = calls.filter((call) => call.args.includes('--method'));
+
     expect(writes).toHaveLength(1);
     const payload = JSON.parse(writes[0].stdin!) as { body: string };
+
     expect(payload.body).toContain(
       'Related to the closed issue https://github.com/owner/repo/issues/5.',
     );
@@ -668,6 +687,7 @@ describe('closed matches', () => {
       calls.push({ args, stdin: options?.stdin });
       if (!args.includes('--method')) {
         const closed = args.at(-1)!.includes('state=closed');
+
         return {
           stdout: JSON.stringify(
             closed
@@ -708,9 +728,11 @@ describe('closed matches', () => {
       sampleMetadata,
       { exec, threshold: 0.45 },
     );
+
     expect(result.action).toBe('reopened');
     expect(result.url).toBe('https://gitlab.com/dev/friction/-/issues/7#note_55');
     const writes = calls.filter((call) => call.args.includes('--method'));
+
     expect(writes[0].args).toContain('PUT');
     expect(writes[0].args).toContain('projects/99/issues/7');
     expect(JSON.parse(writes[0].stdin!)).toEqual({
@@ -735,6 +757,7 @@ describe('closed matches', () => {
     ).toThrow('`closedMatchUrl` requires `onClosedMatch`.');
 
     const { exec, calls } = githubExec([closedIssue(['agent-friction'])]);
+
     await expect(
       ventToGitHub(
         'github',
@@ -761,6 +784,7 @@ describe('closed matches', () => {
       { exec, threshold: 0.45 },
     );
     const patchCall = calls.find((call) => call.args.includes('PATCH'));
+
     expect(JSON.parse(patchCall!.stdin!)).toEqual({
       state: 'open',
       state_reason: 'reopened',
@@ -805,13 +829,16 @@ describe('label schemes', () => {
       sampleMetadata,
       { exec, threshold: 0.45 },
     );
+
     expect(result.action).toBe('created');
     const payload = JSON.parse(calls.at(-1)!.stdin!) as { labels: string[] };
+
     expect(payload.labels).toEqual(['agent-friction', 'type::permissions', 'repo::nas']);
   });
 
   test('rejects caller labels outside the scheme and creates no issue', async () => {
     const { exec, calls } = githubExec();
+
     await expect(
       ventToGitHub(
         'github',
@@ -853,8 +880,10 @@ describe('label schemes', () => {
         exec,
       },
     );
+
     expect(result.action).toBe('created');
     const payload = JSON.parse(calls.at(-1)!.stdin!) as { labels: string[] };
+
     expect(payload.labels).toEqual([
       'agent-friction',
       'type::permissions',
@@ -864,6 +893,7 @@ describe('label schemes', () => {
 
   test('keeps the caller repo:: label instead of the derived one', async () => {
     const { exec, calls } = githubExec();
+
     await executeVent(
       { ...sampleInput, labels: ['repo::nas'] },
       resolveOptions({
@@ -890,11 +920,13 @@ describe('label schemes', () => {
       },
     );
     const payload = JSON.parse(calls.at(-1)!.stdin!) as { labels: string[] };
+
     expect(payload.labels).toEqual(['agent-friction', 'type::permissions', 'repo::nas']);
   });
 
   test('does not derive a repo:: label when the destination has no scheme', async () => {
     const { exec, calls } = githubExec();
+
     await executeVent(
       sampleInput,
       resolveOptions({
@@ -910,6 +942,7 @@ describe('label schemes', () => {
       },
     );
     const payload = JSON.parse(calls.at(-1)!.stdin!) as { labels?: string[] };
+
     expect(payload.labels).toEqual(['permissions', 'agent-friction']);
   });
 
@@ -943,8 +976,10 @@ describe('label schemes', () => {
       sampleMetadata,
       { exec, threshold: 0.45 },
     );
+
     expect(result.action).toBe('created');
     const payload = JSON.parse(calls.at(-1)!.stdin!) as { labels: string };
+
     expect(payload.labels).toBe('agent-friction,type::permissions,repo::nas');
   });
 
@@ -1005,6 +1040,7 @@ describe('resolve-vent skill registration', () => {
     });
 
     const skill = buildResolveVentSkill(options);
+
     expect(skill.id).toBe(RESOLVE_VENT_SKILL_ID as Skill.ID);
     expect(skill.path).toBe('skill://resolve-vent/SKILL.md' as Skill.Info['path']);
     expect(skill.description).toContain('`org/work-friction` GitLab issues/work items');
@@ -1043,6 +1079,7 @@ describe('resolve-vent skill registration', () => {
         },
       }),
     );
+
     expect(fileOnlySkill.content).toContain('append a `### Resolution`');
     expect(fileOnlySkill.content).toContain('`~/.agents/docs/vents.md`');
     expect(fileOnlySkill.content).toContain('**Name the session.**');
@@ -1065,6 +1102,7 @@ describe('resolve-vent skill registration', () => {
         },
       }),
     );
+
     expect(skill.content).toContain('`agent-friction`');
     expect(skill.content).toContain(', category labels `type::*`');
     expect(skill.content).toContain(', allowed label prefixes `type::`, `repo::`');
@@ -1076,6 +1114,7 @@ describe('resolve-vent skill registration', () => {
     const skill = buildResolveVentSkill(
       resolveOptions({ destinations: { local: { type: 'file', path: '~/vents.md' } } }),
     );
+
     expect(skill.content).toContain('**Unenforced instruction**');
     expect(skill.content).toContain('prefer a mechanical check');
   });
@@ -1096,6 +1135,7 @@ describe('resolve-vent skill registration', () => {
         local: { type: 'file', path: '~/.agents/docs/vents.md', changeRequest: { mode: 'off' } },
       },
     });
+
     expect(options.destinations.gitlab?.changeRequest).toEqual({
       mode: 'required',
       approval: 'ask',
@@ -1107,6 +1147,7 @@ describe('resolve-vent skill registration', () => {
     expect(options.destinations.local).not.toHaveProperty('changeRequest');
 
     const skill = buildResolveVentSkill(options);
+
     expect(skill.content).toContain(
       '`org/work-friction`. Fixes must land through a PR/MR, opened after the user approves.',
     );
@@ -1136,6 +1177,7 @@ describe('resolve-vent skill registration', () => {
         },
       }),
     );
+
     expect(allRequired.content).toContain('1. **Open a PR or MR.** For every vent item,');
     expect(allRequired.content).toContain(
       'ask once with the `question` tool before\n     pushing the branch, opening the PR/MR, and posting the comment.',
@@ -1149,6 +1191,7 @@ describe('resolve-vent skill registration', () => {
     const none = buildResolveVentSkill(
       resolveOptions({ destinations: { github: { type: 'github', repo: 'owner/repo' } } }),
     );
+
     expect(none.content).not.toContain('Open a PR or MR');
     expect(none.content).not.toContain('PR/MR');
   });
@@ -1170,6 +1213,7 @@ describe('resolve-vent skill registration', () => {
 
   test('builds vent input schema with configured destination enum and target summary', () => {
     const defaultSchema = buildVentInputSchema();
+
     expect(defaultSchema.properties.destination).toEqual({
       type: 'string',
       minLength: 1,
@@ -1185,6 +1229,7 @@ describe('resolve-vent skill registration', () => {
         },
       }),
     );
+
     expect(configuredSchema.properties.destination).toEqual({
       type: 'string',
       enum: ['gitlab', 'github', 'local'],
@@ -1254,6 +1299,7 @@ describe('resolve-vent skill registration', () => {
       }) as unknown as Plugin.Context;
 
     const cleanup = await plugin.setup(makeCtx());
+
     expect(registeredSkills.get(RESOLVE_VENT_SKILL_ID)?.description).toContain(
       '`owner/agent-friction` GitHub issues',
     );
@@ -1276,6 +1322,7 @@ describe('resolve-vent skill registration', () => {
       path: '/Users/dev/.agents/skills/resolve-vent/SKILL.md' as Skill.Info['path'],
       content: '# Custom',
     };
+
     registeredSkills.set(RESOLVE_VENT_SKILL_ID, customSkill);
     await plugin.setup(makeCtx());
     expect(registeredSkills.get(RESOLVE_VENT_SKILL_ID)?.description).toBe(
@@ -1323,12 +1370,14 @@ describe('resolve-vent skill registration', () => {
     const tool = registeredTools.get('set_session_title') as {
       execute: (input: unknown, context: { sessionID: string }) => Promise<{ content: string }>;
     };
+
     expect(tool).toBeDefined();
 
     const result = await tool.execute(
       { title: '  Harness  plannotator   patch reviews ' },
       { sessionID: 'ses_1' },
     );
+
     expect(result).toEqual({ content: 'Session title: Harness plannotator patch reviews' });
     expect(sessionUpdates).toEqual([
       { sessionID: 'ses_1', title: 'Harness plannotator patch reviews' },

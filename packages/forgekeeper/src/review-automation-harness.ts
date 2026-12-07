@@ -84,6 +84,7 @@ export function fixture(overrides: Partial<AutomationHost> = {}) {
 
       records.set(record.batch, structuredClone(record));
       const claim = claims.get(record.item.url);
+
       if (claim?.batch === record.batch && claim.messageID === record.messageID)
         claims.delete(record.item.url);
       return true;
@@ -132,6 +133,7 @@ export function fixture(overrides: Partial<AutomationHost> = {}) {
   };
   const automation = createReviewAutomation(host);
   const batch = automationBatch(item);
+
   return {
     automation,
     host,
@@ -162,6 +164,7 @@ export function fixture(overrides: Partial<AutomationHost> = {}) {
         attempt: 1,
         messageID,
       };
+
       records.set(batch, structuredClone(record));
       if (seedState === 'running') claims.set(url, { batch, messageID, sessionID: 'one' });
       return record;
@@ -240,6 +243,7 @@ export function worktreeFixture(
     },
     ...overrides,
   });
+
   return { ...f, waited, submitted, notices };
 }
 
@@ -269,6 +273,7 @@ export const message = (type: string, id: string, at: number, extra = {}) =>
 
 export async function historyFixture(messages: Message[], idle?: number, stored = record) {
   const claims = createReviewClaims(':memory:');
+
   await claims.records.save(stored);
   const ctx = {
     location: { directory: '/repo' },
@@ -298,6 +303,7 @@ export async function historyFixture(messages: Message[], idle?: number, stored 
       report: () => {},
       signal: new AbortController().signal,
     });
+
   return { make, claims };
 }
 
@@ -337,6 +343,7 @@ let worktreeStatus = '';
 // Git in a worktree at `head` on `feature`.
 const worktreeExec = (async (_file: string, args: string[]) => {
   let stdout = '';
+
   if (args.includes('--show-toplevel')) {
     stdout = '/repo';
   } else {
@@ -412,6 +419,7 @@ export function hostFixture(options: HostFixtureOptions = {}) {
     session: {
       get: async ({ sessionID }: { sessionID: string }) => {
         const session = sessions[sessionID];
+
         if (!session) throw new Error('Session not found');
         return session;
       },
@@ -426,6 +434,7 @@ export function hostFixture(options: HostFixtureOptions = {}) {
       }) => {
         const session = sessions[sessionID] as
           { time?: { archived?: number }; metadata?: Record<string, unknown> } | undefined;
+
         if (!session) throw new Error('Session not found');
         if (metadata !== undefined) session.metadata = metadata;
         if (archived !== undefined) {
@@ -442,6 +451,7 @@ export function hostFixture(options: HostFixtureOptions = {}) {
       list: async (input: { cursor?: number }) => {
         listed.push(input);
         const index = input.cursor ?? 0;
+
         return {
           data: pages[index].map((session) => ({ location: { directory: '/repo' }, ...session })),
           cursor: { next: index + 1 < pages.length ? index + 1 : null },
@@ -484,6 +494,7 @@ export function hostFixture(options: HostFixtureOptions = {}) {
       ...(options.sleep ? { sleep: options.sleep } : {}),
     },
   );
+
   return {
     ...automation,
     claims,

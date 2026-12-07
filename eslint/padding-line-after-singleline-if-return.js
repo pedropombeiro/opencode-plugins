@@ -63,19 +63,23 @@ export const paddingLineAfterSinglelineIfReturn = {
 
         const singleLineGuard = isSingleLineReturnIf(current);
         const multiLineBracelessGuard = isMultiLineBracelessReturnIf(current);
+
         if (!singleLineGuard && !multiLineBracelessGuard) continue;
 
         if (singleLineGuard && isSingleLineReturnIf(next)) continue;
 
         const prevLast = sourceCode.getLastToken(current);
         const nextFirst = sourceCode.getFirstToken(next);
+
         if (!prevLast || !nextFirst) continue;
 
         const between = sourceCode.getTokensBetween(current, next, { includeComments: true });
         const sequence = [prevLast, ...between, nextFirst];
+
         if (hasBlankLineBetween(sequence)) continue;
 
         let anchorIndex = 0;
+
         while (
           anchorIndex + 1 < sequence.length - 1 &&
           sequence[anchorIndex + 1].loc.start.line === sequence[anchorIndex].loc.end.line

@@ -67,6 +67,7 @@ function resolveEndpoint(
   allowInsecureHttp = false,
 ): { endpoint: string; allowedHost: string } {
   let originUrl: URL;
+
   try {
     originUrl = new URL(originInput);
   } catch {
@@ -90,6 +91,7 @@ function resolveEndpoint(
 
   const path = endpointPath ?? defaultPath;
   let endpointUrl: URL;
+
   try {
     endpointUrl = new URL(path, originUrl.origin);
   } catch {
@@ -107,6 +109,7 @@ function resolveEndpoint(
   const allowedHost = (hostOverride ?? defaultHostForOrigin?.(originHost) ?? originHost)
     .trim()
     .toLowerCase();
+
   if (!allowedHost) {
     throw new ForgeError('request', 'Transport allowed host must not be empty');
   }
@@ -122,6 +125,7 @@ function classifyHttpError(
 ): ForgeError {
   const clean = message.trim() || `${forge} GraphQL request failed with HTTP ${status}`;
   const firstLine = clean.split('\n')[0];
+
   if (
     status === 429 ||
     headers?.get('x-ratelimit-remaining') === '0' ||
@@ -146,6 +150,7 @@ function classifyHttpError(
 
 async function readJsonSafely(response: Response): Promise<{ parsed?: unknown; text: string }> {
   const text = await response.text();
+
   if (!text) return { text: '' };
 
   try {
@@ -174,8 +179,10 @@ function buildHeaders(
   token: string | undefined,
 ): Record<string, string> {
   const entries = new Map<string, [string, string]>();
+
   for (const [key, value] of Object.entries(customHeaders ?? {})) {
     const lower = key.toLowerCase();
+
     entries.set(lower, [CANONICAL_HEADERS[lower] ?? key, value]);
   }
 
@@ -190,6 +197,7 @@ function buildHeaders(
   }
 
   const headers: Record<string, string> = {};
+
   for (const [key, value] of entries.values()) {
     headers[key] = value;
   }
@@ -208,6 +216,7 @@ function createHttpTransport<Variables extends Record<string, string | number>>(
 
   return async (host, query, variables) => {
     const normalizedHost = host.trim().toLowerCase();
+
     if (normalizedHost !== allowedHost) {
       throw new ForgeError(
         'auth',
@@ -218,6 +227,7 @@ function createHttpTransport<Variables extends Record<string, string | number>>(
     const headers = buildHeaders(options.headers, options.token);
 
     let response: Response;
+
     try {
       response = await fetchImpl(endpoint, {
         method: 'POST',
@@ -229,11 +239,13 @@ function createHttpTransport<Variables extends Record<string, string | number>>(
     } catch (error) {
       if (error instanceof ForgeError) throw error;
       const detail = error instanceof Error ? error.message : String(error);
+
       throw new ForgeError('request', `${forge} GraphQL network request failed: ${detail}`);
     }
 
     if (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400)) {
       const statusLabel = response.type === 'opaqueredirect' ? 'opaque' : String(response.status);
+
       throw new ForgeError(
         'request',
         `Refused HTTP ${statusLabel} redirect from ${forge} GraphQL endpoint`,
@@ -250,6 +262,7 @@ function createHttpTransport<Variables extends Record<string, string | number>>(
           ? extractMessage((parsed as { message?: unknown }).message)
           : '';
       const errorMessage = payloadError || parsedMessage || text;
+
       throw classifyHttpError(forge, response.status, errorMessage, response.headers);
     }
 
@@ -260,8 +273,10 @@ function createHttpTransport<Variables extends Record<string, string | number>>(
     const errors = (payload.errors ?? []).filter((error) =>
       ignoreNotFound ? error.type !== 'NOT_FOUND' : true,
     );
+
     if (errors.length > 0) {
       const message = extractMessage(errors[0]?.message) || `Unknown ${forge} GraphQL error`;
+
       throw classifyHttpError(forge, response.status, message, response.headers);
     }
 
@@ -284,6 +299,7 @@ export function createGitLabHttpTransport(
     undefined,
     options.allowInsecureHttp,
   );
+
   return createHttpTransport<GitLabVariables>('GitLab', options, endpoint, allowedHost, false);
 }
 
@@ -307,5 +323,6 @@ export function createGitHubHttpTransport(
     (originHost) => (originHost === 'api.github.com' ? 'github.com' : originHost),
     options.allowInsecureHttp,
   );
+
   return createHttpTransport<GitHubVariables>('GitHub', options, endpoint, allowedHost, true);
 }

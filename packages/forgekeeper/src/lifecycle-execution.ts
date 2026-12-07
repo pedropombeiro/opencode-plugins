@@ -17,6 +17,7 @@ export function stricter(a: EventPolicy | undefined, b: EventPolicy): EventPolic
   const order: ExecutionMode[] = ['notify', 'prepare'];
   const rank = (policy: EventPolicy) => Math.max(0, order.indexOf(policy.mode));
   const mode = order[Math.min(rank(a), rank(b))];
+
   return {
     mode,
     actions: mode === 'notify' ? [] : a.actions.filter((action) => b.actions.includes(action)),
@@ -49,6 +50,7 @@ export async function proposeRetargets(options: RetargetOptions) {
       return `${child.reference} builds on ${parent.reference}, which came from another project, so its new target is unclear.`;
 
     let current: ReviewRequest | undefined;
+
     try {
       current = await options.fetch(child.url);
     } catch (error) {
@@ -70,6 +72,7 @@ export async function proposeRetargets(options: RetargetOptions) {
   }
 
   const lines: { url: string; text: string }[] = [];
+
   for (const child of options.children) lines.push({ url: child.url, text: await line(child) });
   return lines;
 }

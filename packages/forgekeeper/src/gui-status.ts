@@ -14,6 +14,7 @@ export function statusPill(
   const segments = footerSegments(snapshot, defaultForge);
   const ready = cleanupReadyOf(snapshot);
   const issueClosed = !segments.length && ready?.kind === 'closed-issues';
+
   if (!segments.length && !updates && !issueClosed) return undefined;
 
   const noun = requestNoun(snapshotForge(snapshot, defaultForge));
@@ -27,6 +28,7 @@ export function statusPill(
     ...segments.map((segment) => segment.tone),
     ...(issueClosed ? (['success'] as const) : []),
   ];
+
   return {
     icon: 'review',
     label: [
@@ -47,6 +49,7 @@ export function statusPill(
     rows: [
       ...segments.map((segment, index) => {
         let tone: 'success' | 'warning' | 'danger' | undefined;
+
         if (segment.tone === 'success' || segment.tone === 'warning') {
           tone = segment.tone;
         } else if (segment.tone === 'error') {
@@ -106,6 +109,7 @@ function priority(segment: Segment): number {
 
 function compactLabel(segment: Segment, pending?: readonly string[]): string {
   const threads = segment.text.match(/^(\d+\+?) unresolved threads?$/);
+
   if (threads) return `💬 ${threads[1]}`;
 
   if (segment.text.startsWith('awaiting ') && pending?.length)

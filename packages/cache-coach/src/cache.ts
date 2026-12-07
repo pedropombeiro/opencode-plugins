@@ -63,12 +63,14 @@ export function lastStep(
 ): Step | undefined {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
+
     if (message.type === 'compaction' && message.status === 'completed') return undefined;
 
     if (message.id === skip) continue;
     if (message.type !== 'assistant' || !message.tokens || !message.model) continue;
     if (promptTokens(message.tokens) === 0) continue;
     const start = started?.(message.id) ?? message.time.created;
+
     return {
       id: message.id,
       model: message.model,
@@ -85,6 +87,7 @@ export function lastStep(
 
 export function priceFor(costs: readonly Cost[] | undefined, prompt: number): Price | undefined {
   let chosen: Cost | undefined;
+
   for (const cost of costs ?? []) {
     if (cost.tier && prompt <= cost.tier.size) continue;
     if (!chosen || (cost.tier?.size ?? 0) > (chosen.tier?.size ?? 0)) chosen = cost;
@@ -111,6 +114,7 @@ export function priceTier(costs: readonly Cost[] | undefined): number | undefine
   const sizes = (costs ?? []).flatMap((cost) =>
     cost.tier?.type === 'context' && cost.tier.size > 0 ? [cost.tier.size] : [],
   );
+
   return sizes.length ? Math.min(...sizes) : undefined;
 }
 
@@ -122,9 +126,11 @@ export function contextCeiling(input: {
 }): Ceiling | undefined {
   const cap = (tokens: number) =>
     input.modelLimit && input.modelLimit > 0 ? Math.min(tokens, input.modelLimit) : tokens;
+
   if (input.configured) return { tokens: cap(input.configured), reason: 'limit' };
 
   const tier = input.tier ?? priceTier(input.costs);
+
   if (tier && (!input.modelLimit || tier < input.modelLimit))
     return { tokens: tier, reason: 'price' };
 
@@ -137,9 +143,11 @@ export function parseTtl(value: unknown): number | undefined {
   if (typeof value !== 'string') return undefined;
 
   const match = /^(\d+(?:\.\d+)?)(ms|s|m|h|d)$/.exec(value.trim());
+
   if (!match) return undefined;
 
   const ttl = Number(match[1]) * UNITS[match[2]];
+
   return ttl > 0 ? ttl : undefined;
 }
 
@@ -158,6 +166,7 @@ export function cacheState(input: {
   warming?: Warming;
 }): CacheState {
   const { step } = input;
+
   if (!step || !reportsCache(step.tokens)) return { kind: 'unknown' };
   if (input.running) return { kind: 'running', step };
 
@@ -165,6 +174,7 @@ export function cacheState(input: {
     return { kind: 'cold', step, reason: 'model' };
 
   const remaining = step.started + input.ttl - input.now;
+
   return remaining > 0
     ? { kind: 'warm', step, remaining, warming: !!input.warming }
     : { kind: 'cold', step, reason: 'expired' };
@@ -184,6 +194,7 @@ export const aboutUsd = (amount: number) =>
 
 export function formatRemaining(ms: number): string {
   const seconds = Math.max(0, Math.ceil(ms / 1000));
+
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
@@ -192,6 +203,7 @@ export function formatDuration(ms: number): string {
 
   const seconds = Math.round(ms / 1000);
   const minutes = Math.floor(seconds / 60);
+
   if (minutes === 0) return `${seconds}s`;
 
   return seconds % 60 ? `${minutes}m${seconds % 60}s` : `${minutes}m`;
@@ -226,6 +238,7 @@ export function indicator(
 
   if (state.kind === 'warm') {
     const time = `${formatRemaining(state.remaining)}${state.warming ? ' · warming?' : ''}`;
+
     return state.remaining <= EXPIRING
       ? { text: `◐ cache ${time}`, tone: 'warning' }
       : { text: `● cache ${time}`, tone: 'success' };
@@ -237,6 +250,7 @@ export function indicator(
   const cheaper = alternative
     ? ` · ${shortName(alternative.name)} ${formatUsd(alternative.cost)}`
     : '';
+
   return { text: `○ cache cold${rewrite}${cheaper}`, tone: 'warning' };
 }
 
@@ -244,6 +258,7 @@ export function nextCost(state: CacheState, tokens: number, price?: Price): Next
   if (!price) return { tokens };
 
   const warm = state.kind === 'warm' || state.kind === 'running';
+
   return { tokens, cost: usd(tokens, warm ? price.read : price.write) };
 }
 
@@ -257,10 +272,12 @@ export function details(input: {
   sessionCost?: number;
 }): string[] {
   const { state, warming } = input;
+
   if (state.kind === 'unknown')
     return ['No cache data yet. The provider may not report cache tokens for this session.'];
 
   const lines: string[] = [];
+
   if (state.kind === 'running') lines.push('Cache: request running, cache reuse not yet confirmed');
   else if (state.kind === 'warm')
     lines.push(
@@ -286,6 +303,7 @@ export function details(input: {
   const { tokens } = state.step;
   const prompt = promptTokens(tokens);
   const hit = prompt ? Math.round((tokens.cache.read / prompt) * 100) : 0;
+
   lines.push(
     '',
     `Last request${input.stepModel ? ` on ${input.stepModel}` : ''}: ${formatTokens(prompt)} prompt tokens, ${hit}% read from the cache`,
@@ -293,6 +311,7 @@ export function details(input: {
   );
   const cost = input.next.cost === undefined ? '' : ` (${aboutUsd(input.next.cost)})`;
   const warm = state.kind === 'warm' || state.kind === 'running';
+
   lines.push(
     warm
       ? `Next message estimate: reads ~${formatTokens(input.next.tokens)} tokens from the cache${cost}`

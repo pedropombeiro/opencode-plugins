@@ -101,6 +101,7 @@ function harness(
       time: { created: at, completed: at + 1000 },
       content: [],
     });
+
   return { coach, messages, state, step };
 }
 
@@ -113,6 +114,7 @@ describe('createCoach', () => {
       add: (key) => seen.add(key),
       remove: (key) => seen.delete(key),
     });
+
     for (const turn of ['first', 'second']) {
       messages.push({ type: 'user', id: turn, time: { created: 0 } });
       expect(coach.view('one', 0).indicator).toBeUndefined();
@@ -120,6 +122,7 @@ describe('createCoach', () => {
         const id = `${turn}-${i}`;
         const finish = i === 8 ? 'stop' : 'tool-calls';
         const usage = { ...tokens(0), input: 50 };
+
         messages.push({
           type: 'assistant',
           model: duo,
@@ -132,6 +135,7 @@ describe('createCoach', () => {
           coach.stepEnded({ sessionID: 'one', assistantMessageID: id, tokens: usage, finish }, true)
             ?.tips ?? [];
         const delivered = tips.filter((tip) => gate.take('one', tip));
+
         expect(delivered).toHaveLength(i === 9 ? 1 : 0);
         if (i === 9) expect(delivered[0]?.title).toBe('Duo this turn: 9 calls · ~2.81 cr');
         if (i === 8) {
@@ -143,6 +147,7 @@ describe('createCoach', () => {
   });
   test('appends only Duo credits to the cache indicator and omits unknown rates', () => {
     const { coach, messages } = harness();
+
     messages.push(
       { type: 'user', id: 'u1', time: { created: 0 } },
       {
@@ -187,6 +192,7 @@ describe('createCoach', () => {
   test('keeps Duo cache diagnostics separate from call-based billing', () => {
     const { coach, messages } = harness({ settings: { contextCeiling: 100_000 } });
     const event = { sessionID: 'one', assistantMessageID: 'a', tokens: tokens(100_000) };
+
     messages.push({
       type: 'assistant',
       id: 'a',
@@ -195,10 +201,12 @@ describe('createCoach', () => {
       time: { created: 0, completed: 1000 },
     });
     const result = coach.stepEnded(event, true, 0);
+
     expect(result?.notice).toBeUndefined();
     expect(result?.tips[0]?.message).toBe("This session's context is at ~100K of 100K tokens.");
     expect(coach.switchTip('one', cheap, MINUTE)).toBeUndefined();
     const lines = coach.describe('one', MINUTE);
+
     expect(lines).toContain('duo-chat-sonnet-5-5: 1 observed call · ~0.31 GitLab Credits');
     expect(lines.join(' ')).not.toContain('$');
     expect(lines.join(' ')).toContain('100% read from the cache');
@@ -214,6 +222,7 @@ describe('createCoach', () => {
       true,
       0,
     );
+
     expect(result?.notice).toBeUndefined();
   });
 
@@ -224,6 +233,7 @@ describe('createCoach', () => {
       model: { ...duo, id: 'duo-chat-gpt-6-2-sol' },
       time: { created: 0, completed: 1 },
     };
+
     messages.push(
       { ...call, tokens: { ...tokens(0), input: 272_000, output: 10 } },
       { ...call, tokens: { ...tokens(0), input: 272_001 } },
@@ -232,6 +242,7 @@ describe('createCoach', () => {
       { ...call, model: { ...duo, id: 'duo-chat-unknown' } },
     );
     const lines = coach.describe('one', MINUTE);
+
     expect(lines).toContain('duo-chat-gpt-6-2-sol: 2 observed calls · ~1 GitLab Credits');
     expect(lines).toContain('duo-chat-unknown: 1 observed call');
   });
@@ -246,6 +257,7 @@ describe('createCoach', () => {
       assistantMessageID: 'a',
       tokens: { ...tokens(0), input: 780_000 },
     };
+
     coach.prepare('one');
     await Promise.resolve();
     expect(coach.stepEnded(event, true)?.tips).toMatchObject([
@@ -260,8 +272,10 @@ describe('createCoach', () => {
   });
   test('reports a warm cache until the lifetime ends', () => {
     const { coach, step } = harness();
+
     step('a', 0, 100_000);
     const warm = coach.view('one', 2 * MINUTE);
+
     expect(warm.state).toMatchObject({ kind: 'warm', remaining: 3 * MINUTE });
     expect(warm.next.cost).toBeCloseTo(0.05);
     expect(coach.view('one', 6 * MINUTE).state).toMatchObject({ kind: 'cold', reason: 'expired' });
@@ -269,12 +283,14 @@ describe('createCoach', () => {
 
   test('uses the lifetime of the matching ttl key, or falls back to the default', () => {
     const matched = harness({ settings: { ttl: [{ pattern: 'anthropic/*', ttl: 30 * MINUTE }] } });
+
     matched.step('a', 0, 100_000);
     expect(matched.coach.view('one', 20 * MINUTE).state).toMatchObject({
       kind: 'warm',
       remaining: 10 * MINUTE,
     });
     const other = harness({ settings: { ttl: [{ pattern: 'gitlab/*', ttl: 30 * MINUTE }] } });
+
     other.step('a', 0, 100_000);
     expect(other.coach.view('one', 6 * MINUTE).state).toMatchObject({ kind: 'cold' });
   });
@@ -283,21 +299,25 @@ describe('createCoach', () => {
     const { coach, step } = harness({
       settings: { compactionModels: [{ providerID: 'openai', id: 'cheap' }] },
     });
+
     step('a', 0, 100_000);
     expect(coach.view('one', 10 * MINUTE).alternative).toMatchObject({ name: 'Cheap', cost: 0.1 });
   });
 
   test('describes the cache with the session cost', () => {
     const { coach, step } = harness();
+
     step('a', 0, 100_000);
     expect(coach.describe('one', MINUTE)).toContain('Session cost so far: $1.50');
   });
 
   test('schedules an expiry notice and tips only for visible sessions', () => {
     const { coach, step } = harness({ settings: { contextCeiling: 100_000 } });
+
     step('a', 0, 100_000);
     const event = { sessionID: 'one', assistantMessageID: 'a', tokens: tokens(100_000) };
     const hidden = coach.stepEnded(event, false, 0);
+
     expect(hidden?.notice).toMatchObject({ stepID: 'a', at: 4 * MINUTE, expires: 5 * MINUTE });
     expect(hidden?.tips).toEqual([]);
     expect(coach.stepEnded(event, true, 0)?.tips.map((tip) => tip.key)).toEqual(['context-limit']);
@@ -305,6 +325,7 @@ describe('createCoach', () => {
 
   test('skips subagent sessions', () => {
     const { coach, step } = harness({ parentID: 'root' });
+
     step('a', 0, 100_000);
     expect(
       coach.stepEnded({ sessionID: 'one', assistantMessageID: 'a', tokens: tokens(100_000) }, true),
@@ -313,14 +334,17 @@ describe('createCoach', () => {
 
   test('keeps tips off when tips are disabled', () => {
     const { coach, step } = harness({ settings: { tips: false, contextCeiling: 100_000 } });
+
     step('a', 0, 100_000);
     const event = { sessionID: 'one', assistantMessageID: 'a', tokens: tokens(100_000) };
+
     expect(coach.stepEnded(event, true, 0)?.tips).toEqual([]);
     expect(coach.switchTip('one', { providerID: 'openai', id: 'cheap' }, 0)).toBeUndefined();
   });
 
   test('warns about a model switch on a warm cache', () => {
     const { coach, step } = harness();
+
     step('a', 0, 200_000);
     expect(coach.switchTip('one', { providerID: 'openai', id: 'cheap' }, MINUTE)).toMatchObject({
       key: 'model-switch:a',
@@ -329,6 +353,7 @@ describe('createCoach', () => {
 
   test('flags large tool output', () => {
     const { coach, messages } = harness();
+
     messages.push({
       type: 'assistant',
       id: 'a',
@@ -342,6 +367,7 @@ describe('createCoach', () => {
       id: 't',
       content: [{ type: 'text', text: 'x'.repeat(100_000) }],
     });
+
     expect(tip).toMatchObject({ key: 'large-output:bash' });
   });
 });
@@ -371,6 +397,7 @@ describe('cache health', () => {
       count += 1;
       const id = `m${count}`;
       const at = count * 30_000;
+
       messages.push({
         type: 'assistant',
         id,
@@ -388,6 +415,7 @@ describe('cache health', () => {
     };
 
     const keys = (result: ReturnType<typeof send>) => (result?.tips ?? []).map((tip) => tip.key);
+
     return { coach, messages, send, keys };
   }
 
@@ -400,8 +428,10 @@ describe('cache health', () => {
 
   test('stays silent on detection and warns once when misses persist', () => {
     const { send, keys } = run();
+
     for (let index = 0; index < 7; index += 1) expect(keys(send(cold))).toEqual([]);
     const result = send(cold);
+
     expect(result?.notice).toMatchObject({ stepID: 'm8' });
     expect(result?.tips).toEqual([
       expect.objectContaining({
@@ -418,18 +448,21 @@ describe('cache health', () => {
 
   test('stays silent through a short incident', () => {
     const { send, keys } = run();
+
     for (let index = 0; index < 5; index += 1) expect(keys(send(cold))).toEqual([]);
     for (let index = 0; index < 4; index += 1) expect(keys(send(warm))).toEqual([]);
   });
 
   test('holds a warning for a hidden session until it is visible', () => {
     const { send, keys } = run();
+
     for (let index = 0; index < 8; index += 1) expect(keys(send(cold, false))).toEqual([]);
     expect(keys(send(cold))).toEqual(['cache-health:anthropic/opus:150000']);
   });
 
   test('drops a hidden warning that recovered before it was shown', () => {
     const { send, keys } = run();
+
     repeat(8, () => send(cold, false));
     repeat(3, () => send(warm, false));
     expect(keys(send(warm))).toEqual([]);
@@ -437,6 +470,7 @@ describe('cache health', () => {
 
   test('reports the recovery of a persistent incident once', () => {
     const { send, keys } = run();
+
     repeat(8, () => send(cold));
     expect(keys(send(warm))).toEqual([]);
     expect(keys(send(warm))).toEqual(['cache-health-recovered:anthropic/opus:150000']);
@@ -445,21 +479,26 @@ describe('cache health', () => {
 
   test('keeps working with tips off and stops with health off', () => {
     const quiet = run({ settings: { tips: false } });
+
     repeat(7, () => quiet.send(cold));
     expect(quiet.keys(quiet.send(cold))).toEqual(['cache-health:anthropic/opus:150000']);
     const off = run({ settings: { health: false } });
+
     for (let index = 0; index < 10; index += 1) expect(off.keys(off.send(cold))).toEqual([]);
   });
 
   test('skips subagent sessions', () => {
     const { send } = run({ parentID: 'root' });
+
     for (let index = 0; index < 10; index += 1) expect(send(cold)).toBeUndefined();
   });
 
   test('detects misses on models without prices when the provider reports cache use', () => {
     const { send, keys } = run({ model: free });
+
     repeat(7, () => send(cold));
     const result = send(cold);
+
     expect(keys(result)).toEqual(['cache-health:local/free:150000']);
     expect(result?.tips[0].message).toContain('for Free:');
     expect(result?.tips[0].message).not.toContain('extra');
@@ -467,12 +506,14 @@ describe('cache health', () => {
 
   test('records incidents assumed from cache prices without warning about them', () => {
     const { coach, send } = run();
+
     for (let index = 0; index < 12; index += 1) expect(send(usage(0, 0, 100_000))).toBeUndefined();
     expect(coach.describe('one', 400_000).at(-1)).toContain('They may not be real misses');
   });
 
   test('drops a hidden warning when compaction ends its incident', () => {
     const { coach, send, keys } = run();
+
     repeat(8, () => send(cold, false));
     coach.compacted('one');
     expect(keys(send(warm))).toEqual([]);
@@ -488,6 +529,7 @@ describe('cache health', () => {
     const delivered = (from: number) => {
       const { send } = run({ from });
       const titles: string[] = [];
+
       for (let index = 0; index < 8; index += 1)
         for (const tip of send(cold)?.tips ?? []) if (gate.take('one', tip)) titles.push(tip.title);
       return titles;
@@ -499,11 +541,13 @@ describe('cache health', () => {
 
   test('stays quiet without cache telemetry or cache prices', () => {
     const { send } = run({ model: free });
+
     for (let index = 0; index < 10; index += 1) expect(send(usage(0, 0, 100_000))).toBeUndefined();
   });
 
   test('resets after compaction', () => {
     const { coach, send, keys } = run();
+
     repeat(7, () => send(cold));
     coach.compacted('one');
     for (let index = 0; index < 7; index += 1) expect(keys(send(cold))).toEqual([]);
@@ -511,10 +555,12 @@ describe('cache health', () => {
 
   test('keeps the session incidents in the details after compaction', () => {
     const { coach, messages, send } = run();
+
     repeat(5, () => send(cold));
     messages.push({ type: 'compaction', id: 'c', status: 'completed', time: { created: 200_000 } });
     coach.compacted('one');
     const lines = coach.describe('one', 210_000).join('\n');
+
     expect(lines).toContain('Cache misses this session: 1 incident.');
     expect(lines).toContain('Last incident on anthropic/opus: 4 requests, ended.');
     expect(lines).not.toContain('Cache health:');
@@ -522,6 +568,7 @@ describe('cache health', () => {
 
   test('ignores failed steps', () => {
     const { coach, send, keys } = run();
+
     repeat(7, () => send(cold));
     coach.stepFailed({ sessionID: 'one', assistantMessageID: 'm8' });
     expect(keys(send(cold))).toEqual([]);
@@ -533,6 +580,7 @@ describe('cache health', () => {
       model: { providerID: 'anthropic', id: 'opus', variant: 'high' },
       agent: 'build',
     });
+
     repeat(7, () => send(cold));
     expect(keys(send(cold))).toEqual(['cache-health:anthropic/opus#high@build:150000']);
     expect(coach.describe('one', 250_000).join('\n')).toContain(
@@ -542,6 +590,7 @@ describe('cache health', () => {
 
   test('adds the health status and session incidents to the details', () => {
     const { coach, send } = run();
+
     send(cold);
     expect(coach.describe('one', 40_000).at(-1)).toBe(
       'Cache health: waiting for more requests on this model',
@@ -574,6 +623,7 @@ describe('createNotices', () => {
       deliver: (value) => delivered.push(value),
       running: () => false,
     });
+
     notices.set('one', notice(10));
     notices.check(5);
     expect(delivered).toEqual([]);
@@ -590,6 +640,7 @@ describe('createNotices', () => {
       deliver: (value) => delivered.push(value),
       running: () => running,
     });
+
     notices.set('one', notice(10));
     notices.check(10);
     running = false;
@@ -604,6 +655,7 @@ describe('createNotices', () => {
       deliver: (value) => delivered.push(value),
       running: () => false,
     });
+
     notices.set('one', notice(10));
     notices.set('one', undefined);
     notices.check(10);
@@ -616,6 +668,7 @@ test('createSwitchWatcher reports switches within one session', () => {
   const watch = createSwitchWatcher((sessionID, selected) =>
     switches.push(`${sessionID}:${selected.id}`),
   );
+
   watch('one', { providerID: 'a', modelID: 'x' });
   watch('one', { providerID: 'a', modelID: 'x' });
   watch('two', { providerID: 'a', modelID: 'y' });
@@ -633,6 +686,7 @@ test('createTipGate shows each tip once per session until compaction', () => {
     remove: (key) => keys.delete(key),
   });
   const tip = { key: 'context-limit', title: 'Tip', message: 'Compact', variant: 'info' as const };
+
   expect(gate.take('one', tip)).toBe(tip);
   expect(gate.take('one', tip)).toBeUndefined();
   expect(gate.take('two', tip)).toBe(tip);

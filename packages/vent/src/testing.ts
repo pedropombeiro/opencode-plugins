@@ -9,12 +9,14 @@ const tempDirs: string[] = [];
 afterEach(async () => {
   while (tempDirs.length > 0) {
     const dir = tempDirs.pop()!;
+
     await rm(dir, { recursive: true, force: true });
   }
 });
 
 export async function makeTempDir(): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), 'opencode-vent-test-'));
+
   tempDirs.push(dir);
   return dir;
 }

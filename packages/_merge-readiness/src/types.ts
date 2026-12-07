@@ -37,6 +37,7 @@ export const jobKey = (job: FailedJob) => job.id ?? `name:${job.name}`;
 
 // Pipeline statuses that mean the run is over, on either forge.
 const FINISHED = new Set(['SUCCESS', 'FAILED', 'CANCELED', 'CANCELLED', 'SKIPPED', 'MANUAL']);
+
 export const pipelineRunning = (pipeline: Pipeline | undefined) =>
   !!pipeline && (pipeline.running ?? !FINISHED.has(pipeline.status));
 
@@ -277,6 +278,7 @@ export function parseWebUrl(
   pattern: RegExp,
 ): ReviewRef | undefined {
   let url: URL;
+
   try {
     url = new URL(value);
   } catch {
@@ -286,9 +288,11 @@ export function parseWebUrl(
   if (!['https:', 'http:'].includes(url.protocol)) return undefined;
 
   const match = url.pathname.match(pattern);
+
   if (!match) return undefined;
 
   let project: string;
+
   try {
     project = decodeURIComponent(match[1]);
   } catch {
@@ -308,6 +312,7 @@ export const parseGitLabUrl = (url: string): ReviewRef | undefined =>
 
 export function parseGitHubUrl(url: string): ReviewRef | undefined {
   const ref = parseWebUrl('github', url, /^\/([^/]+\/[^/]+)\/pull\/([1-9]\d*)\/?$/);
+
   return ref && !isGitLabHost(ref.host) ? ref : undefined;
 }
 

@@ -67,6 +67,7 @@ describe('eligibleFeedback', () => {
       now: () => clock,
       interval: () => (connected ? 15 * MINUTE : FETCH_INTERVAL),
     });
+
     await watcher.check('one', mr);
     current = snapshot(comment('1', { editedAt: MINUTE }));
     clock = MINUTE;
@@ -118,6 +119,7 @@ describe('eligibleFeedback', () => {
       now: () => SETTLE_TIME,
     });
     const first = watcher.check('one', mr);
+
     watcher.invalidate('one', mr);
     release(snapshot(comment('1')));
     await first;
@@ -148,6 +150,7 @@ describe('eligibleFeedback', () => {
       now: () => SETTLE_TIME,
     });
     const first = watcher.check('one', mr);
+
     watcher.invalidate('one', mr);
     // The obsolete fetch says the comment was resolved.
     release(snapshot(comment('1', { resolved: true })));
@@ -163,6 +166,7 @@ describe('eligibleFeedback', () => {
 
   test('recognizes unseen IDs at the baseline timestamp', () => {
     const comments = snapshot(comment('1', { order: 100 }), comment('2', { order: 100 }));
+
     expect(
       eligibleFeedback(comments, { ...seen(100), baselineIDs: ['1'] }, SETTLE_TIME).map(
         (item) => item.id,
@@ -172,6 +176,7 @@ describe('eligibleFeedback', () => {
   });
   test('requires a comment to stay unchanged for the settle time', () => {
     const comments = snapshot(comment('1', { editedAt: 0 }));
+
     expect(eligibleFeedback(comments, seen(), SETTLE_TIME - 1)).toEqual([]);
     expect(eligibleFeedback(comments, seen(), SETTLE_TIME)).toEqual([comment('1')]);
   });
@@ -185,6 +190,7 @@ describe('eligibleFeedback', () => {
       comment('15', { resolved: true }),
       comment('16'),
     );
+
     expect(eligibleFeedback(comments, seen(10, '11'), SETTLE_TIME).map((n) => n.id)).toEqual([
       '16',
     ]);
@@ -206,6 +212,7 @@ describe('eligibleFeedback', () => {
       entry.username.startsWith('duo-security-review-');
     const ids = (counts?: Parameters<typeof eligibleFeedback>[3]) =>
       eligibleFeedback(comments, seen(10), SETTLE_TIME, counts).map((entry) => entry.id);
+
     expect(ids()).toEqual(['14']);
     expect(ids({ reviewBot })).toEqual(['11', '14']);
     // With human feedback off, only the review bots count.
@@ -215,6 +222,7 @@ describe('eligibleFeedback', () => {
   test('treats comments at or below the baseline as old after deletions shift the window', () => {
     // Comments 3 and 4 predate the baseline of 9, but only now appear in the window.
     const comments = snapshot(comment('3'), comment('4'), comment('12'));
+
     expect(eligibleFeedback(comments, seen(9), SETTLE_TIME).map((n) => n.id)).toEqual(['12']);
   });
 
@@ -224,6 +232,7 @@ describe('eligibleFeedback', () => {
       comment('1', { id: 'review-9', order: 20 }),
       comment('1', { id: 'issue-500', order: 5 }),
     );
+
     expect(eligibleFeedback(comments, seen(10), SETTLE_TIME).map((c) => c.id)).toEqual([
       'review-9',
     ]);
@@ -237,6 +246,7 @@ describe('eligibleFeedback', () => {
       comment('1', { editedAt: 0 }),
       comment('2', { editedAt: 2 * MINUTE }),
     );
+
     expect(eligibleFeedback(comments, seen(), SETTLE_TIME)).toEqual([]);
     expect(eligibleFeedback(comments, seen(), 2 * MINUTE + SETTLE_TIME).map((n) => n.id)).toEqual([
       '1',
@@ -249,6 +259,7 @@ describe('eligibleFeedback', () => {
       comment('1', { editedAt: 4 * MINUTE }),
       comment('2', { editedAt: 0 }),
     );
+
     expect(eligibleFeedback(comments, seen(1), SETTLE_TIME)).toEqual([]);
   });
 
@@ -260,6 +271,7 @@ describe('eligibleFeedback', () => {
       comment('3', { authorID: 'gid://gitlab/User/1', editedAt: recent }),
       comment('5', { resolved: true, editedAt: recent }),
     );
+
     expect(eligibleFeedback(comments, seen(), SETTLE_TIME).map((n) => n.id)).toEqual(['1']);
   });
 });
@@ -275,6 +287,7 @@ describe('recordFeedback', () => {
   test('keeps the first baseline, adds announced IDs once, and prunes old records', () => {
     const log: FeedbackLog = { records: { old: { baseline: 1, announced: [], seenAt: 0 } } };
     const now = 31 * 24 * 60 * MINUTE;
+
     recordFeedback(log, 'k', { baseline: 5 }, now);
     recordFeedback(log, 'k', { baseline: 8, announced: ['6', '7'] }, now);
     recordFeedback(log, 'k', { announced: ['7', '9'] }, now);
@@ -286,6 +299,7 @@ describe('feedback text', () => {
   test('names authors and links each comment', () => {
     const comments = [comment('1'), comment('2', { username: 'bob' }), comment('3')];
     const message = feedbackMessage(mr, comments);
+
     expect(message).toContain('New review feedback from @alice and @bob on !7');
     expect(message).toContain(`- @bob: ${mr.url}#note_2`);
     expect(feedbackToast(mr, comments)).toEqual({
@@ -302,6 +316,7 @@ describe('feedback text', () => {
       comment(String(index), { username: ['a', 'b', 'c'][index % 3] }),
     );
     const message = feedbackMessage(mr, comments);
+
     expect(message).toContain('from @a, @b, and @c on');
     expect(message).toContain('- and 2 more');
   });
@@ -334,6 +349,7 @@ function harness(initial: FeedbackSnapshot | null = snapshot()) {
     onFetchError: (error) => fetchErrors.push(error),
     now: () => clock,
   });
+
   return {
     watcher,
     log,
@@ -354,6 +370,7 @@ function harness(initial: FeedbackSnapshot | null = snapshot()) {
 describe('createFeedbackWatcher', () => {
   test("doesn't fetch feedback for a PR/MR that is no longer a target", async () => {
     const h = harness();
+
     h.setCurrent(false);
     await h.check();
     expect(h.fetches()).toBe(0);
@@ -365,6 +382,7 @@ describe('createFeedbackWatcher', () => {
 
   test('establishes a baseline on the first complete snapshot', async () => {
     const h = harness(snapshot(comment('1')));
+
     await h.check();
     h.tick(SETTLE_TIME);
     await h.check();
@@ -374,6 +392,7 @@ describe('createFeedbackWatcher', () => {
 
   test("doesn't announce older comments that deletions shift into the window", async () => {
     const h = harness(snapshot(comment('50')));
+
     await h.check();
     h.set(snapshot(comment('3'), comment('50'), comment('60')));
     h.tick(SETTLE_TIME);
@@ -383,12 +402,14 @@ describe('createFeedbackWatcher', () => {
 
   test("doesn't baseline from an incomplete snapshot", async () => {
     const h = harness({ ...snapshot(comment('1')), complete: false });
+
     await h.check();
     expect(h.log.records).toEqual({});
   });
 
   test('announces a new comment once it has settled', async () => {
     const h = harness();
+
     await h.check();
     h.set(snapshot(comment('1', { editedAt: h.now() })));
     h.tick(SETTLE_TIME - MINUTE);
@@ -404,6 +425,7 @@ describe('createFeedbackWatcher', () => {
 
   test('reports new comments as settling until they are announced', async () => {
     const h = harness();
+
     await h.check();
     expect(h.watcher.settling('ses_1', [mr])).toBe(false);
     h.set(snapshot(comment('1', { editedAt: h.now() })));
@@ -421,6 +443,7 @@ describe('createFeedbackWatcher', () => {
 
   test('stops reporting settling while a failed send waits to retry', async () => {
     const h = harness();
+
     await h.check();
     h.set(snapshot(comment('1', { editedAt: h.now() })));
     h.setFail(new Error('down'));
@@ -434,6 +457,7 @@ describe('createFeedbackWatcher', () => {
 
   test('restarts the settle time after an edit', async () => {
     const h = harness();
+
     await h.check();
     h.set(snapshot(comment('1', { editedAt: h.now() })));
     h.tick(4 * MINUTE);
@@ -448,8 +472,10 @@ describe('createFeedbackWatcher', () => {
 
   test('a newer comment delays the whole batch', async () => {
     const h = harness();
+
     await h.check();
     const start = h.now();
+
     h.tick(2 * MINUTE);
     h.set(
       snapshot(
@@ -468,6 +494,7 @@ describe('createFeedbackWatcher', () => {
 
   test('an edit to an announced comment delays new ones', async () => {
     const h = harness();
+
     await h.check();
     h.set(snapshot(comment('1')));
     h.tick(SETTLE_TIME);
@@ -489,6 +516,7 @@ describe('createFeedbackWatcher', () => {
 
   test("doesn't repeat announced comments after a restart", async () => {
     const h = harness();
+
     await h.check();
     h.set(snapshot(comment('1')));
     h.tick(SETTLE_TIME);
@@ -501,12 +529,14 @@ describe('createFeedbackWatcher', () => {
       send: async (_sessionID, _mr, comments) => void h.sent.push(comments.map((n) => n.id)),
       now: () => h.now() + SETTLE_TIME,
     });
+
     await restarted.check('ses_1', mr);
     expect(h.sent).toEqual([['1']]);
   });
 
   test('announces comments posted while no TUI was watching', async () => {
     const h = harness();
+
     await h.check();
     const restarted = createFeedbackWatcher({
       record: async (key) => h.log.records[key],
@@ -516,12 +546,14 @@ describe('createFeedbackWatcher', () => {
       send: async (_sessionID, _mr, comments) => void h.sent.push(comments.map((n) => n.id)),
       now: () => SETTLE_TIME,
     });
+
     await restarted.check('ses_1', mr);
     expect(h.sent).toEqual([['1']]);
   });
 
   test('retries a failed send after a delay', async () => {
     const h = harness();
+
     await h.check();
     h.set(snapshot(comment('1')));
     h.setFail(new Error('offline'));
@@ -557,6 +589,7 @@ describe('createFeedbackWatcher', () => {
       now: () => clock,
     });
     const first = watcher.check('ses_1', mr);
+
     await until(() => sent.length === 1);
     clock += FETCH_INTERVAL;
     await watcher.check('ses_1', mr);
@@ -569,6 +602,7 @@ describe('createFeedbackWatcher', () => {
 
   test('throttles fetches', async () => {
     const h = harness();
+
     await h.check();
     h.tick(FETCH_INTERVAL - 1);
     await h.check();
@@ -580,6 +614,7 @@ describe('createFeedbackWatcher', () => {
 
   test('drops results for a request that is no longer the target', async () => {
     const h = harness();
+
     h.setCurrent(false);
     await h.check();
     expect(h.log.records).toEqual({});
@@ -587,6 +622,7 @@ describe('createFeedbackWatcher', () => {
 
   test('reports fetch failures without recording anything', async () => {
     const h = harness(null);
+
     await h.check();
     expect(h.fetchErrors).toEqual([new Error('fetch failed')]);
     expect(h.log.records).toEqual({});

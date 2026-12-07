@@ -13,6 +13,7 @@ const ISSUE_PATTERNS: RegExp[] = [
 export function extractIssueNumber(branch: string): string | undefined {
   for (const pattern of ISSUE_PATTERNS) {
     const match = branch.match(pattern);
+
     if (match) return match[1];
   }
 
@@ -29,6 +30,7 @@ export function reconcileTitle(
   previousPrefix?: string | null,
 ): string {
   let rest: string;
+
   if (previousPrefix && title === previousPrefix) rest = '';
   else if (previousPrefix && title.startsWith(`${previousPrefix} `))
     rest = title.slice(previousPrefix.length + 1);
@@ -36,5 +38,6 @@ export function reconcileTitle(
   if (!prefix) return rest;
 
   const kept = rest.slice(0, Math.max(0, MAX_TITLE_LENGTH - prefix.length - 1));
+
   return kept ? `${prefix} ${kept}` : prefix;
 }

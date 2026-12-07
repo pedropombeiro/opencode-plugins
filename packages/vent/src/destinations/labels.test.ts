@@ -20,6 +20,7 @@ describe('repoScopeLabel', () => {
       destination({ allowedLabelPrefixes: { 'repo::': ['opencode-plugins'] } }),
       'https://github.com/pedropombeiro/opencode-plugins.git',
     );
+
     expect(label).toBe('repo::opencode-plugins');
   });
 
@@ -28,6 +29,7 @@ describe('repoScopeLabel', () => {
       destination({ allowedLabelPrefixes: { 'repo::': ['*'] } }),
       'git@github.com:pedropombeiro/opencode-plugins.git',
     );
+
     expect(label).toBe('repo::opencode-plugins');
   });
 
@@ -36,6 +38,7 @@ describe('repoScopeLabel', () => {
       destination({ allowedLabelPrefixes: { 'repo::': ['nas', 'dotfiles'] } }),
       'https://github.com/pedropombeiro/opencode-plugins.git',
     );
+
     expect(label).toBeUndefined();
   });
 
@@ -44,6 +47,7 @@ describe('repoScopeLabel', () => {
       destination({ allowedLabelPrefixes: { 'type::': ['*'] } }),
       'https://github.com/pedropombeiro/opencode-plugins.git',
     );
+
     expect(label).toBeUndefined();
   });
 
@@ -61,6 +65,7 @@ describe('buildCreationLabels', () => {
       category: 'permissions',
       labels: ['machine::nas', 'agent-friction'],
     });
+
     expect(labels).toEqual(['agent-friction', 'permissions', 'machine::nas']);
   });
 
@@ -70,6 +75,7 @@ describe('buildCreationLabels', () => {
       destination({ categoryLabelPrefix: 'type::' }),
       { category: 'workflow', labels: [] },
     );
+
     expect(labels).toEqual(['agent-friction', 'type::workflow']);
   });
 
@@ -79,6 +85,7 @@ describe('buildCreationLabels', () => {
       destination({ categoryLabelPrefix: 'type::', allowedLabelPrefixes: { 'type::': ['*'] } }),
       { category: 'workflow', labels: ['type::workflow'] },
     );
+
     expect(labels).toEqual(['agent-friction', 'type::workflow']);
   });
 
@@ -86,6 +93,7 @@ describe('buildCreationLabels', () => {
     const labels = buildCreationLabels('agent-friction', baseDestination, {
       category: 'workflow',
     });
+
     expect(labels).toEqual(['agent-friction', 'workflow']);
   });
 
@@ -95,6 +103,7 @@ describe('buildCreationLabels', () => {
       destination({ allowedLabelPrefixes: { 'type::': ['*'], 'repo::': ['nas', 'dotfiles'] } }),
       { labels: ['type::tooling', 'repo::nas'] },
     );
+
     expect(labels).toEqual(['agent-friction', 'type::tooling', 'repo::nas']);
   });
 
@@ -124,6 +133,7 @@ describe('buildCreationLabels', () => {
     const labels = buildCreationLabels('agent-friction', baseDestination, {
       labels: ['anything-goes'],
     });
+
     expect(labels).toEqual(['agent-friction', 'anything-goes']);
   });
 
@@ -153,6 +163,7 @@ describe('buildCreationLabels', () => {
       destination({ allowedLabelPrefixes: { 'repo::': ['nas'] } }),
       { labels: [' repo::nas  '] },
     );
+
     expect(labels).toEqual(['agent-friction', 'repo::nas']);
   });
 });

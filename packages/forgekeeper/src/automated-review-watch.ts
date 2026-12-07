@@ -8,6 +8,7 @@ const requests = (lookup: Lookup | undefined) => (lookup?.kind === 'found' ? loo
 export function automatedReview(request: ReviewRequest) {
   const reviewer = traitsOf(request).automatedReview;
   const status = reviewer?.status(request);
+
   return reviewer && status ? { name: reviewer.name, ...status } : undefined;
 }
 
@@ -23,14 +24,18 @@ function hasFeedback(review: AutomatedReviewStatus | undefined): boolean {
 
 export function finishedReviews(previous: Lookup | undefined, next: Lookup): ReviewRequest[] {
   const before = new Map(requests(previous).map((request) => [request.url, request]));
+
   return requests(next).filter((request) => {
     const review = automatedReview(request);
+
     if (!hasFeedback(review)) return false;
 
     const earlier = before.get(request.url);
+
     if (!earlier) return false;
 
     const was = automatedReview(earlier);
+
     if (review?.completed) return review.completed.id !== was?.completed?.id;
 
     return was?.state === 'running';
@@ -42,6 +47,7 @@ const reviewer = (request: ReviewRequest) =>
 
 function outcomeLabel(request: ReviewRequest): string {
   const review = automatedReview(request);
+
   return review?.completed?.label ?? review?.label ?? '';
 }
 
@@ -52,6 +58,7 @@ const shared = (
   fallback: string,
 ) => {
   const values = new Set(requests.map(value));
+
   return values.size === 1 ? [...values][0] : fallback;
 };
 
@@ -62,6 +69,7 @@ const nouns = (requests: ReviewRequest[]) =>
 // A short sentence-case outcome for notifications, such as "Requested changes".
 export function reviewOutcome(request: ReviewRequest): string {
   const label = outcomeLabel(request);
+
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
@@ -76,9 +84,11 @@ export function reviewTitle(requests: ReviewRequest[]): string {
 // works through them in one turn.
 export function reviewMessage(requests: ReviewRequest[]): string {
   const state = (request: ReviewRequest) => `the state "${outcomeLabel(request)}"`;
+
   if (requests.length === 1) {
     const [request] = requests;
     const name = reviewer(request);
+
     return [
       `${name} finished reviewing ${reference(request)} (${request.url}) with ${state(request)}.`,
       `Fetch ${name}'s new comments and discussion threads on the ${traitsOf(request).noun}, then work through its feedback.`,
@@ -86,6 +96,7 @@ export function reviewMessage(requests: ReviewRequest[]): string {
   }
 
   const name = reviewers(requests);
+
   return [
     `${name} finished reviewing ${requests.length} ${nouns(requests)}:`,
     ...requests.map((request) => `- ${reference(request)} (${request.url}) with ${state(request)}`),
@@ -98,6 +109,7 @@ export function reviewToast(requests: ReviewRequest[]) {
     requests.length === 1
       ? reviewOutcome(requests[0])
       : requests.map((request) => `${reference(request)}: ${outcomeLabel(request)}`).join(', ');
+
   return { title: reviewTitle(requests), message: `${outcome}. Sent to the agent.` };
 }
 
@@ -165,12 +177,14 @@ export function createAutomatedReviewWatcher(options: AutomatedReviewWatcherOpti
 
   async function observeCompletion(sessionID: string, request: ReviewRequest) {
     const completed = automatedReview(request)?.completed;
+
     if (!completed) return undefined;
 
     const key = notificationKey(sessionID, request);
     const history = histories.get(key) ?? (await options.readHistory?.(sessionID, request.url));
     const alreadyObserved = history?.observed.includes(completed.id) === true;
     const current = history ?? { observed: [], delivered: [] };
+
     histories.set(key, current);
     if (!alreadyObserved) {
       current.observed.push(completed.id);
@@ -183,6 +197,7 @@ export function createAutomatedReviewWatcher(options: AutomatedReviewWatcherOpti
   return {
     async observe(sessionID: string, previous: Lookup | undefined, next: Lookup): Promise<void> {
       const pending = known.get(sessionID) ?? { ...(await options.read?.(sessionID)) };
+
       known.set(sessionID, pending);
       const at = now();
       // Merged or closed PRs/MRs need no more work, even with feedback.
@@ -196,6 +211,7 @@ export function createAutomatedReviewWatcher(options: AutomatedReviewWatcherOpti
       for (const [key, entry] of Object.entries(pending)) {
         const request = targets.find((target) => target.url === entry.url);
         const completed = request && automatedReview(request)?.completed;
+
         if (
           request &&
           hasFeedback(automatedReview(request)) &&
@@ -211,10 +227,13 @@ export function createAutomatedReviewWatcher(options: AutomatedReviewWatcherOpti
       const finished = finishedReviews(previous, next).filter(
         (request) => isOpen(request) && options.isTarget(sessionID, request.url),
       );
+
       for (const request of targets) {
         const observation = await observeCompletion(sessionID, request);
+
         if (!observation) continue;
         const index = finished.findIndex((item) => item.url === request.url);
+
         if (observation.alreadyObserved && index >= 0) finished.splice(index, 1);
         if (observation.newFeedback && index < 0) finished.push(request);
       }
@@ -225,15 +244,18 @@ export function createAutomatedReviewWatcher(options: AutomatedReviewWatcherOpti
       const batch = [
         ...new Map([...finished, ...due].map((request) => [request.url, request])).values(),
       ].filter((request) => !sending.has(notificationKey(sessionID, request)));
+
       if (batch.length === 0) return;
 
       const keys = batch.map((request) => notificationKey(sessionID, request));
+
       for (const key of keys) sending.add(key);
       try {
         await options.send(sessionID, batch);
         batch.forEach((request, index) => {
           const history = histories.get(keys[index]);
           const completed = automatedReview(request)?.completed;
+
           if (history && completed && !history.delivered.includes(completed.id)) {
             history.delivered.push(completed.id);
             options.writeHistory?.(sessionID, request.url, history);
@@ -244,9 +266,11 @@ export function createAutomatedReviewWatcher(options: AutomatedReviewWatcherOpti
         });
       } catch (error) {
         const retryAt = now() + RETRY_DELAY;
+
         batch.forEach((request, index) => {
           const key = keys[index];
           const reviewID = automatedReview(request)?.completed?.id;
+
           pending[key] = {
             sessionID,
             url: request.url,

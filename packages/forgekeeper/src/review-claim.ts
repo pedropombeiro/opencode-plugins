@@ -104,6 +104,7 @@ export function createReviewClaims(
             execution?: Record<string, unknown>;
           };
           let changed = false;
+
           if (record.checkout !== undefined) {
             record.placement = record.checkout === 'worktree' ? 'environment' : 'session';
             delete record.checkout;
@@ -112,6 +113,7 @@ export function createReviewClaims(
 
           if (record.execution && !record.execution.provider) {
             const { directory, sessionID, remote, detached, ...source } = record.execution;
+
             record.execution = {
               ...source,
               provider: 'local-worktree',
@@ -142,6 +144,7 @@ export function createReviewClaims(
     const row = db()
       .query<{ value: string }, [string]>('SELECT value FROM worktrees WHERE key = ?')
       .get(key);
+
     return row ? (JSON.parse(row.value) as CreatedWorktree) : undefined;
   };
 
@@ -163,6 +166,7 @@ export function createReviewClaims(
     const row = db()
       .query<{ value: string }, [string]>('SELECT value FROM attempts WHERE batch = ?')
       .get(batch);
+
     return row ? (JSON.parse(row.value) as AutomationRecord) : undefined;
   };
 
@@ -175,6 +179,7 @@ export function createReviewClaims(
       : db()
           .query('INSERT OR IGNORE INTO attempts (batch, value) VALUES (?, ?)')
           .run(record.batch, value);
+
     return result.changes === 1;
   };
 
@@ -186,6 +191,7 @@ export function createReviewClaims(
     const result = db()
       .query('DELETE FROM claims WHERE target = ? AND value = ?')
       .run(target, JSON.stringify(claim));
+
     if (result.changes === 1) releaseLocks(claim);
   };
 
@@ -200,12 +206,14 @@ export function createReviewClaims(
       .query<{ value: string }, [string]>('SELECT value FROM claims WHERE target = ?')
       .get(lock.url);
     const claim = row ? (JSON.parse(row.value) as ExecutionClaim) : undefined;
+
     return claim?.batch === lock.batch && claim.messageID === lock.messageID;
   };
 
   // Whether the attempt is its batch's current one and may still run.
   const isLive = (lock: CheckoutLock) => {
     const record = readRecord(lock.batch);
+
     return (
       record?.messageID === lock.messageID &&
       (record.state === 'queued' || record.state === 'running')
@@ -217,6 +225,7 @@ export function createReviewClaims(
   // an attempt whose outcome is uncertain does.
   const staleLock = (value: string) => {
     const holder = JSON.parse(value) as CheckoutHolder;
+
     return !('removal' in holder) && !isLive(holder) && !holdsClaim(holder);
   };
 
@@ -231,6 +240,7 @@ export function createReviewClaims(
   // that still holds it.
   const reclaim = (directory: string) => {
     const current = lockOf(directory);
+
     if (!current || !staleLock(current.value)) return current;
 
     db()
@@ -247,6 +257,7 @@ export function createReviewClaims(
       const row = db()
         .query<{ value: string }, [string]>('SELECT value FROM claims WHERE target = ?')
         .get(target);
+
       return row ? (JSON.parse(row.value) as ExecutionClaim) : undefined;
     },
     async release(target: string, claim: ExecutionClaim) {
@@ -262,6 +273,7 @@ export function createReviewClaims(
         return db()
           .transaction(() => {
             const record = readRecord(lock.batch);
+
             if (
               record?.messageID !== lock.messageID ||
               record.state !== 'running' ||
@@ -272,6 +284,7 @@ export function createReviewClaims(
             if (readWorktree(directory)?.state === 'removing') return false;
 
             const current = reclaim(directory);
+
             if (current) return current.holder === holderOf(lock);
 
             return (
@@ -290,11 +303,13 @@ export function createReviewClaims(
             'SELECT value FROM checkout_locks WHERE directory = ?',
           )
           .get(directory);
+
         return row ? (JSON.parse(row.value) as CheckoutHolder) : undefined;
       },
       // Whether a live attempt or removal currently holds the directory lock.
       async active(directory: string): Promise<boolean> {
         const current = lockOf(directory);
+
         return !!current && !staleLock(current.value);
       },
       async release(holder: { batch: string; messageID?: string }) {
@@ -319,6 +334,7 @@ export function createReviewClaims(
           : db()
               .query('INSERT OR IGNORE INTO worktrees (key, value) VALUES (?, ?)')
               .run(record.key, value);
+
         return result.changes === 1;
       },
       async read(key: string): Promise<CreatedWorktree | undefined> {
@@ -337,6 +353,7 @@ export function createReviewClaims(
             const removed = db()
               .query('DELETE FROM worktrees WHERE key = ? AND value = ?')
               .run(intent.key, JSON.stringify(intent));
+
             if (removed.changes !== 1) return undefined;
 
             return records.filter(
@@ -368,12 +385,14 @@ export function createReviewClaims(
         const { directory } = expected;
         const holder = removalHolder(directory);
         const removing: RecordedWorktree = { ...expected, state: 'removing', at };
+
         return db()
           .transaction(() => {
             if (JSON.stringify(readWorktree(expected.key)) !== JSON.stringify(expected))
               return undefined;
 
             const lock = reclaim(directory);
+
             if (lock && lock.holder !== holder) return undefined;
 
             db()
@@ -438,6 +457,7 @@ export function createReviewClaims(
         return db()
           .transaction(() => {
             const current = readRecord(record.batch);
+
             if (JSON.stringify(current) !== JSON.stringify(expected)) return false;
             if (!acquire(record.item.url, claimOf(record))) return false;
 

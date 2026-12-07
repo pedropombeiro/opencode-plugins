@@ -16,10 +16,12 @@ export function repoScopeLabel(
   if (!remote) return undefined;
 
   const values = destination.allowedLabelPrefixes?.['repo::'];
+
   if (!values) return undefined;
 
   const sanitized = sanitizeRemote(remote);
   const name = sanitized.slice(sanitized.lastIndexOf('/') + 1);
+
   if (!name) return undefined;
   if (!values.includes('*') && !values.includes(name)) return undefined;
 
@@ -32,8 +34,10 @@ export function mergeLabels(
 ): string[] {
   const seen = new Set<string>();
   const merged: string[] = [];
+
   for (const label of [...base, ...(extra ?? [])]) {
     const trimmed = label.trim();
+
     if (!trimmed || seen.has(trimmed)) continue;
     seen.add(trimmed);
     merged.push(trimmed);
@@ -54,11 +58,13 @@ function isLabelAllowed(
   allowed: Record<string, string[]> | undefined,
 ): boolean {
   const always = destination.labels;
+
   if (always.includes(label)) return true;
   if (!allowed) return true;
 
   for (const [prefix, values] of Object.entries(allowed)) {
     const rest = splitLabel(label, prefix);
+
     if (rest === undefined || rest === '') continue;
     if (values.includes('*') || values.includes(rest)) return true;
   }
@@ -68,11 +74,13 @@ function isLabelAllowed(
 
 function describeLabelScheme(destination: IssueDestination): string {
   const allowed = destination.allowedLabelPrefixes;
+
   if (!allowed || Object.keys(allowed).length === 0) return '';
 
   const entries = Object.entries(allowed).map(([prefix, values]) =>
     values.includes('*') ? prefix : `${prefix}<${values.join('|')}>`,
   );
+
   return ` Allowed prefixes: ${entries.join(', ')}.`;
 }
 
@@ -97,6 +105,7 @@ export function buildCreationLabels(
   const callerLabels = [...(scopedCategory ? [scopedCategory] : []), ...(input.labels ?? [])]
     .map((label) => label.trim())
     .filter(Boolean);
+
   for (const label of callerLabels) {
     if (!isLabelAllowed(label, destination, destination.allowedLabelPrefixes)) {
       throw new Error(

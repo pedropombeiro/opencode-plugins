@@ -30,6 +30,7 @@ const callsPerCredit: Readonly<Record<string, Rate | undefined>> = {
 
 function rateFor(ref: ModelRef, at: number): Rate | undefined {
   const name = ref.id.slice('duo-chat-'.length);
+
   if (name === 'gemini-4-argon' || name === 'gemini-4-carbon')
     return at < Date.UTC(2026, 11, 1) ? 2.86 : 1.33;
 
@@ -79,6 +80,7 @@ function add(usage: Usage, model: ModelRef, message: Message) {
   const rate = rateFor(model, message.time.created);
   const prompt = message.tokens && promptTokens(message.tokens);
   const calls = callsFor(rate, prompt);
+
   usage.calls++;
   usage.credits = calls && usage.credits !== undefined ? usage.credits + 1 / calls : undefined;
 }
@@ -86,13 +88,16 @@ function add(usage: Usage, model: ModelRef, message: Message) {
 export function duoTurn(messages: readonly Message[]) {
   const usage: Usage = { calls: 0, credits: 0 };
   let lastCall: string | undefined;
+
   for (let i = messages.length - 1; i >= 0; i--) {
     const message = messages[i];
+
     if (message.type === 'user') {
       if (!usage.calls) return undefined;
 
       const credits =
         usage.credits === undefined ? undefined : `~${Number(usage.credits.toFixed(2))} cr`;
+
       return {
         id: message.id,
         lastCall,
@@ -103,6 +108,7 @@ export function duoTurn(messages: readonly Message[]) {
     }
 
     const model = observed(message);
+
     if (model) {
       lastCall ??= message.id;
       add(usage, model, message);
@@ -112,10 +118,13 @@ export function duoTurn(messages: readonly Message[]) {
 
 export function duoUsage(messages: readonly Message[]): string[] {
   const models = new Map<string, Usage>();
+
   for (const message of messages) {
     const model = observed(message);
+
     if (!model) continue;
     const usage = models.get(model.id) ?? { calls: 0, credits: 0 };
+
     add(usage, model, message);
     models.set(model.id, usage);
   }

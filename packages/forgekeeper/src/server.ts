@@ -94,6 +94,7 @@ function toolResult(
   pruned?: { closed: readonly string[]; unchecked: readonly string[] },
 ): string {
   let lines: string[];
+
   switch (targets.length) {
     case 0:
       lines = ['Session target: none.'];
@@ -130,6 +131,7 @@ const DRAIN_TIME = 5_000;
 
 async function drain(tasks: Promise<unknown>[], limit: number) {
   let timer: ReturnType<typeof setTimeout> | undefined;
+
   await Promise.race([
     Promise.allSettled(tasks),
     new Promise<void>((resolve) => (timer = setTimeout(resolve, limit))),
@@ -173,6 +175,7 @@ export async function setupServer(
     try {
       const session = await ctx.session.get({ sessionID });
       const source = session?.fork?.sessionID ?? null;
+
       forkSources.set(sessionID, source);
       return source;
     } catch {
@@ -187,11 +190,14 @@ export async function setupServer(
     sessionID: string,
   ): Promise<{ stored: StoredState; own: boolean; sourceID: string } | undefined> => {
     let current = sessionID;
+
     for (let depth = 0; depth <= MAX_FORK_DEPTH; depth++) {
       const stored = (await ctx.storage.get(`sessions/${current}`)) as StoredState | undefined;
+
       if (stored) return { stored, own: depth === 0, sourceID: current };
 
       const source = await forkSource(current);
+
       if (!source) break;
       current = source;
     }
@@ -201,6 +207,7 @@ export async function setupServer(
 
   const readState = async (sessionID: string): Promise<SessionState> => {
     const found = await storedState(sessionID);
+
     return {
       targets: Array.isArray(found?.stored.targets) ? found.stored.targets : [],
       retired: Array.isArray(found?.stored.retired) ? found.stored.retired : [],
@@ -213,6 +220,7 @@ export async function setupServer(
   async function readPrefixHistory(sessionID: string): Promise<string[]> {
     try {
       const stored = await ctx.storage.get(`${PREFIX_HISTORY_KEY}${sessionID}`);
+
       return Array.isArray(stored)
         ? stored.filter((entry): entry is string => typeof entry === 'string')
         : [];
@@ -230,6 +238,7 @@ export async function setupServer(
         0,
         MAX_PREFIX_HISTORY,
       );
+
       if (
         existing.length === next.length &&
         existing.every((entry, index) => entry === next[index])
@@ -245,6 +254,7 @@ export async function setupServer(
   async function stateFor(sessionID: string): Promise<SessionState> {
     const started = revision(sessionID);
     const state = await readState(sessionID);
+
     if (revision(sessionID) === started) known.set(sessionID, state.targets);
     return state;
   }
@@ -276,6 +286,7 @@ export async function setupServer(
     if (watcher) return watcher;
 
     const forge = await directoryForge();
+
     throw new Error(`${requestNoun(forge)} status is disabled`);
   };
 
@@ -301,6 +312,7 @@ export async function setupServer(
       target: async ({ sessionID }) => targetOutput((await stateFor(sessionID)).targets),
       watch: async ({ clientID, keys, visible }) => {
         const forge = await directoryForge();
+
         return watcher
           ? {
               enabled: true,
@@ -315,6 +327,7 @@ export async function setupServer(
       },
       refresh: async ({ key }) => {
         const forge = await directoryForge();
+
         return watcher
           ? {
               enabled: true,
@@ -341,6 +354,7 @@ export async function setupServer(
         if (!watcher) return { items: [], paused: false };
 
         const state = await watcher.inbox.pause(paused);
+
         watcher.service.pauseFeedback(paused);
         if (!paused) watcher.retryPending();
         await watcher.discovery.refresh();
@@ -374,6 +388,7 @@ export async function setupServer(
   const settings = statusOptions(ctx.options);
   const marks = settings.title;
   let previousMarks: TitleMarks | undefined;
+
   if (settings.problems.length)
     void rpc.events
       .emit('notice', {
@@ -387,6 +402,7 @@ export async function setupServer(
       storedTargets: async (sessionID) => (await readState(sessionID)).targets,
       cleanupTargets: async (sessionID) => {
         const state = await readState(sessionID);
+
         return state.targets.length ? state.targets : state.retired;
       },
       isTarget: (sessionID, url) => includesRequest(known.get(sessionID) ?? [], url),
@@ -419,13 +435,16 @@ export async function setupServer(
     },
   ): Promise<void> {
     const session = await ctx.session.get({ sessionID });
+
     if (session.parentID || !session.title || linkedOwner(session)) return;
 
     const directory = session.location.directory;
+
     if (directory !== ctx.location.directory) return;
 
     const state = options?.state ?? (await stateFor(sessionID));
     const prefix = targetsPrefix(state.targets, state.retired, marks);
+
     if (closing) return;
 
     if (prefix || state.prefix) {
@@ -448,6 +467,7 @@ export async function setupServer(
         history,
       );
       const title = reconcileTitle(session.title, prefix, previous);
+
       if (title !== session.title) await ctx.session.update({ sessionID, title });
     } else if (!session.fork && (!options?.observedTitle || state.prefix === null)) return;
     if (!options?.inherited && state.own && state.prefix && state.prefix !== prefix) {
@@ -478,6 +498,7 @@ export async function setupServer(
     const known = new Set(
       previous.filter((target) => !target.issueUrl).map((target) => target.url),
     );
+
     await mapLimit(targets, CONCURRENCY, async (target) => {
       if (target.issueUrl || target.branchIssue || known.has(target.url)) return;
 
@@ -486,6 +507,7 @@ export async function setupServer(
         ? await lookups.sourceBranch(request, ctx.location.directory)
         : undefined;
       const issue = branch ? extractIssueNumber(branch) : undefined;
+
       if (issue) target.branchIssue = issue;
     });
   }
@@ -498,8 +520,10 @@ export async function setupServer(
       missing: [],
     };
     let pruned: { closed: string[]; unchecked: string[] } | undefined;
+
     await schedule(sessionID, async () => {
       const session = await ctx.session.get({ sessionID });
+
       if (session.parentID || session.location.directory !== ctx.location.directory) {
         throw new Error('Session targets can only be set in the current root session.');
       }
@@ -509,8 +533,10 @@ export async function setupServer(
           'This session runs a Forgekeeper task for another session, which keeps the targets. Set targets there.',
         );
       const state = await stateFor(sessionID);
+
       if (change.operation === 'prune') {
         const catalog = status?.forges;
+
         if (!catalog)
           throw new Error('Pruning needs forge access, which this checkout does not have.');
         pruned = await closedTargetUrls(state.targets, catalog, ctx.location.directory);
@@ -522,6 +548,7 @@ export async function setupServer(
         // Closed targets stop being watched but keep their references: they
         // join the front of the retired list so newest references stay visible.
         const closed = new Set(pruned.closed);
+
         result = {
           ...result,
           retired: dedupeTargets([
@@ -540,6 +567,7 @@ export async function setupServer(
         targets: result.targets,
         retired: result.retired,
       };
+
       await save(sessionID, next);
       watcher?.targetsChanged(sessionID, result.targets);
       await instruct(sessionID).catch(() => {});
@@ -592,6 +620,7 @@ export async function setupServer(
     // the context hook removes it from every other request.
     if (watcher) {
       const summaries = watcher;
+
       editor.add({
         name: LINKED_NOTE_TOOL,
         options: { codemode: false },
@@ -684,6 +713,7 @@ export async function setupServer(
           sessionID,
           urls.length ? { operation: 'remove', targets: urls } : { target: 'none' },
         );
+
         await rpc.events.emit('notice', { sessionID, variant: 'info', message });
       },
     });
@@ -695,6 +725,7 @@ export async function setupServer(
     const state = await stateFor(sessionID);
     const value = `Current session target: ${describeTargets(state.targets)}.`;
     const entries = await ctx.session.instructions.entry.list({ sessionID });
+
     if (entries.some((entry) => entry.key === TARGET_KEY && entry.value === value)) return;
     if (closing) return;
 
@@ -710,17 +741,20 @@ export async function setupServer(
   // isn't read then: the step only says the review text is unavailable.
   // Sessions whose latest request was such a step, for the backstops.
   const orphaned = new Set<string>();
+
   // A tag counts unless the context shows a user prompt, which may quote one.
   async function orphanedStep(event: SummaryRequest): Promise<boolean> {
     if (!taggedInput(event.messages)) {
       // Scans are paginated, so one page is not the whole list.
       const records = await scanAll(ctx.storage, summaryPrefix(event.sessionID));
+
       if (!records.length) return false;
     }
 
     try {
       const messages = await ctx.session.context({ sessionID: event.sessionID });
       const input = turnInput(messages);
+
       if (input) return input.type !== 'user';
 
       // A compaction removed the input: the turn recorded when it began
@@ -738,8 +772,10 @@ export async function setupServer(
     if (!watcher) {
       const input = turnInput(await ctx.session.context({ sessionID: event.sessionID }));
       let preparing = input?.id.startsWith(PREPARE_PREFIX);
+
       if (!input) {
         const claims = status?.reviewClaims ?? createReviewClaims();
+
         try {
           preparing = !!(await storedPreparation(ctx, claims, event.sessionID));
         } finally {
@@ -754,12 +790,14 @@ export async function setupServer(
     }
 
     let approvalTurnActive = false;
+
     if (watcher) {
       // A preparation turn that can't be confirmed, such as when the
       // session's context can't be read, still gets a summary's
       // restrictions when one applies; otherwise its request fails.
       let preparing = false;
       let failure: { error: unknown } | undefined;
+
       try {
         preparing = await watcher.prepareAutomation(event);
       } catch (error) {
@@ -785,6 +823,7 @@ export async function setupServer(
     if (approvalTurnActive) return;
 
     const session = await ctx.session.get({ sessionID: event.sessionID }).catch(() => undefined);
+
     if (session && session.location.directory !== ctx.location.directory) return;
 
     if (!session || session.parentID || linkedOwner(session)) {
@@ -801,6 +840,7 @@ export async function setupServer(
       // another turn. Only annotate the current prompt in the outgoing request.
       const current = event.messages?.findLast((message) => message.role === 'user');
       const digest = current?.metadata?.[DIGEST_KEY];
+
       if (typeof digest === 'string' && current && Array.isArray(current.content)) {
         current.content.push({ type: 'text', text: digest });
       }
@@ -837,6 +877,7 @@ export async function setupServer(
             event.sessionID,
             settings.delivery,
           );
+
           if (digest) event.metadata = { ...event.metadata, [DIGEST_KEY]: digest };
         }
       }
@@ -847,6 +888,7 @@ export async function setupServer(
 
   async function sessionKind(session: Awaited<ReturnType<typeof ctx.session.get>> | undefined) {
     const seen = new Set<string>();
+
     while (session) {
       if (linkedOwner(session)) return 'linked';
       if (!session.parentID) return 'ordinary';
@@ -862,6 +904,7 @@ export async function setupServer(
   // Linked sessions get no target guidance: their owner keeps the targets.
   async function ownsSession(sessionID: string): Promise<boolean> {
     const session = await ctx.session.get({ sessionID });
+
     return (
       !session.parentID &&
       session.location.directory === ctx.location.directory &&
@@ -875,6 +918,7 @@ export async function setupServer(
   // They stay without monitoring too, for steps of messages queued earlier.
   const summarizing = async (sessionID: string) =>
     watcher ? watcher.summarizing(sessionID) : orphaned.has(sessionID);
+
   await ctx.tool.hook('execute.before', async (event) => {
     if (watcher && event.tool === LINKED_NOTE_TOOL) return;
 
@@ -908,9 +952,11 @@ export async function setupServer(
     if (event.effect !== 'ask') return;
 
     const session = await ctx.session.get({ sessionID: event.sessionID }).catch(() => undefined);
+
     if (session && session.location.directory !== ctx.location.directory) return;
 
     const kind = await sessionKind(session);
+
     if (kind !== 'ordinary') {
       event.effect = 'deny';
       event.message =
@@ -939,6 +985,7 @@ export async function setupServer(
     })) {
       const { type } = event as { type: string };
       const sessionID = (event.data as { sessionID?: string } | undefined)?.sessionID;
+
       if (sessionID) {
         if (type === 'session.created' || type === 'session.renamed') {
           void schedule(sessionID, () => update(sessionID, { observedTitle: true })).catch(
@@ -973,6 +1020,7 @@ export async function setupServer(
         watcher?.turnEnded(sessionID);
       // A shutdown doesn't end the turn: the resumed execution continues it.
       const reason = (event.data as { reason?: string } | undefined)?.reason;
+
       if (
         sessionID &&
         (type === 'session.execution.succeeded' ||
@@ -992,6 +1040,7 @@ export async function setupServer(
 
     const reason = error instanceof Error ? error.message : String(error);
     const forge = await directoryForge();
+
     void rpc.events
       .emit('notice', {
         message: `Session title and ${requestNoun(forge)} status updates stopped: ${reason}`,
@@ -1027,11 +1076,14 @@ export async function setupServer(
     updateTitle: (sessionID) => schedule(sessionID),
     retireTargets: async (sessionID, closedUrls) => {
       let count = 0;
+
       await schedule(sessionID, async () => {
         const state = await stateFor(sessionID);
+
         if (!state.own || closing) return;
 
         const retiring = state.targets.filter((target) => closedUrls.has(target.url));
+
         if (retiring.length === 0) return;
 
         const retiringUrls = new Set(retiring.map((target) => target.url));
@@ -1042,6 +1094,7 @@ export async function setupServer(
           targets: nextTargets,
           retired: nextRetired,
         };
+
         await save(sessionID, next);
         watcher?.targetsChanged(sessionID, nextTargets);
         try {
@@ -1064,6 +1117,7 @@ export async function setupServer(
     onRetired: async ({ targets, sessions }) => {
       const targetWord = targets === 1 ? 'target' : 'targets';
       const scope = sessions === 1 ? 'in 1 session' : `across ${sessions} sessions`;
+
       await rpc.events.emit('notice', {
         message: `Retired ${targets} merged or closed ${targetWord} ${scope}.`,
         variant: 'info',

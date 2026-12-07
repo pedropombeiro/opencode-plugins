@@ -23,6 +23,7 @@ describe('resolveProjects', () => {
         'remote.origin.url git@gitlab.com:gitlab-org/gitlab.git',
       ].join('\n'),
     });
+
     expect(await resolveProjects(run, '/repo', onGitLab)).toEqual({
       kind: 'projects',
       projects: [
@@ -36,6 +37,7 @@ describe('resolveProjects', () => {
     const run = fakeGit({
       'config --get-regexp ^remote\\..*\\.url$': 'remote.origin.url git@github.com:me/x.git',
     });
+
     expect(await resolveProjects(run, '/repo', onGitLab)).toEqual({
       kind: 'none',
       reason: 'No matching forge remote',
@@ -69,6 +71,7 @@ type Responses = Record<string, string | undefined>;
 function fakeGit(responses: Responses): Exec {
   return async (_file, args) => {
     const output = responses[args.join(' ')];
+
     return output === undefined
       ? { stdout: '', stderr: 'fatal', code: 128 }
       : { stdout: `${output}\n`, stderr: '', code: 0 };
@@ -94,6 +97,7 @@ const base: Responses = {
 describe('resolveRepository', () => {
   test('uses the push branch and includes same-host remotes as targets', async () => {
     const lookup = await resolveRepository(fakeGit(base), '/repo', onGitLab);
+
     expect(lookup).toEqual({
       kind: 'repository',
       repository: {
@@ -112,6 +116,7 @@ describe('resolveRepository', () => {
   test('uses the upstream branch when the push branch is unresolved', async () => {
     const branch = async (refs: string) => {
       const lookup = await resolveRepository(fakeGit({ ...base, [REFS]: refs }), '/repo', onGitLab);
+
       return lookup.kind === 'repository' && lookup.repository.sourceBranch;
     };
 
@@ -127,11 +132,13 @@ describe('resolveRepository', () => {
       '/repo',
       onGitLab,
     );
+
     expect(lookup.kind === 'repository' && lookup.repository.sourceBranch).toBe('feature');
   });
 
   test('reports detached HEAD', async () => {
     const responses = { ...base, 'symbolic-ref --quiet --short HEAD': undefined };
+
     expect(await resolveRepository(fakeGit(responses), '/repo', onGitLab)).toEqual({
       kind: 'none',
       reason: 'Detached HEAD',
@@ -140,11 +147,13 @@ describe('resolveRepository', () => {
 
   test('reports a non-repository', async () => {
     const lookup = await resolveRepository(fakeGit({}), '/tmp', onGitLab);
+
     expect(lookup).toEqual({ kind: 'none', reason: 'Not a Git repository' });
   });
 
   test('ignores branches whose source remote is not GitLab', async () => {
     const responses = { ...base, [REFS]: 'github\0refs/heads/feature\0\0' };
+
     expect(await resolveRepository(fakeGit(responses), '/repo', onGitLab)).toEqual({
       kind: 'none',
       reason: 'Not a supported forge remote',
@@ -153,6 +162,7 @@ describe('resolveRepository', () => {
 
   test("skips the remote's default branch", async () => {
     const responses = { ...base, [REFS]: 'origin\0refs/heads/main\0\0' };
+
     expect(await resolveRepository(fakeGit(responses), '/repo', onGitLab)).toEqual({
       kind: 'none',
       reason: 'Default branch',
@@ -165,6 +175,7 @@ describe('workingTreeDigest and dirtyFileCount', () => {
   const realExec: Exec = (file, args, cwd) => run(file, args, { cwd });
   const git = async (cwd: string, ...args: string[]) => {
     const result = await realExec('git', args, cwd);
+
     if (result.code !== 0) throw new Error(result.stderr);
     return result.stdout.trim();
   };
@@ -175,6 +186,7 @@ describe('workingTreeDigest and dirtyFileCount', () => {
 
   test('fingerprints clean, unstaged, staged, untracked, symlink, and renamed states accurately', async () => {
     const repo = mkdtempSync(join(tmpdir(), 'forgekeeper-git-digest-'));
+
     dirs.push(repo);
     await git(repo, 'init', '--quiet', '--initial-branch=main');
     await git(repo, 'config', 'user.name', 'Test');
@@ -190,17 +202,20 @@ describe('workingTreeDigest and dirtyFileCount', () => {
     writeFileSync(join(repo, 'tracked.txt'), 'edit-1\n');
     expect(await dirtyFileCount(realExec, repo)).toBe(1);
     const edit1 = await workingTreeDigest(realExec, repo);
+
     expect(edit1).toBeTruthy();
 
     // Single-byte change produces a different digest
     writeFileSync(join(repo, 'tracked.txt'), 'edit-2\n');
     const edit2 = await workingTreeDigest(realExec, repo);
+
     expect(edit2).toBeTruthy();
     expect(edit2).not.toBe(edit1);
 
     // Staging changes the digest (index changed)
     await git(repo, 'add', 'tracked.txt');
     const staged = await workingTreeDigest(realExec, repo);
+
     expect(staged).toBeTruthy();
     expect(staged).not.toBe(edit2);
 
@@ -209,12 +224,14 @@ describe('workingTreeDigest and dirtyFileCount', () => {
     symlinkSync('tracked.txt', join(repo, 'link.txt'));
     expect(await dirtyFileCount(realExec, repo)).toBe(3);
     const withUntracked = await workingTreeDigest(realExec, repo);
+
     expect(withUntracked).toBeTruthy();
     expect(withUntracked).not.toBe(staged);
 
     // Editing untracked file content changes digest
     writeFileSync(join(repo, 'extra.txt'), 'hello!\n');
     const withUntrackedEdit = await workingTreeDigest(realExec, repo);
+
     expect(withUntrackedEdit).not.toBe(withUntracked);
 
     // Renamed staged file counts as 1 entry (secondary porcelain -z path skipped)

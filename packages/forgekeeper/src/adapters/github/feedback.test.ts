@@ -102,6 +102,7 @@ describe('toIssueComment', () => {
 
   test('falls back to the creation time', () => {
     const comment = toIssueComment(issueComment('IC_1', { publishedAt: null, lastEditedAt: null }));
+
     expect(comment?.order).toBe(Date.parse('2026-10-09T10:00:00Z'));
     expect(comment?.editedAt).toBe(Date.parse('2026-10-09T10:00:00Z'));
   });
@@ -150,6 +151,7 @@ describe('toReview', () => {
 describe('edits before publication', () => {
   test("never count as older than the comment's post", () => {
     const edited = { lastEditedAt: '2026-10-09T09:00:00Z' };
+
     expect(toReview(review('R_1', edited))?.editedAt).toBe(Date.parse('2026-10-09T10:02:00Z'));
     expect(toIssueComment(issueComment('IC_1', edited))?.editedAt).toBe(
       Date.parse('2026-10-09T10:01:00Z'),
@@ -189,6 +191,7 @@ describe('fetchComments', () => {
         reviewThreads: connection([thread([inline('RC_1')]), thread([inline('RC_2')], true)]),
       });
     const snapshot = await fetchComments(graphql, 'github.com', 'o/r', '1');
+
     expect(snapshot?.complete).toBe(true);
     expect(snapshot?.viewerID).toBe('bob');
     expect(snapshot?.comments.map((comment) => [comment.id, comment.resolved])).toEqual([
@@ -236,6 +239,7 @@ describe('fetchComments', () => {
     };
 
     const snapshot = await fetchComments(graphql, 'github.com', 'o/r', '1');
+
     expect(snapshot?.complete).toBe(true);
     expect(snapshot?.comments.map((comment) => comment.id)).toEqual([
       'IC_1',
@@ -251,6 +255,7 @@ describe('fetchComments', () => {
       viewer: { login: 'bob' },
       repository: { pullRequest: null },
     });
+
     expect(await fetchComments(graphql, 'github.com', 'o/r', '1')).toBeUndefined();
   });
 
@@ -273,6 +278,7 @@ describe('fetchComments', () => {
     };
 
     const snapshot = await fetchComments(graphql, 'github.com', 'o/r', '1');
+
     expect(counts.comments).toBe(MAX_COMMENT_PAGES);
     expect(snapshot?.complete).toBe(true);
     expect(snapshot?.comments).toHaveLength(MAX_COMMENT_PAGES);
@@ -284,6 +290,7 @@ describe('fetchComments', () => {
       variables.before
         ? { viewer: { login: 'bob' }, repository: null }
         : reply({ comments: connection([issueComment('IC_2')], 'c2') });
+
     expect((await fetchComments(graphql, 'github.com', 'o/r', '1'))?.complete).toBe(false);
   });
 
@@ -292,12 +299,14 @@ describe('fetchComments', () => {
       reply({
         reviews: { pageInfo: { hasPreviousPage: true, startCursor: null }, nodes: [] },
       });
+
     expect((await fetchComments(graphql, 'github.com', 'o/r', '1'))?.complete).toBe(false);
   });
 
   test("marks a snapshot incomplete without the viewer's login", async () => {
     const graphql: GraphQL = async () =>
       reply({ comments: connection([issueComment('IC_1')]) }, null);
+
     expect((await fetchComments(graphql, 'github.com', 'o/r', '1'))?.complete).toBe(false);
   });
 
@@ -311,6 +320,7 @@ describe('fetchComments', () => {
         reviews: connection([review('R_1', { body: '' })]),
       });
     const snapshot = await fetchComments(graphql, 'github.com', 'o/r', '1');
+
     expect(snapshot?.comments.map((comment) => comment.id)).toEqual(['IC_1']);
     expect(snapshot?.comments[0].bot).toBe(true);
   });
@@ -325,6 +335,7 @@ describe('fetchComments with long threads', () => {
       'o/r',
       '1',
     );
+
     expect(snapshot?.complete).toBe(false);
   });
 
@@ -334,6 +345,7 @@ describe('fetchComments with long threads', () => {
         if (!query.includes('reviewThreads(last')) return reply({});
 
         const index = Number(variables.before ?? 0);
+
         return reply({
           reviewThreads: connection(
             [thread([inline(`reply_${index}`)])],
@@ -345,6 +357,7 @@ describe('fetchComments with long threads', () => {
       'o/r',
       '1',
     );
+
     expect(snapshot?.complete).toBe(true);
     expect(snapshot?.comments.some((comment) => comment.id === 'reply_20')).toBe(true);
   });
@@ -360,6 +373,7 @@ describe('fetchComments with long threads', () => {
       'o/r',
       '1',
     );
+
     expect(calls).toBeLessThanOrEqual(200);
     expect(snapshot?.complete).toBe(false);
   });
@@ -392,6 +406,7 @@ describe('fetchComments with long threads', () => {
     };
 
     const snapshot = await fetchComments(graphql, 'github.com', 'o/r', '1');
+
     expect(snapshot?.complete).toBe(true);
     expect(snapshot?.comments.map((comment) => comment.id)).toEqual([
       'RC_1',
@@ -412,6 +427,7 @@ describe('fetchComments with long threads', () => {
             ]),
           });
     const snapshot = await fetchComments(graphql, 'github.com', 'o/r', '1');
+
     expect(snapshot?.comments.map((comment) => [comment.id, comment.resolved])).toEqual([
       ['RC_1', true],
       ['RC_2', true],
@@ -423,6 +439,7 @@ describe('fetchComments with long threads', () => {
       query.includes('node(id')
         ? { node: null }
         : reply({ reviewThreads: connection([thread([inline('RC_2')], false, 't2')]) });
+
     expect((await fetchComments(graphql, 'github.com', 'o/r', '1'))?.complete).toBe(false);
   });
 
@@ -449,6 +466,7 @@ describe('fetchComments with long threads', () => {
     };
 
     const snapshot = await fetchComments(graphql, 'github.com', 'o/r', '1');
+
     expect(older).toBe(MAX_COMMENT_PAGES - 1);
     expect(snapshot?.complete).toBe(true);
     expect(snapshot?.comments.at(-1)?.id).toBe('RC_new');
@@ -543,6 +561,7 @@ describe('GitHub comments through the human review watcher', () => {
       },
       onSendError: () => {},
     });
+
     await watcher.check('ses_1', request);
     lists = {
       comments: connection([
@@ -596,6 +615,7 @@ describe('fetchDetails', () => {
       'IC_2',
       'x"]) { evil }',
     ]);
+
     expect(queries).toHaveLength(1);
     expect(queries[0]).toContain('["PRRC_1","IC_2"]');
     expect(queries[0]).not.toContain('evil');
@@ -611,6 +631,7 @@ describe('fetchDetails', () => {
     });
     // The hunk ends at the commented line, so its last 21 lines are kept.
     const hunk = details[0].code!.text.split('\n');
+
     expect(hunk).toHaveLength(21);
     expect(hunk.at(-1)).toBe(' line 29');
     expect(details[0].code?.path).toBe('src/a.ts');
@@ -623,6 +644,7 @@ describe('fetchDetails', () => {
     const humanComment = toIssueComment(
       issueComment('IC_HUMAN', { author: { __typename: 'User', login: 'sec', id: 'U_SEC' } }),
     );
+
     expect(botComment).toMatchObject({ bot: true, username: 'sec[bot]' });
     expect(humanComment).toMatchObject({ bot: false, username: 'sec' });
 
@@ -641,6 +663,7 @@ describe('fetchDetails', () => {
       'github.com',
       ['IC_BOT'],
     );
+
     expect(details[0]?.username).toBe('sec[bot]');
   });
 
@@ -666,6 +689,7 @@ describe('fetchDetails', () => {
       ],
     });
     const details = await fetchDetails(transport, 'github.com', ['PRR_APPROVED', 'PRR_CHANGES']);
+
     expect(details.map((entry) => entry.id)).toEqual(['PRR_CHANGES']);
   });
 
@@ -684,6 +708,7 @@ describe('fetchDetails', () => {
       }),
       false,
     );
+
     expect(approvedInline).toMatchObject({
       id: 'RC_APPROVED',
       bot: false,
@@ -719,6 +744,7 @@ describe('fetchDetails', () => {
       'github.com',
       ['RC_APPROVED', 'RC_BOT'],
     );
+
     expect(details[0]).toMatchObject({
       id: 'RC_APPROVED',
       reviewState: 'APPROVED',

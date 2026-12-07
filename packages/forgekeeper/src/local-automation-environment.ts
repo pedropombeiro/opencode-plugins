@@ -48,6 +48,7 @@ type TranscriptMessage = Awaited<ReturnType<Plugin.Context['session']['context']
 
 export function formatUncommittedChanges(status: string | undefined): string {
   const trimmed = status?.trim();
+
   if (!trimmed) return 'Uncommitted changes: None';
 
   return trimmed.includes('\n')
@@ -63,6 +64,7 @@ export function extractTurnReport(
   const index = record.messageID
     ? messages.findIndex((message) => message.id === record.messageID)
     : -1;
+
   if (index >= 0) {
     slice = messages.slice(index + 1);
   } else if (record.startedAt !== undefined) {
@@ -76,6 +78,7 @@ export function extractTurnReport(
   }
 
   let report: string | undefined;
+
   for (const message of slice) {
     if (isTurnInput(message) || message.type === 'idle') break;
     if (message.type !== 'assistant') continue;
@@ -87,6 +90,7 @@ export function extractTurnReport(
       .map((part) => part.text.trim())
       .filter(Boolean)
       .join('\n\n');
+
     if (text) report = text;
   }
 
@@ -107,9 +111,11 @@ export const localRunnerOf = (record: Pick<AutomationRecord, 'item' | 'execution
 
 export function localExecution(record: AutomationRecord) {
   const execution = record.execution;
+
   if (!execution || execution.provider !== 'local-worktree' || execution.version !== 1)
     throw new Error('This attempt does not use the supported local worktree provider');
   const state = execution.state;
+
   if (
     !state ||
     typeof state !== 'object' ||
@@ -123,11 +129,13 @@ export function localExecution(record: AutomationRecord) {
   )
     throw new Error('The local execution state is invalid');
   const { directory, sessionID, remote, detached, sessionCreating } = state as LocalExecutionState;
+
   return { ...execution, directory, sessionID, remote, detached, sessionCreating };
 }
 
 function prepared(record: AutomationRecord) {
   const execution = localExecution(record);
+
   if (
     !execution.directory ||
     !execution.sessionID ||
@@ -148,6 +156,7 @@ function prepared(record: AutomationRecord) {
 
 export function worktreeRequest(url: string, source: ExecutionSource): WorktreeRequest {
   const ref = parseUrl(url)!;
+
   return {
     url,
     host: ref.host,
@@ -190,6 +199,7 @@ export function createLocalEnvironment(input: {
       archived: false,
       limit: 200,
     });
+
     for (;;) {
       for (const session of page.data as unknown as (DirectorySession & {
         location: { directory: string };
@@ -222,6 +232,7 @@ export function createLocalEnvironment(input: {
       record.item.url,
       execution.sessionID,
     );
+
     if (refusal) throw new Error(refusal);
   };
 
@@ -230,6 +241,7 @@ export function createLocalEnvironment(input: {
     const pending = (await deps.claims.worktrees.list()).some(
       (entry) => entry.url === record.item.url && entry.state === 'creating',
     );
+
     if (pending)
       throw new EnvironmentUncertain(
         'Worktree creation is still unresolved. Inspect it before retrying.',
@@ -238,9 +250,11 @@ export function createLocalEnvironment(input: {
       const candidates = execution.directory
         ? (await sessions(execution.directory)).filter((session) => {
             const metadata = session.metadata?.forgekeeper as { attempt?: string } | undefined;
+
             return !session.fork && metadata?.attempt === record.messageID;
           })
         : [];
+
       if (candidates.length !== 1)
         throw new EnvironmentUncertain(
           'Linked session creation is still unresolved. Inspect it before retrying.',
@@ -256,6 +270,7 @@ export function createLocalEnvironment(input: {
       await recover(record);
       const noun = requestNoun(parseReference(record.item.url)?.ref.forge);
       const request = await input.request(record.item.url);
+
       if (!request || request.state !== 'opened')
         throw new Ineligible(`The ${noun} is no longer open`);
       if (!request.headSha || !request.sourceProject || !request.sourceBranch)
@@ -268,6 +283,7 @@ export function createLocalEnvironment(input: {
         sourceBranch: request.sourceBranch,
       };
       const previous = localExecution(record);
+
       if (previous.head && previous.head !== source.head)
         throw new Error(
           `The ${noun} head changed during environment provisioning. Retry feedback work.`,
@@ -283,6 +299,7 @@ export function createLocalEnvironment(input: {
             url: stored.item.url,
             at: deps.now(),
           });
+
       if (!placement.directory) throw new Error('The local environment has no directory');
       const state = {
         directory: placement.directory,
@@ -291,6 +308,7 @@ export function createLocalEnvironment(input: {
         ...(previous.sessionID ? { sessionID: previous.sessionID } : {}),
         ...(previous.sessionCreating ? { sessionCreating: true } : {}),
       };
+
       if (
         !(await deps.claims.locks.acquire(placement.directory, {
           batch: stored.batch,
@@ -306,12 +324,15 @@ export function createLocalEnvironment(input: {
         placement.directory,
         worktreeRequest(record.item.url, source),
       );
+
       if (mismatch) throw new Error(mismatch);
       stored = await update({ state });
       const candidates = (await sessions(placement.directory)).filter((session) => {
         const metadata = session.metadata?.forgekeeper as { attempt?: string } | undefined;
+
         return !session.fork && metadata?.attempt === stored.messageID;
       });
+
       if (candidates.length > 1) throw new Error('Multiple linked sessions belong to this attempt');
       const sessionID = previous.sessionID ?? candidates[0]?.id;
       const metadata = (session?: string) => ({
@@ -320,6 +341,7 @@ export function createLocalEnvironment(input: {
           attempt: stored.messageID!,
         },
       });
+
       if (sessionID) {
         await ctx.session.update({ sessionID, metadata: metadata(sessionID) });
         return update({ state: { ...state, sessionID, sessionCreating: false } });
@@ -338,6 +360,7 @@ export function createLocalEnvironment(input: {
             `Linked session creation could not be confirmed: ${error instanceof Error ? error.message : String(error)}`,
           );
         });
+
       await ctx.session.update({ sessionID: session.id, metadata: metadata(session.id) });
       return update({ state: { ...state, sessionID: session.id, sessionCreating: false } });
     },
@@ -346,6 +369,7 @@ export function createLocalEnvironment(input: {
       const plugins = await ctx.plugin
         .list({ location: { directory: execution.directory } })
         .catch(() => undefined);
+
       if (
         plugins &&
         !plugins.data.some((plugin) => plugin.id === PLUGIN_ID && plugin.state.status === 'active')
@@ -359,6 +383,7 @@ export function createLocalEnvironment(input: {
         execution.directory,
         worktreeRequest(record.item.url, execution),
       );
+
       if (mismatch) throw new Error(mismatch);
       await admit(record);
     },
@@ -367,6 +392,7 @@ export function createLocalEnvironment(input: {
       // refuse rather than start a turn there.
       const sessionID = prepared(record).sessionID;
       const linked = await ctx.session.get({ sessionID });
+
       if (linked.time?.archived !== undefined)
         throw new PromptRefused(
           "The linked session was archived, so Forgekeeper couldn't start its turn.",
@@ -385,6 +411,7 @@ export function createLocalEnvironment(input: {
     },
     exists: (record) => {
       const sessionID = localExecution(record).sessionID;
+
       return sessionID ? input.exists(sessionID) : Promise.resolve(true);
     },
     wait: (record) =>
@@ -401,9 +428,11 @@ export function createLocalEnvironment(input: {
     matchesSession: (record, sessionID) => localExecution(record).sessionID === sessionID,
     startContext(record) {
       const execution = prepared(record);
+
       if (execution.directory !== directory)
         throw new Error("The linked session isn't in its worktree anymore");
       const start = input.startContext(record);
+
       return {
         ...start,
         async check(item, automatic, rules) {
@@ -414,8 +443,10 @@ export function createLocalEnvironment(input: {
             directory,
             worktreeRequest(item.url, execution),
           );
+
           if (mismatch) throw new Error(mismatch);
           const session = await ctx.session.get({ sessionID: execution.sessionID });
+
           if (session.agent === 'plan' && !isJobFailure(item))
             throw new Error(
               'Switch the linked session to a coding agent before acting on feedback',
@@ -432,6 +463,7 @@ export function createLocalEnvironment(input: {
     },
     async describe(record, phase) {
       const execution = localExecution(record);
+
       if (!execution.directory || !execution.sessionID) return [];
 
       const push = execution.detached
@@ -452,6 +484,7 @@ export function createLocalEnvironment(input: {
         phase === 'ended' && status?.trim()
           ? `Worktree cleanup: commit and push from this worktree, or apply the diff to your checkout and discard it here. Untouched prepared changes will also be cleaned up automatically once the ${requestNoun(parseReference(record.item.url)?.ref.forge)} merges or closes.`
           : undefined;
+
       return [
         `Worktree: ${execution.directory}`,
         `Linked session: ${execution.sessionID}`,
@@ -469,6 +502,7 @@ export function createLocalEnvironment(input: {
       if (record.startedAt === undefined) return;
 
       const execution = localExecution(record);
+
       if (!execution.directory) return;
 
       await recordWorktreeTurnEnd(worktrees(), execution.directory, attemptKey(record)).catch(
@@ -477,15 +511,18 @@ export function createLocalEnvironment(input: {
     },
     async archive(record) {
       const sessionID = localExecution(record).sessionID;
+
       if (!sessionID) return undefined;
 
       const updated = (await ctx.session.update({ sessionID, archived: true })) as
         { time?: { archived?: number } } | undefined;
+
       if (updated?.time?.archived !== undefined) {
         return { sessionID };
       }
 
       const verified = await ctx.session.get({ sessionID }).catch(() => undefined);
+
       if (verified?.time?.archived !== undefined) {
         return { sessionID };
       }
@@ -523,9 +560,11 @@ export function createLocalEnvironment(input: {
       archiveSession: async (sessionID) => {
         const updated = (await ctx.session.update({ sessionID, archived: true })) as
           { time?: { archived?: number } } | undefined;
+
         if (updated?.time?.archived !== undefined) return 'archived';
 
         const verified = await ctx.session.get({ sessionID }).catch(() => undefined);
+
         if (verified?.time?.archived !== undefined) return 'archived';
 
         return 'unsupported';

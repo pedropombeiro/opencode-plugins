@@ -65,6 +65,7 @@ function checks(s: State) {
     },
   });
   const test = { running: null, success: 'SUCCESS', failure: 'FAILURE' }[s.ci];
+
   return [run('lint', 'CR_lint', 'SUCCESS'), run('test', 'CR_test', test)];
 }
 
@@ -98,6 +99,7 @@ const connection = (nodes: unknown[]) => ({
 
 function pull(s: State) {
   const opinions = reviewed(s) ? [{ id: 'PRR_1', state: 'COMMENTED', author: REVIEWER }] : [];
+
   return {
     number: NUMBER,
     title: TITLE,
@@ -148,6 +150,7 @@ function details(ids: string[], s: State) {
 
     return null;
   });
+
   return { nodes };
 }
 
@@ -170,11 +173,13 @@ function graphql(query: string, vars: Record<string, string | number>) {
 
   if (query.includes('nodes(ids:')) {
     const ids = JSON.parse(/nodes\(ids: (\[[^\]]*\])/.exec(query)?.[1] ?? '[]') as string[];
+
     return details(ids, state);
   }
 
   if (query.includes('pr0:pullRequest')) {
     const repository: Record<string, unknown> = {};
+
     for (const [key, value] of Object.entries(vars)) {
       if (!/^n\d+$/.test(key)) continue;
       repository[`pr${key.slice(1)}`] =
@@ -194,6 +199,7 @@ function graphql(query: string, vars: Record<string, string | number>) {
 
   if (query.includes('i0:issue')) {
     const repository: Record<string, unknown> = {};
+
     for (const [key, value] of Object.entries(vars)) {
       if (!/^n\d+$/.test(key)) continue;
       repository[`i${key.slice(1)}`] =
@@ -208,6 +214,7 @@ function graphql(query: string, vars: Record<string, string | number>) {
     const threads = reviewed(state)
       ? [{ id: 'PRRT_1', isResolved: false, comments: connection([inline(state)]) }]
       : [];
+
     return {
       viewer: { id: VIEWER.id },
       repository: { pullRequest: { reviewThreads: connection(threads) } },
@@ -243,11 +250,13 @@ function graphql(query: string, vars: Record<string, string | number>) {
       vars.branch === BRANCH && open(state)
         ? [{ number: NUMBER, updatedAt: now, headRepository: { nameWithOwner: PROJECT } }]
         : [];
+
     return { repository: { pullRequests: { nodes } } };
   }
 
   if (query.includes('pullRequests(first:100')) {
     const nodes = vars.branch === BRANCH && open(state) ? [pull(state)] : [];
+
     return {
       repository: { pullRequests: { nodes, pageInfo: { hasNextPage: false, endCursor: null } } },
     };
@@ -280,8 +289,10 @@ function parseApi(rest: string[]) {
   const vars: Record<string, string | number> = {};
   let query = '';
   const positional: string[] = [];
+
   for (let i = 0; i < rest.length; i++) {
     const arg = rest[i];
+
     switch (arg) {
       case '--hostname':
         i++;
@@ -292,6 +303,7 @@ function parseApi(rest: string[]) {
       case '--field': {
         const [key, ...value] = rest[++i].split('=');
         const joined = value.join('=');
+
         if (key === 'query') query = joined;
         else vars[key] = arg === '-F' || arg === '--field' ? Number(joined) : joined;
         break;
@@ -331,6 +343,7 @@ const prJSON = (fields: string[]) => {
     comments: [],
     files: [{ path: 'hello.sh', additions: 1, deletions: 1 }],
   };
+
   return Object.fromEntries(fields.map((field) => [field, all[field]]));
 };
 
@@ -354,6 +367,7 @@ function cli() {
   const [command, sub, ...rest] = args;
   const jsonIndex = rest.indexOf('--json');
   const fields = jsonIndex >= 0 ? rest[jsonIndex + 1].split(',') : undefined;
+
   switch (`${command} ${sub}`) {
     case 'auth status':
       return text(`github.com\n  ✓ Logged in to github.com account ${VIEWER.login}`);
@@ -369,6 +383,7 @@ function cli() {
             state: 'OPEN',
             body: 'hello.sh always greets the World. Let it greet whoever is named.',
           };
+
           return out(Object.fromEntries(fields.map((field) => [field, issue[field]])));
         }
 
@@ -415,12 +430,15 @@ function cli() {
 function api() {
   const { query, vars, positional } = parseApi(args.slice(1));
   const path = positional[0] ?? '';
+
   if (path === 'graphql') return out({ data: graphql(query, vars) });
 
   const user = /^users\/([^/]+)$/.exec(path);
+
   if (user) {
     const login = decodeURIComponent(user[1]);
     const known = [VIEWER, REVIEWER].find((account) => account.login === login);
+
     if (!known) fail('gh: Not Found (HTTP 404)');
     return out({ login: known?.login, node_id: known?.id });
   }
@@ -468,6 +486,7 @@ function api() {
 // forgekeeper's own lookups go through `gh api graphql`; anything else comes from the agent.
 const internal =
   args[0] === 'api' && (args.includes('graphql') || /^users\//.test(args.at(-1) ?? ''));
+
 if (!internal) logCommand(['gh', ...args]);
 if (args[0] === 'api') api();
 else cli();

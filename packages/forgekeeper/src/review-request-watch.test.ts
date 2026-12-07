@@ -62,6 +62,7 @@ function harness(initial: ReviewRequestHistory, stored = new Map<string, Request
       },
       now: () => clock,
     });
+
   return {
     stored,
     sent,
@@ -77,6 +78,7 @@ describe('createReviewRequestWatcher', () => {
   test("records a baseline first, so existing requests aren't announced", async () => {
     const h = harness(history(10, request('4'), request('9')));
     const watcher = h.make();
+
     await watcher.check('one', mr);
     expect(h.sent).toEqual([]);
     expect([...h.stored.values()]).toEqual([{ baseline: 10, announced: [], seenAt: 0 }]);
@@ -88,6 +90,7 @@ describe('createReviewRequestWatcher', () => {
   test('announces a new request, and a repeated one, with the window since the previous', async () => {
     const h = harness(history(10, request('4')));
     const watcher = h.make();
+
     await watcher.check('one', mr);
     h.set(history(12, request('4'), request('12')));
     h.advance();
@@ -109,6 +112,7 @@ describe('createReviewRequestWatcher', () => {
   test('uses the baseline as the window without an earlier request', async () => {
     const h = harness(history(10));
     const watcher = h.make();
+
     await watcher.check('one', mr);
     h.set(history(15, request('15')));
     h.advance();
@@ -119,6 +123,7 @@ describe('createReviewRequestWatcher', () => {
   test("skips the viewer's own requests, but dates the next request's window from them", async () => {
     const h = harness(history(10));
     const watcher = h.make();
+
     await watcher.check('one', mr);
     h.set(history(12, request('12', viewer)));
     h.advance();
@@ -133,6 +138,7 @@ describe('createReviewRequestWatcher', () => {
   test('announces requests that piled up once, about the newest', async () => {
     const h = harness(history(10));
     const watcher = h.make();
+
     await watcher.check('one', mr);
     h.set(history(14, request('12'), request('14')));
     h.advance();
@@ -145,12 +151,14 @@ describe('createReviewRequestWatcher', () => {
 
   test("doesn't announce a request again after a reload or reconnect", async () => {
     const h = harness(history(10));
+
     await h.make().check('one', mr);
     h.set(history(12, request('12')));
     h.advance();
     await h.make().check('one', mr);
     // A new instance, as after a reload, reads the stored record.
     const reloaded = h.make();
+
     h.advance();
     await reloaded.check('one', mr);
     // A subscription reconnect invalidates and reads again at once.
@@ -162,8 +170,10 @@ describe('createReviewRequestWatcher', () => {
   test('never announces a request again once more requests than it lists were announced', async () => {
     const h = harness(history(10));
     const watcher = h.make();
+
     await watcher.check('one', mr);
     const requests: ReviewRequestEvent[] = [];
+
     for (let id = 11; id <= 115; id++) {
       requests.push(request(String(id)));
       h.set(history(id, ...requests));
@@ -175,6 +185,7 @@ describe('createReviewRequestWatcher', () => {
     // A reloaded instance reads the stored record, whose list dropped the
     // oldest IDs.
     const reloaded = h.make();
+
     h.advance();
     await reloaded.check('one', mr);
     expect(h.sent).toHaveLength(105);
@@ -184,6 +195,7 @@ describe('createReviewRequestWatcher', () => {
   test('reads the history at most once per interval, unless invalidated', async () => {
     const h = harness(history(10));
     const watcher = h.make();
+
     await watcher.check('one', mr);
     await watcher.check('one', mr);
     expect(h.reads()).toBe(1);
@@ -195,6 +207,7 @@ describe('createReviewRequestWatcher', () => {
   test("ignores incomplete reads, and doesn't record a baseline from one", async () => {
     const h = harness({ ...history(10), complete: false });
     const watcher = h.make();
+
     await watcher.check('one', mr);
     expect(h.stored.size).toBe(0);
   });
@@ -202,6 +215,7 @@ describe('createReviewRequestWatcher', () => {
   test('retries a failed send after the delay, and keeps it unannounced until then', async () => {
     const h = harness(history(10));
     const watcher = h.make();
+
     await watcher.check('one', mr);
     h.set(history(12, request('12')));
     h.fail(true);
@@ -220,6 +234,7 @@ describe('createReviewRequestWatcher', () => {
   test('keeps separate records per session', async () => {
     const h = harness(history(10));
     const watcher = h.make();
+
     await watcher.check('one', mr);
     await watcher.check('two', mr);
     h.set(history(12, request('12')));
@@ -262,6 +277,7 @@ describe('authorReplies', () => {
       new Set([author]),
       4,
     );
+
     expect(context.replies.map((entry) => entry.id)).toEqual(['6', '9']);
     expect(context).toMatchObject({ participated: 1, resolved: 1, more: 0 });
   });
@@ -279,6 +295,7 @@ describe('authorReplies', () => {
       new Set([author]),
       0,
     );
+
     expect(context.replies[0].id).toBe('200');
     expect(context.replies).toHaveLength(MAX_REQUEST_REPLIES);
     expect(context.more).toBe(3);

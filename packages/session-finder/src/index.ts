@@ -22,6 +22,7 @@ type SessionGet = (input: { sessionID: string }) => Promise<SessionRef & { title
 async function ancestry(get: SessionGet, session: SessionRef): Promise<string[]> {
   const ids = [session.id];
   let parentID = session.parentID;
+
   while (parentID && ids.length <= MAX_ANCESTORS) {
     ids.push(parentID);
     parentID = (await get({ sessionID: parentID })).parentID;
@@ -38,6 +39,7 @@ function databaseOption(options: unknown): string | undefined {
   if (!options || typeof options !== 'object') return undefined;
 
   const value = (options as Record<string, unknown>)['database'];
+
   return typeof value === 'string' && value ? value : undefined;
 }
 
@@ -50,6 +52,7 @@ export default {
     const rpc = await ctx.rpc.register(SessionSearchRpc, {
       handled: async (input) => {
         const { requestID, action } = input as { requestID: string; action: OpenAction };
+
         reply(requestID, action);
         return {};
       },
@@ -67,6 +70,7 @@ export default {
           },
           signal,
         );
+
         return result;
       },
     });
@@ -86,6 +90,7 @@ export default {
             }),
             signal,
           );
+
           return { content: JSON.stringify(result, null, 2) };
         },
       });
@@ -101,6 +106,7 @@ export default {
           };
           const source = await get({ sessionID });
           let target: Awaited<ReturnType<SessionGet>>;
+
           try {
             target = await get({ sessionID: targetID });
           } catch {
@@ -108,12 +114,14 @@ export default {
           }
 
           const reason = rejectReason(source, target);
+
           if (reason) throw new Error(reason);
 
           const sourceSessionIDs = await ancestry(get, source);
           const targetSessionIDs = await ancestry(get, target);
           const requestID = randomUUID();
           const replied = waitForReply(requestID, REPLY_TIMEOUT_MS, signal);
+
           await rpc.events.emit('requested', {
             requestID,
             sourceSessionIDs,
@@ -123,6 +131,7 @@ export default {
             closeSource,
           });
           const action = await replied;
+
           if (!action) {
             throw new Error(
               `No terminal showing this session opened ${target.id}. ` +
@@ -132,6 +141,7 @@ export default {
           }
 
           const title = target.title ? `"${target.title}" (${target.id})` : target.id;
+
           return { content: `Opened ${title}: the terminal ${describe(action)}.` };
         },
       });

@@ -36,6 +36,7 @@ const INVALID_URL = 'Use a full HTTP(S) issue, pull request, or merge request UR
 // and a trailing slash, so equivalent links store the same target.
 function parseTargetUrl(value: string): Reference {
   let url: URL;
+
   try {
     url = new URL(value);
   } catch {
@@ -48,6 +49,7 @@ function parseTargetUrl(value: string): Reference {
   url.hash = '';
   url.pathname = url.pathname.replace(/\/$/, '');
   const parsed = parseReference(url.href);
+
   if (!parsed) throw new Error('Use a GitHub or GitLab issue, pull request, or merge request URL.');
   return { url: url.href, ...parsed };
 }
@@ -64,6 +66,7 @@ export function parseTarget(input: unknown): Target | undefined {
   }
 
   const issueUrl = 'issue_url' in input ? input.issue_url : undefined;
+
   if (input.target === 'none') {
     if (issueUrl !== undefined) throw new Error('Clearing targets does not accept issue_url.');
     return undefined;
@@ -79,6 +82,7 @@ function relate(target: Reference, issueUrl: unknown): Target {
 
   if (typeof issueUrl !== 'string') throw new Error('issue_url must be a full issue URL.');
   const issue = parseTargetUrl(issueUrl);
+
   if (target.issue || !issue.issue || target.ref.forge !== issue.ref.forge) {
     throw new Error('Only a pull or merge request can have a related issue from the same forge.');
   }
@@ -108,6 +112,7 @@ export function parseTargetChange(input: unknown): TargetChange {
     throw new Error('Provide a target URL, "none", or a list of targets.');
   const value = input as Record<string, unknown>;
   const operation = (value.operation ?? 'replace') as Operation;
+
   if (!OPERATIONS.has(operation))
     throw new Error('operation must be "replace", "add", "remove", or "prune".');
 
@@ -124,6 +129,7 @@ export function parseTargetChange(input: unknown): TargetChange {
   if (value.targets !== undefined) {
     if (value.target !== undefined) throw new Error('Use either target or targets, not both.');
     const urls = value.targets;
+
     if (
       !Array.isArray(urls) ||
       urls.length === 0 ||
@@ -149,6 +155,7 @@ export function parseTargetChange(input: unknown): TargetChange {
   // because this update only renames the session and shows PR/MR status.
   if (value.target === undefined) {
     const arrived = Object.keys(value).filter((key) => key !== 'operation');
+
     throw new Error(
       `The target or targets field did not arrive in this call${
         arrived.length ? `; only ${arrived.join(', ')} arrived` : ', which carried no arguments'
@@ -160,6 +167,7 @@ export function parseTargetChange(input: unknown): TargetChange {
   }
 
   const target = parseTarget(value);
+
   return target ? { operation, targets: [target] } : { operation: 'none' };
 }
 
@@ -184,6 +192,7 @@ export function applyTargetChange(
   if (change.operation === 'remove') {
     const removed = new Set(change.targets.map((target) => target.url));
     const retiredUrls = new Set(retired.map((target) => target.url));
+
     return {
       targets: current.filter((target) => !removed.has(target.url)),
       retired: retired.filter((target) => !removed.has(target.url)),
@@ -196,6 +205,7 @@ export function applyTargetChange(
   // explicit issue. An explicit issue in the change always wins.
   const merge = (target: Target): Target => {
     const existing = known.get(target.url);
+
     if (!existing || target.issueUrl) return target;
     if (change.operation === 'add') return { ...existing };
 
@@ -209,15 +219,18 @@ export function applyTargetChange(
     change.operation === 'replace'
       ? change.targets.map(merge)
       : dedupeTargets([...current.map((target) => ({ ...target })), ...change.targets.map(merge)]);
+
   if (targets.length > MAX_TARGETS)
     throw new Error(`A session can have at most ${MAX_TARGETS} targets.`);
   const active = new Set(targets.map((target) => target.url));
+
   return { targets, retired: retired.filter((target) => !active.has(target.url)), missing: [] };
 }
 
 // The PR/MR a target names, or undefined for an issue.
 export function targetRequest(target: Target): ReviewRef | undefined {
   const { ref, issue } = parseTargetUrl(target.url);
+
   return issue ? undefined : ref;
 }
 
@@ -232,10 +245,12 @@ export const sameRef = (a: ReviewRef, b: ReviewRef) =>
 // Whether a PR/MR URL, as a forge reports it, is one of the targets.
 export function includesRequest(targets: readonly Target[], url: string): boolean {
   const ref = parseUrl(url);
+
   if (!ref) return false;
 
   return targets.some((target) => {
     const request = targetRequest(target);
+
     return request !== undefined && sameRef(request, ref);
   });
 }
@@ -243,6 +258,7 @@ export function includesRequest(targets: readonly Target[], url: string): boolea
 // The target's own reference, such as `!45` or `#12`.
 function mainReference(target: Target): string {
   const reference = shortReference(target.url);
+
   if (!reference) throw new Error(INVALID_URL);
   return reference;
 }
@@ -251,6 +267,7 @@ function mainReference(target: Target): string {
 // source branch name, which is in the PR/MR's own project.
 export function relatedIssueRef(target: Target): ReviewRef | undefined {
   const { ref, issue } = parseTargetUrl(target.url);
+
   if (target.issueUrl) return parseTargetUrl(target.issueUrl).ref;
   if (issue || !target.branchIssue) return undefined;
 
@@ -267,6 +284,7 @@ export function relatedIssueRef(target: Target): ReviewRef | undefined {
 // `id` tells issues with the same number in different projects apart.
 function relatedIssue(target: Target): { id: string; reference: string } | undefined {
   const related = relatedIssueRef(target);
+
   if (!related) return undefined;
 
   return {
@@ -307,6 +325,7 @@ export function targetsPrefix(
   // the active group has one, else its first target.
   const activeTokens = shared ? [shared, ...active] : active;
   const parts: string[] = [];
+
   if (marks.active && activeTokens.length)
     parts.push(`${marks.active} ${activeTokens[0]}`, ...activeTokens.slice(1));
   else parts.push(...activeTokens);
@@ -323,9 +342,11 @@ function leadingBracketPrefix(title: string): string | undefined {
   if (!title.startsWith('[')) return undefined;
 
   const end = title.indexOf(']');
+
   if (end <= 1) return undefined;
 
   const candidate = title.slice(0, end + 1);
+
   return title === candidate || title.startsWith(`${candidate} `) ? candidate : undefined;
 }
 
@@ -348,12 +369,15 @@ function matchesTargetReferences(
   previousMarks?: TitleMarks,
 ): boolean {
   const all = [...targets, ...retired];
+
   if (all.length === 0) return false;
 
   const knownRefs = new Set<string>();
+
   for (const target of all) {
     knownRefs.add(mainReference(target));
     const related = relatedIssue(target);
+
     if (related) knownRefs.add(related.reference);
   }
 
@@ -367,10 +391,13 @@ function matchesTargetReferences(
   ];
   const parts = candidate.slice(1, -1).split(', ');
   let hasReference = false;
+
   for (let index = 0; index < parts.length; index++) {
     const raw = parts[index];
+
     if (index === parts.length - 1 && /^\+\d+$/.test(raw)) continue;
     const ref = stripKnownMark(raw, knownMarks);
+
     if (!knownRefs.has(ref)) return false;
 
     hasReference = true;
@@ -399,14 +426,17 @@ export function matchedPreviousPrefix(
 ): string | null | undefined {
   const matches = (candidate: string | undefined) =>
     candidate !== undefined && (title === candidate || title.startsWith(`${candidate} `));
+
   if (state.prefix === undefined || matches(state.prefix ?? undefined)) return state.prefix;
   if (state.own !== false) return state.prefix;
 
   const recorded = previousPrefixes?.find(matches);
+
   if (recorded) return recorded;
   if (state.prefix === null) return state.prefix;
 
   const leading = leadingBracketPrefix(title);
+
   if (
     leading &&
     matchesTargetReferences(leading, state.targets, state.retired, marks, previousMarks)
@@ -430,6 +460,7 @@ export type SessionTarget =
 
 const classify = (url: string): SessionTarget => {
   const ref = parseUrl(url);
+
   return ref ? { kind: 'merge-request', ref, url } : { kind: 'other', url };
 };
 
@@ -445,5 +476,6 @@ export function classifyTargets(output: unknown): SessionTarget[] | undefined {
         )
       : [value?.url]
   ).filter((url): url is string => typeof url === 'string' && url !== '');
+
   return urls.length ? urls.map(classify) : undefined;
 }

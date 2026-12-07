@@ -39,6 +39,7 @@ function modelRef(value: unknown): ModelRef[] {
   if (typeof value !== 'string') return [];
 
   const slash = value.indexOf('/');
+
   if (slash <= 0 || slash === value.length - 1) return [];
 
   return [{ providerID: value.slice(0, slash), id: value.slice(slash + 1) }];
@@ -50,6 +51,7 @@ const modelRefs = (value: unknown) =>
 function ttlRules(value: unknown): TtlRule[] {
   if (typeof value === 'string') {
     const ttl = parseTtl(value);
+
     return ttl ? [{ pattern: '*', ttl }] : [];
   }
 
@@ -57,6 +59,7 @@ function ttlRules(value: unknown): TtlRule[] {
 
   return Object.entries(value).flatMap(([pattern, entry]) => {
     const ttl = parseTtl(entry);
+
     return pattern && ttl ? [{ pattern, ttl }] : [];
   });
 }
@@ -77,9 +80,11 @@ export function ttlForModel(rules: readonly TtlRule[], ref: ModelRef | undefined
 
   const key = `${ref.providerID}/${ref.id}`;
   const exact = rules.find((rule) => !rule.pattern.includes('*') && rule.pattern === key);
+
   if (exact) return exact.ttl;
 
   let best: TtlRule | undefined;
+
   for (const rule of rules) {
     if (!rule.pattern.includes('*') || !matcher(rule.pattern).test(key)) continue;
     if (!best || literals(rule.pattern) > literals(best.pattern)) best = rule;
@@ -91,6 +96,7 @@ export function ttlForModel(rules: readonly TtlRule[], ref: ModelRef | undefined
 export function parseOptions(options: Readonly<Record<string, unknown>> | undefined): Settings {
   const value = options ?? {};
   const ratio = positive(value['contextRatio'], DEFAULTS.contextRatio);
+
   return {
     tips: value['tips'] !== false,
     notices: value['notices'] !== false,

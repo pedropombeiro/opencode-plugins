@@ -87,6 +87,7 @@ export function createAgentStateTracker(options: AgentStateOptions) {
     switch (event.type) {
       case 'session.status': {
         const { sessionID, status } = event.data;
+
         if (status.type === 'busy') await setState(sessionID, 'busy');
         if (status.type === 'idle') await finish(sessionID, 'idle');
         return;

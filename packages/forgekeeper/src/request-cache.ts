@@ -45,6 +45,7 @@ export function createRequestCache<T>(options: {
   return {
     get(key: string, load: () => Promise<T>): Promise<T> {
       const cached = entries.get(key);
+
       if (cached && cached.expires > now()) return cached.promise;
 
       entries.delete(key);
@@ -61,6 +62,7 @@ export function createRequestCache<T>(options: {
                 const result = options.classify?.(value) ?? 'usable';
                 const previous = health.get(key)?.fetchedAt;
                 const fetchedAt = result === 'usable' ? now() : previous;
+
                 record(key, {
                   loading: false,
                   attemptedAt: now(),
@@ -89,9 +91,11 @@ export function createRequestCache<T>(options: {
             },
           ),
       };
+
       entries.set(key, entry);
       if (entries.size > capacity) {
         const oldest = entries.keys().next().value;
+
         if (oldest !== undefined) entries.delete(oldest);
       }
 
@@ -101,6 +105,7 @@ export function createRequestCache<T>(options: {
     invalidate: (key: string) => {
       entries.delete(key);
       const previous = health.get(key);
+
       if (previous) record(key, { ...previous, loading: false });
     },
     inspect: (key: string): FetchHealth => structuredClone(health.get(key) ?? { loading: false }),

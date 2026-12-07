@@ -43,11 +43,13 @@ function makeStorage(
       if (failures?.scan?.(prefix)) throw new Error(`scan failed: ${prefix}`);
       const keys = [...map.keys()].filter((key) => key.startsWith(prefix)).sort();
       const start = after === undefined ? 0 : keys.indexOf(after) + 1;
+
       return {
         entries: keys.slice(start).map((key) => ({ key, value: structuredClone(map.get(key)) })),
       };
     },
   } as unknown as SweepStorage;
+
   return { map, storage, scans: () => scans, sets: () => sets };
 }
 
@@ -69,6 +71,7 @@ describe('runStartupSweep', () => {
     ]);
     let listCalls = 0;
     let getCalls = 0;
+
     await runStartupSweep({
       directory: '/repo',
       marks: DEFAULT_TITLE_MARKS,
@@ -126,12 +129,14 @@ describe('runStartupSweep', () => {
     ];
     const renamed: string[] = [];
     let observedPrevious: unknown;
+
     await runStartupSweep({
       directory: '/repo',
       marks: customMarks,
       storage: store.storage,
       listSessions: async ({ cursor }) => {
         const index = cursor ? Number(cursor) : 0;
+
         return {
           data: pages[index],
           cursor: index + 1 < pages.length ? { next: String(index + 1) } : {},
@@ -165,6 +170,7 @@ describe('runStartupSweep', () => {
     ]);
     const lookedUp: string[] = [];
     const renamed: string[] = [];
+
     await runStartupSweep({
       directory: '/repo',
       marks: DEFAULT_TITLE_MARKS,
@@ -186,6 +192,7 @@ describe('runStartupSweep', () => {
 
   test('caps forge refresh targets, deduplicates shared URLs, persists partial closed results, and skips cooldown sessions', async () => {
     const forge = new StatusForge();
+
     forge.set('group/project', '1', { state: 'merged' });
     forge.set('group/project', '2');
     forge.failingLookups.add('group/project!3');
@@ -255,6 +262,7 @@ describe('runStartupSweep', () => {
 
   test('defers retiring targets with unread inbox items, pending or open lifecycle records, or pending issue records', async () => {
     const forge = new StatusForge();
+
     forge.set('group/project', '1', { state: 'merged' });
     forge.set('group/project', '2', { state: 'merged' });
     forge.set('group/project', '3', { state: 'merged' });
@@ -266,6 +274,7 @@ describe('runStartupSweep', () => {
     const ghInboxLower = 'https://github.com/owner/repo/pull/8';
     const ghInboxUpper = 'https://github.com/Owner/Repo/pull/8';
     const ghForge = new StatusForge('github');
+
     ghForge.set('Owner/Repo', '7', { state: 'merged' });
     ghForge.set('Owner/Repo', '8', { state: 'merged' });
     const baseCatalog = catalogFor(forge);
@@ -389,6 +398,7 @@ describe('runStartupSweep', () => {
         get: (key) => key === 'sessions/one',
       },
     );
+
     await runStartupSweep(
       baseDeps({
         storage: listGetFail.storage,
@@ -401,6 +411,7 @@ describe('runStartupSweep', () => {
     const fallbackGetFail = makeStorage([
       ['sessions/one', { targets: [{ url: mr(1) }], prefix: '[!1]' }],
     ]);
+
     await runStartupSweep(
       baseDeps({
         storage: fallbackGetFail.storage,
@@ -415,6 +426,7 @@ describe('runStartupSweep', () => {
     const renameFail = makeStorage([
       ['sessions/one', { targets: [{ url: mr(1) }], prefix: '[!1]' }],
     ]);
+
     await runStartupSweep(
       baseDeps({
         storage: renameFail.storage,
@@ -427,11 +439,13 @@ describe('runStartupSweep', () => {
 
     // inboxItems, issue scan, lifecycle get, retireTargets, storage.set, and onRetired failures are swallowed
     const forge = new StatusForge();
+
     forge.set('group/project', '1', { state: 'merged' });
     const inboxFail = makeStorage([
       [sweepKey(), { marks: DEFAULT_TITLE_MARKS }],
       ['sessions/one', { targets: [{ url: mr(1) }], prefix: '[🟡 !1]' }],
     ]);
+
     await runStartupSweep(
       baseDeps({
         storage: inboxFail.storage,
@@ -450,6 +464,7 @@ describe('runStartupSweep', () => {
       ],
       { scan: (prefix) => prefix.startsWith('status/issues/') },
     );
+
     await runStartupSweep(
       baseDeps({
         storage: issueScanFail.storage,
@@ -466,6 +481,7 @@ describe('runStartupSweep', () => {
       ],
       { scan: (prefix) => prefix.startsWith('status/lifecycle/') },
     );
+
     await runStartupSweep(
       baseDeps({
         storage: lifecycleScanFail.storage,
@@ -482,6 +498,7 @@ describe('runStartupSweep', () => {
       ],
       { set: () => true },
     );
+
     await runStartupSweep(
       baseDeps({
         storage: retireFail.storage,
@@ -500,6 +517,7 @@ describe('runStartupSweep', () => {
       ],
       { set: () => true },
     );
+
     await runStartupSweep(
       baseDeps({
         storage: noticeFail.storage,
@@ -515,9 +533,11 @@ describe('runStartupSweep', () => {
 
   test('stops cleanly when closing becomes true mid-sweep and re-checks after cooldown expires', async () => {
     const forge = new StatusForge();
+
     forge.set('group/project', '1');
     const store = makeStorage([['sessions/one', { targets: [{ url: mr(1) }], prefix: '[!1]' }]]);
     let closing = true;
+
     await runStartupSweep({
       directory: '/repo',
       marks: DEFAULT_TITLE_MARKS,
@@ -552,6 +572,7 @@ describe('runStartupSweep', () => {
 
     forge.set('group/project', '1', { state: 'merged' });
     const retired: string[] = [];
+
     await runStartupSweep({
       directory: '/repo',
       marks: DEFAULT_TITLE_MARKS,

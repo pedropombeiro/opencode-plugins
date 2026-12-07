@@ -7,6 +7,7 @@ type ViewContext = Pick<Plugin.Context, 'data' | 'ui'>;
 export function isSessionVisible(context: ViewContext, sessionID: string): boolean {
   const root = context.data.session.root(sessionID);
   const route = context.ui.router.current();
+
   if (route.type === 'session' && context.data.session.root(route.sessionID) === root) {
     return true;
   }
@@ -17,6 +18,7 @@ export function isSessionVisible(context: ViewContext, sessionID: string): boole
 export function createViewFilter(context: ViewContext, tracks: (sessionID: string) => boolean) {
   return function shows(event: OpenCodeEvent): boolean {
     const sessionID = eventSessionID(event);
+
     return sessionID !== undefined && (tracks(sessionID) || isSessionVisible(context, sessionID));
   };
 }

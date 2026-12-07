@@ -28,11 +28,13 @@ function createConfig() {
 
 function lint(code) {
   const linter = new Linter({ configType: 'flat' });
+
   return linter.verify(code, createConfig(), { filename: 'test.ts' });
 }
 
 function fix(code) {
   const linter = new Linter({ configType: 'flat' });
+
   return linter.verifyAndFix(code, createConfig(), { filename: 'test.ts' });
 }
 
@@ -92,6 +94,7 @@ describe('padding-line-after-singleline-if-return', () => {
     const code = ['function f(a: boolean) {', '  if (!a) return;', '  return 1;', '}'].join('\n');
 
     const result = fix(code);
+
     expect(result.fixed).toBe(true);
     expect(result.messages).toHaveLength(0);
     expect(result.output).toBe(
@@ -110,6 +113,7 @@ describe('padding-line-after-singleline-if-return', () => {
     ].join('\n');
 
     const result = fix(code);
+
     expect(result.fixed).toBe(true);
     expect(result.messages).toHaveLength(0);
     expect(result.output).toBe(
@@ -131,6 +135,7 @@ describe('padding-line-after-singleline-if-return', () => {
     );
 
     const result = fix(code);
+
     expect(result.fixed).toBe(true);
     expect(result.output).toBe(
       ['function f(a: boolean) {', '  if (!a) { return; }', '', '  return 1;', '}'].join('\n'),
@@ -147,6 +152,7 @@ describe('padding-line-after-singleline-if-return', () => {
     ].join('\n');
 
     const result = fix(code);
+
     expect(result.fixed).toBe(true);
     expect(result.output).toBe(
       [
@@ -170,6 +176,7 @@ describe('padding-line-after-singleline-if-return', () => {
     ].join('\n');
 
     const result = fix(code);
+
     expect(result.fixed).toBe(true);
     expect(result.output).toBe(
       [
@@ -200,6 +207,7 @@ describe('padding-line-after-singleline-if-return', () => {
     const code = 'function f(a: boolean) {\n  if (!a) return; const x = 1;\n  return x;\n}';
 
     const result = fix(code);
+
     expect(result.fixed).toBe(true);
     expect(result.output).toBe(
       'function f(a: boolean) {\n  if (!a) return;\n\n const x = 1;\n  return x;\n}',
@@ -218,6 +226,7 @@ describe('padding-line-after-singleline-if-return', () => {
     ].join('\n');
 
     const switchResult = fix(switchCode);
+
     expect(switchResult.fixed).toBe(true);
     expect(switchResult.output).toBe(
       [

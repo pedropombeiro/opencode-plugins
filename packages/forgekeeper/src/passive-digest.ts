@@ -20,11 +20,14 @@ export function passiveDigest(state: InboxState, sessionID: string, delivery: De
         item.automation.state === 'skipped' ||
         item.automation.state === 'failed'),
   );
+
   if (!items.length) return;
 
   const groups = new Map<string, FeedbackItem[]>();
+
   for (const item of items.sort((a, b) => b.at - a.at)) {
     const group = groups.get(item.url) ?? [];
+
     group.push(item);
     groups.set(item.url, group);
   }
@@ -50,6 +53,7 @@ export function passiveDigest(state: InboxState, sessionID: string, delivery: De
       group.filter((item) => !item.kind).flatMap((item) => item.commentIDs ?? []),
     );
     const kinds = [...new Set(group.map((item) => item.kind ?? 'review'))];
+
     if (
       targets >= 5 ||
       !feedbackLinks({ url, links: [] }).length ||
@@ -63,6 +67,7 @@ export function passiveDigest(state: InboxState, sessionID: string, delivery: De
 
     targets++;
     let shown = 0;
+
     for (const link of links) {
       if (shown < 2 && add(link)) shown++;
     }

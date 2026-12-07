@@ -56,11 +56,13 @@ test.each([
     },
   };
   const dispose = await plugin.setup(context as unknown as Context);
+
   try {
     expect(openFeedback).toBeDefined();
     await openFeedback?.();
     dialogs[0].actions?.find((action) => action.bind === 'ctrl+d')?.onTrigger(scenario.acknowledge);
     const dialog = await reopened.promise;
+
     expect(dialog.options.map(({ value }) => value)).toEqual(
       scenario.ids.filter((id) => id !== scenario.acknowledge),
     );

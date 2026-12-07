@@ -12,6 +12,7 @@ test('removes only the notices', () => {
     { role: 'user', content: [{ type: 'text', text: NOTICE_TEXT }, { type: 'file' }] },
     text('user', 'Thanks'),
   ];
+
   expect(withoutNotices(messages)).toEqual([
     messages[0],
     messages[1],
@@ -27,6 +28,7 @@ test('keeps a trailing notice when removing it would leave a model turn last', (
     text('assistant', 'Done'),
     text('user', NOTICE_TEXT),
   ];
+
   expect(withoutNotices(messages)).toEqual(messages);
 });
 
@@ -34,11 +36,13 @@ test('keeps only the final trailing notice when several sit after an assistant t
   const first = text('user', NOTICE_TEXT);
   const second = text('user', NOTICE_TEXT);
   const messages = [text('user', 'Fix the bug'), text('assistant', 'Done'), first, second];
+
   expect(withoutNotices(messages)).toEqual([messages[0], messages[1], second]);
 });
 
 test('keeps a sole notice rather than returning an empty message list', () => {
   const messages = [text('user', NOTICE_TEXT)];
+
   expect(withoutNotices(messages)).toEqual(messages);
 });
 
@@ -49,5 +53,6 @@ test('removes a trailing notice when another user message precedes it', () => {
     text('user', 'System instructions updated'),
     text('user', NOTICE_TEXT),
   ];
+
   expect(withoutNotices(messages)).toEqual(messages.slice(0, 3));
 });

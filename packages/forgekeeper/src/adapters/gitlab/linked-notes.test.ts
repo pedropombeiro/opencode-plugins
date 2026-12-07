@@ -71,6 +71,7 @@ describe('linkedNotes', () => {
         'Same as https://gitlab.com/gitlab-org/gitlab/-/merge_requests/265873#note_1, and https://evil.example/g/p/-/issues/1#note_9, and https://gitlab.com/g/p/-/merge_requests/4#note_5!',
       ),
     ];
+
     details[1].replies = [{ username: 'x', body: 'https://gitlab.com/g/p/-/issues/9#note_9' }];
     expect(linkedNotes(HOST, details)).toEqual([
       ISSUE_NOTE,
@@ -81,6 +82,7 @@ describe('linkedNotes', () => {
   test('skips links too long to list', () => {
     const long = `https://gitlab.com/${'a'.repeat(MAX_LINK_LENGTH)}/-/issues/1#note_2`;
     const huge = `https://gitlab.com/${'a'.repeat(50_000)}/-/issues/1#note_2`;
+
     expect(parseNoteLink(long, HOST)).toBeUndefined();
     expect(linkedNotes(HOST, [detail('1', `${long} ${huge} ${ISSUE_NOTE}`)])).toEqual([ISSUE_NOTE]);
   });
@@ -90,6 +92,7 @@ describe('linkedNotes', () => {
       { length: MAX_LINKED_NOTES + 3 },
       (_, index) => `https://gitlab.com/g/p/-/issues/${index + 1}#note_${index + 100}`,
     ).join(' ');
+
     expect(linkedNotes(HOST, [detail('1', body)])).toHaveLength(MAX_LINKED_NOTES);
   });
 });
@@ -113,6 +116,7 @@ describe('fetchLinkedNote', () => {
       },
       seen,
     );
+
     expect(await fetchLinkedNote(transport, HOST, ISSUE_NOTE)).toEqual({
       url: ISSUE_NOTE,
       username: 'dgruzd',
@@ -135,6 +139,7 @@ describe('fetchLinkedNote', () => {
         body: 'Details',
         author: { username: 'dgruzd' },
       });
+
     for (const type of ['Note', 'DiffNote', 'DiscussionNote', 'LegacyDiffNote'])
       expect(
         await fetchLinkedNote(answer(`gid://gitlab/${type}/4109406715`), HOST, ISSUE_NOTE),
@@ -155,6 +160,7 @@ describe('fetchLinkedNote', () => {
       body: 'Secret',
       author: { username: 'someone' },
     });
+
     for (const response of [
       null,
       note('https://gitlab.com/gitlab-org/other/-/issues/168#note_4109406715'),
@@ -170,6 +176,7 @@ describe('fetchLinkedNote', () => {
   test('reads only canonical links on its host, without a request otherwise', async () => {
     const seen: unknown[] = [];
     const transport = responding(null, seen);
+
     for (const link of [
       'https://evil.example/gitlab-org/orbit/agents/-/issues/168#note_4109406715',
       `${ISSUE_NOTE.replace('#', '?x=1#')}`,

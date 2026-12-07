@@ -62,6 +62,7 @@ describe('Forges', () => {
       stdout:
         'remote.origin.url git@gitlab.example.com:g/p.git\nremote.mirror.url git@github.com:o/r.git',
     });
+
     expect(await new Forges(mirrored, forges.hosts).projects('/repo', 'github')).toEqual([
       { host: 'github.com', path: 'o/r' },
     ]);
@@ -101,6 +102,7 @@ describe('Forges', () => {
         return { code: 0, stderr: '', stdout: 'remote.origin.url git@bitbucket.org:o/r.git' };
 
       const stdout = args[0] === 'symbolic-ref' && args.length === 4 ? 'feature' : '/repo';
+
       return { code: 0, stderr: '', stdout };
     };
 
@@ -119,6 +121,7 @@ describe('Forges', () => {
       stdout:
         'remote.origin.url git@gitlab.example.com:g/p.git\nremote.mirror.url git@github.com:o/r.git',
     });
+
     expect(await new Forges(gitlabOrigin, forges.hosts).detectForge('/repo')).toBe('gitlab');
 
     const nonOriginUniform: Exec = async () => ({
@@ -127,6 +130,7 @@ describe('Forges', () => {
       stdout:
         'remote.upstream.url git@github.com:o/r.git\nremote.fork.url git@ghe.example.com:f/r.git',
     });
+
     expect(await new Forges(nonOriginUniform, forges.hosts).detectForge('/repo')).toBe('github');
 
     const nonOriginMixed: Exec = async () => ({
@@ -135,9 +139,11 @@ describe('Forges', () => {
       stdout:
         'remote.upstream.url git@github.com:o/r.git\nremote.lab.url git@gitlab.example.com:g/p.git',
     });
+
     expect(await new Forges(nonOriginMixed, forges.hosts).detectForge('/repo')).toBeUndefined();
 
     const noRemotes: Exec = async () => ({ code: 1, stderr: '', stdout: '' });
+
     expect(await new Forges(noRemotes, forges.hosts).detectForge('/repo')).toBeUndefined();
   });
 

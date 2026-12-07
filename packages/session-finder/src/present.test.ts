@@ -62,6 +62,7 @@ test('lists current-project sessions first and describes the rest', () => {
     }),
     session({ id: 'ses_mine', title: '', matches: [] }),
   ]);
+
   expect(options).toEqual([
     {
       title: 'ses_mine',
@@ -89,6 +90,7 @@ test('titles the dialog with the count and any fallback', () => {
 test('titles the dialog for each stage of the search', () => {
   const query = 'palette';
   const none = result({ sessions: [], total_sessions: 0 });
+
   expect(stateTitle({ query, searching: true, failed: false })).toBe(
     '⋯ Searching sessions for "palette"…',
   );
@@ -120,11 +122,13 @@ test('keeps title matches first and in their order, within the limit', () => {
     sessions: [session({ id: 'ses_newer' }), session({ id: 'ses_title' })],
   });
   const merged = withTitleMatches(full, titles);
+
   expect(ids(merged)).toEqual(['ses_title', 'ses_newer']);
   expect(merged.total_sessions).toBe(2);
 
   const refreshed = session({ id: 'ses_title', match_count: 9, last_match: '2026-11-05' });
   const details = withTitleMatches(result({ sessions: [refreshed] }), titles);
+
   expect(details.sessions[0]).toBe(refreshed);
 
   const many = result({
@@ -132,6 +136,7 @@ test('keeps title matches first and in their order, within the limit', () => {
     sessions: ['ses_b', 'ses_c', 'ses_d'].map((id) => session({ id })),
   });
   const limited = withTitleMatches(many, titles, 3);
+
   expect(ids(limited)).toEqual(['ses_title', 'ses_b', 'ses_c']);
   expect(dialogTitle(limited)).toBe('Sessions matching "palette" (3 of 40)');
 });
@@ -139,6 +144,7 @@ test('keeps title matches first and in their order, within the limit', () => {
 test('sorts kept options apart from the ones added after them', () => {
   const other = session({ id: 'ses_other', same_project: false });
   const mine = session({ id: 'ses_mine' });
+
   expect(toOptions([other, mine]).map((option) => option.value)).toEqual(['ses_mine', 'ses_other']);
   expect(toOptions([other, mine], 1).map((option) => option.value)).toEqual([
     'ses_other',
@@ -152,6 +158,7 @@ test('filters options by every word of the title or project, keeping their order
     session({ id: 'ses_a', title: 'Fleet review' }),
   ]);
   const values = (query: string) => filterOptions(query, options).map((option) => option.value);
+
   expect(values('')).toEqual(['ses_a', 'ses_b']);
   expect(values('FLEET')).toEqual(['ses_a', 'ses_b']);
   expect(values('fleet other')).toEqual(['ses_b']);
@@ -172,6 +179,7 @@ test('keeps a filtered session listed when its date and excerpt change', () => {
   const merged = withTitleMatches(result({ sessions: [refreshed, other] }), titles);
   const values = (value: Result, query: string) =>
     filterOptions(query, toOptions(value.sessions, 1)).map((option) => option.value);
+
   expect(values(titles, '267387')).toEqual(['ses_mr']);
   expect(values(merged, '267387')).toEqual(['ses_mr']);
   expect(values(titles, '2026-10-01')).toEqual([]);
@@ -189,6 +197,7 @@ test('reports every search that ran when nothing matched', () => {
       { mode: 'words', include: ['tools'], total_sessions: 0 },
     ],
   });
+
   expect(noMatches(empty)).toBe(
     'No sessions matched "two words". Searched: exact phrase; all words; all words, tool output.',
   );
@@ -201,6 +210,7 @@ test('clip collapses whitespace and truncates', () => {
 
 function terminal(tabs: boolean, formatPath?: (value: string) => string) {
   const calls: string[] = [];
+
   return {
     calls,
     ui: {
@@ -215,9 +225,11 @@ function terminal(tabs: boolean, formatPath?: (value: string) => string) {
 
 test('focuses the tab of a root session and navigates to a child', () => {
   const withTabs = terminal(true);
+
   expect(openSession(withTabs.ui, session())).toBeUndefined();
   openSession(withTabs.ui, session({ id: 'ses_child', parent_id: 'ses_a' }));
   const withoutTabs = terminal(false);
+
   openSession(withoutTabs.ui, session());
   expect(withTabs.calls).toEqual(['focus ses_a', 'navigate ses_child']);
   expect(withoutTabs.calls).toEqual(['navigate ses_a']);
@@ -225,6 +237,7 @@ test('focuses the tab of a root session and navigates to a child', () => {
 
 test('describes the project, worktree, and directory of a session', () => {
   const shorten = (value: string) => value.replace('/Users/me', '~');
+
   expect(describeProject(session({ directory: '/Users/me/other' }), undefined, shorten)).toBe(
     'Directory: ~/other',
   );
@@ -296,12 +309,14 @@ test('formats other-project directories in options when a formatter is provided'
     0,
     shorten,
   );
+
   expect(options[0].description).toBe('2026-10-09 · ~/other');
   expect(options[1].description).toBe('2026-10-09 · ~ (/Users/me)');
 });
 
 test('does not open a session of another project and names its project', () => {
   const { calls, ui } = terminal(true, (value) => value.replace('/Users/me', '~'));
+
   for (const same_project of [false, null]) {
     expect(openSession(ui, session({ same_project, directory: '/Users/me/elsewhere' }))).toEqual({
       title: 'Session belongs to another project',
@@ -335,6 +350,7 @@ test('does not open a session of another project and names its project', () => {
 
 test('asks the agent to read the matches with search_sessions', () => {
   const prompt = summaryPrompt('palette "entry"', session());
+
   expect(prompt).toContain('`search_sessions`');
   expect(prompt).toContain(
     '{"query": "palette \\"entry\\"", "session_id": "ses_a", "excerpts": 10, "context": 400}',
@@ -349,6 +365,7 @@ test('queues a summary request in the displayed session', async () => {
     { type: 'session', sessionID: 'ses_current' },
     async (request) => requests.push(request),
   );
+
   expect(requests).toEqual([
     {
       sessionID: 'ses_current',
