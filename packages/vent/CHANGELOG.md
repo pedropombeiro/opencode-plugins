@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-vent-0.9.0...opencode-vent-0.10.0) (2026-12-07)
+
+
+### Features
+
+* **vent:** instruct resolve-vent to isolate branch work in a worktree ([#326](https://github.com/pedropombeiro/opencode-plugins/issues/326)) ([1b0305e](https://github.com/pedropombeiro/opencode-plugins/commit/1b0305e6efa505c197eb992c7b4ed2c07002718c))
+
 ## [0.9.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-vent-0.8.0...opencode-vent-0.9.0) (2026-12-06)
 
 
