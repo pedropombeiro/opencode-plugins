@@ -53,7 +53,7 @@
     },
     "packages/forgekeeper": {
       "name": "opencode-forgekeeper",
-      "version": "6.9.1",
+      "version": "6.10.0",
       "peerDependencies": {
         "@opencode/plugin": "^2.3.0",
         "@opentui/core": ">=0.7.0",

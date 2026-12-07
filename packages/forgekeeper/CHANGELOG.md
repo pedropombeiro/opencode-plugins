@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.10.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.9.1...opencode-forgekeeper-6.10.0) (2026-12-07)
+
+
+### Features
+
+* **forgekeeper:** use single-width default title marks ([cd67053](https://github.com/pedropombeiro/opencode-plugins/commit/cd670536df30837d11a3e8228860958daf6a5104))
+
 ## [6.9.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.9.0...opencode-forgekeeper-6.9.1) (2026-12-07)
 
 
