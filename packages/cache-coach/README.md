@@ -199,12 +199,15 @@ A miss is unexpected when all of these are true:
 
 - The request uses the same model as the previous request.
 - It started within the cache lifetime of the previous request.
-- It wrote at least half of its prompt to the cache, and read less than half of the previous
-  request's prompt from it. A request that reads the whole previous prompt and writes new tool
-  output is a cache hit.
+- It wrote at least half of its prompt to the cache, and read less than half of what the previous
+  request read from or wrote to the cache. A request that reads the whole cached prefix and writes
+  new tool output, or input that the previous request didn't cache, is a cache hit.
 - The context has at least `minTokens` tokens, and the rewrite costs at least `minCost`. The
-  rewrite counts only the tokens of the previous prompt that the request wrote again, at the price
+  rewrite counts only the previously cached tokens that the request wrote again, at the price
   tier of the prompt.
+
+The lifetime check uses the server's timestamps for both requests, so a client clock that differs
+from the server's doesn't change the result.
 
 Then a tip tells you what changed, once for each cause in a session:
 

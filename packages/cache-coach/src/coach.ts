@@ -473,12 +473,22 @@ export function createCoach(options: CoachOptions) {
       assistantMessageID,
     );
     const ttl = ttlFor(ref, model, provider);
+    // The client keeps only the current step's start, on its own clock. Compare
+    // the server's timestamps of both steps, so a client clock that differs from
+    // the server's doesn't change whether the cache was still warm.
+    const serverStarted = message?.time.created;
+    const serverPrevious = lastStep(
+      data.session.message.list(sessionID),
+      undefined,
+      assistantMessageID,
+    );
     const miss =
-      previous && ref && sameModel(previous.model, ref)
+      serverPrevious && serverStarted !== undefined && ref && sameModel(serverPrevious.model, ref)
         ? unexpectedMiss({
             stepID: assistantMessageID,
-            started,
-            previous,
+            started: serverStarted,
+            observed: started,
+            previous: serverPrevious,
             ttl,
             tokens,
             ...(price ? { price } : {}),

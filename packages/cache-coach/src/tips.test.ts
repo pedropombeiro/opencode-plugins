@@ -199,6 +199,7 @@ describe('unexpectedMiss', () => {
   const base = {
     stepID: 'b',
     started: 120_000,
+    observed: 360_000,
     previous: { started: 0, ended: 10_000, tokens: tokens(120_000, 0) },
     ttl: 300_000,
     tokens: tokens(0, 120_000),
@@ -209,7 +210,7 @@ describe('unexpectedMiss', () => {
   test('reports a rewrite within the cache lifetime', () => {
     expect(unexpectedMiss(base)).toEqual({
       stepID: 'b',
-      started: 120_000,
+      started: 360_000,
       gap: 110_000,
       written: 120_000,
       cost: 0.6,
@@ -229,7 +230,21 @@ describe('unexpectedMiss', () => {
     expect(unexpectedMiss({ ...base, previous, tokens: tokens(40_000, 80_000) })).toBeUndefined();
   });
 
-  test('counts only the previous prompt as written again', () => {
+  test("skips a first write of input that the previous request didn't cache", () => {
+    const previous = { ...base.previous, tokens: tokens(20_000, 0, 100_000) };
+
+    expect(unexpectedMiss({ ...base, previous, tokens: tokens(20_000, 100_000) })).toBeUndefined();
+  });
+
+  test('compares start times on the server clock only', () => {
+    expect(unexpectedMiss({ ...base, observed: base.started + 4 * 60_000 })).toMatchObject({
+      started: base.started + 4 * 60_000,
+      gap: 110_000,
+    });
+    expect(unexpectedMiss({ ...base, started: 310_000, observed: 0 })).toBeUndefined();
+  });
+
+  test('counts only the previously cached tokens as written again', () => {
     const previous = { ...base.previous, tokens: tokens(100_000, 0) };
 
     expect(unexpectedMiss({ ...base, previous, tokens: tokens(0, 150_000) })).toMatchObject({

@@ -183,7 +183,9 @@ export default {
 
     // Asks the server what changed in the request, then shows the tip. Skips the
     // tip when the server can't compare the request, such as after a restart.
-    async function explain(sessionID: string, miss: Miss, visible: boolean) {
+    // Checks visibility again after the call, because the user can leave the
+    // session while it runs. The diagnosis still goes to `/cache`.
+    async function explain(sessionID: string, miss: Miss) {
       const directory = context.data.session.get(sessionID)?.location.directory;
 
       try {
@@ -196,7 +198,7 @@ export default {
 
         const tip = coach.diagnosed(sessionID, miss, output.diagnosis);
 
-        if (visible) showTip(sessionID, tip);
+        if (isSessionVisible(context, sessionID)) showTip(sessionID, tip);
       } catch {
         // An older or missing server part has no `diagnose` method.
       }
@@ -332,14 +334,13 @@ export default {
         });
       }),
       context.data.on('session.step.ended', (event) => {
-        const visible = shows(event);
-        const result = coach.stepEnded(event.data, visible);
+        const result = coach.stepEnded(event.data, shows(event));
 
         if (!result) return;
 
         notices.set(event.data.sessionID, result.notice);
         for (const tip of result.tips) showTip(event.data.sessionID, tip);
-        if (result.miss) void explain(event.data.sessionID, result.miss, visible);
+        if (result.miss) void explain(event.data.sessionID, result.miss);
       }),
       context.data.on('session.tool.success', (event) => {
         if (shows(event)) showTip(event.data.sessionID, coach.toolOutput(event.data));

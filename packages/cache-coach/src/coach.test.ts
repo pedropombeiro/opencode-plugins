@@ -67,6 +67,7 @@ function harness(
     settings?: Partial<Settings>;
     parentID?: string;
     config?: unknown[];
+    startedAt?: (sessionID: string, id: string) => number | undefined;
     startedModel?: (
       sessionID: string,
       id: string,
@@ -104,7 +105,7 @@ function harness(
     client: () => ({ config: { get: async () => options.config ?? [] } }) as never,
     settings: { ...DEFAULTS, ...options.settings },
     selectedModel: () => state.selected,
-    startedAt: () => undefined,
+    startedAt: options.startedAt ?? (() => undefined),
     ...(options.startedModel ? { startedModel: options.startedModel } : {}),
   });
   const step = (id: string, at: number, read: number, write = 0) =>
@@ -409,6 +410,23 @@ describe('createCoach', () => {
 
     expect(miss).toBeDefined();
     expect(coach.diagnosed('one', miss!, { kind: 'none' })).toBeUndefined();
+  });
+
+  test('ignores a client clock that differs from the server clock', () => {
+    // The client saw only the current step start, on a clock four minutes ahead.
+    const ahead = 4 * MINUTE;
+    const { coach, step } = harness({
+      startedAt: (_, id) => (id === 'b' ? 2 * MINUTE + ahead : undefined),
+    });
+
+    step('a', 0, 120_000);
+    step('b', 2 * MINUTE, 0, 120_000);
+    const miss = coach.stepEnded(
+      { sessionID: 'one', assistantMessageID: 'b', tokens: tokens(0, 120_000) },
+      true,
+    )?.miss;
+
+    expect(miss).toMatchObject({ started: 2 * MINUTE + ahead, gap: 2 * MINUTE - 1000 });
   });
 
   test('prices a miss at the prompt tier, without output tokens', () => {

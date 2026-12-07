@@ -188,6 +188,7 @@ export function warmingTip(input: {
 // request on the same model should have kept it.
 export interface Miss {
   stepID: string;
+  // On the client's clock.
   started: number;
   gap: number;
   written: number;
@@ -196,13 +197,18 @@ export interface Miss {
 
 // A miss is unexpected when the request started within the cache lifetime of
 // the previous request on the same model, wrote at least half its prompt to
-// the cache, and read less than half of the previous prompt from it. A request
-// that reads the whole previous prompt and writes new tool output is a hit.
-// `written` counts only the previous prompt's tokens that were written again.
+// the cache, and read less than half of what the previous request left in the
+// cache. That baseline is the previous request's cache reads and writes: its
+// uncached input was never in the cache, so writing it now is a first write.
+// `written` counts only the baseline's tokens that were written again.
+//
+// `started` and `previous` use the same clock, the server's. `observed` is the
+// start on the client's clock, for the age the client asks the server about.
 // The caller checks the model, and prices `price` at the prompt's tier.
 export function unexpectedMiss(input: {
   stepID: string;
   started: number;
+  observed: number;
   previous: { started: number; ended?: number; tokens: Tokens };
   ttl: number;
   tokens: Tokens;
@@ -211,13 +217,13 @@ export function unexpectedMiss(input: {
   minCost: number;
 }): Miss | undefined {
   const { tokens, previous, price } = input;
-  const previousPrompt = promptTokens(previous.tokens);
-  const lost = Math.max(0, previousPrompt - tokens.cache.read);
+  const cached = previous.tokens.cache.read + previous.tokens.cache.write;
+  const lost = Math.max(0, cached - tokens.cache.read);
   const written = Math.min(tokens.cache.write, lost);
 
   if (input.started >= previous.started + input.ttl) return undefined;
   if (tokens.cache.write === 0 || tokens.cache.write < promptTokens(tokens) / 2) return undefined;
-  if (written === 0 || tokens.cache.read >= previousPrompt / 2) return undefined;
+  if (written === 0 || tokens.cache.read >= cached / 2) return undefined;
   if (contextTokens(tokens) < input.minTokens) return undefined;
 
   const cost = price && usd(written, price.write);
@@ -226,7 +232,7 @@ export function unexpectedMiss(input: {
 
   return {
     stepID: input.stepID,
-    started: input.started,
+    started: input.observed,
     gap: Math.max(0, input.started - (previous.ended ?? previous.started)),
     written,
     ...(cost === undefined ? {} : { cost }),
