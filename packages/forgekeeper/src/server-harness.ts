@@ -827,6 +827,7 @@ export async function harness(options: Options = {}) {
     monitoringStatus: (sessionID = 'one') =>
       handlers.monitoringStatus!({ sessionID }) as Promise<MonitoringStatus>,
     feedback: () => handlers.feedback!({}) as Promise<InboxState>,
+    markFeedbackRead: (ids: string[]) => handlers.markFeedbackRead!({ ids }) as Promise<InboxState>,
     pauseFeedback: (paused: boolean) => handlers.pauseFeedback!({ paused }),
     acknowledgeFeedback: (id: string) => handlers.acknowledgeFeedback!({ id }),
     acknowledgeManyFeedback: (ids: string[]) =>

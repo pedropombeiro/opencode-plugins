@@ -260,6 +260,22 @@ describe('runStartupSweep', () => {
     forge.set('group/project', '3', { state: 'merged' });
     forge.set('group/project', '4', { state: 'merged' });
     forge.set('group/project', '5', { state: 'merged' });
+    forge.set('group/project', '6', { state: 'merged' });
+    const ghLower = 'https://github.com/owner/repo/pull/7';
+    const ghUpper = 'https://github.com/Owner/Repo/pull/7';
+    const ghInboxLower = 'https://github.com/owner/repo/pull/8';
+    const ghInboxUpper = 'https://github.com/Owner/Repo/pull/8';
+    const ghForge = new StatusForge('github');
+    ghForge.set('Owner/Repo', '7', { state: 'merged' });
+    ghForge.set('Owner/Repo', '8', { state: 'merged' });
+    const baseCatalog = catalogFor(forge);
+    const catalog = {
+      ...baseCatalog,
+      kind: (host: string) =>
+        host === 'github.com' ? ('github' as const) : baseCatalog.kind(host),
+      forHost: (host: string, dir: string) =>
+        host === 'github.com' ? ghForge : baseCatalog.forHost(host, dir),
+    };
 
     const store = makeStorage([
       [sweepKey(), { marks: DEFAULT_TITLE_MARKS }],
@@ -268,6 +284,9 @@ describe('runStartupSweep', () => {
       ['sessions/pending-lc', { targets: [{ url: mr(3) }], prefix: '[🟡 !3]' }],
       ['sessions/pending-issue', { targets: [{ url: mr(4) }], prefix: '[🟡 !4]' }],
       ['sessions/done-lc', { targets: [{ url: mr(5) }], prefix: '[🟡 !5]' }],
+      ['sessions/read-inbox', { targets: [{ url: mr(6) }], prefix: '[🟡 !6]' }],
+      ['sessions/gh-case-lc', { targets: [{ url: ghLower }], prefix: '[🟡 #7]' }],
+      ['sessions/gh-case-inbox', { targets: [{ url: ghInboxLower }], prefix: '[🟡 #8]' }],
       [`status/lifecycle/open-lc/${encodeURIComponent(mr(2))}`, { state: 'opened', pending: [] }],
       [
         `status/lifecycle/pending-lc/${encodeURIComponent(mr(3))}`,
@@ -275,10 +294,24 @@ describe('runStartupSweep', () => {
       ],
       ['status/issues/pending-issue/item1', { merge: { url: mr(4) } }],
       [`status/lifecycle/done-lc/${encodeURIComponent(mr(5))}`, { state: 'merged', pending: [] }],
+      // Malformed key and unrelated record are ignored cleanly.
+      ['status/lifecycle/done-lc/%E0%A4%A', { state: 'opened', pending: [] }],
+      ['status/lifecycle/done-lc/empty', undefined],
+      [
+        `status/lifecycle/gh-case-lc/${encodeURIComponent(ghUpper)}`,
+        { url: ghUpper, state: 'opened', pending: [] },
+      ],
     ]);
-    const sessions = ['inbox', 'open-lc', 'pending-lc', 'pending-issue', 'done-lc'].map((id) =>
-      session(id),
-    );
+    const sessions = [
+      'inbox',
+      'open-lc',
+      'pending-lc',
+      'pending-issue',
+      'done-lc',
+      'read-inbox',
+      'gh-case-lc',
+      'gh-case-inbox',
+    ].map((id) => session(id));
     const retiredCalls: Array<{ id: string; urls: string[] }> = [];
 
     await runStartupSweep({
@@ -287,8 +320,13 @@ describe('runStartupSweep', () => {
       storage: store.storage,
       listSessions: async () => ({ data: sessions }),
       getSession: async () => undefined,
-      forges: catalogFor(forge),
-      inboxItems: async () => [{ sessionID: 'inbox', url: mr(1) }],
+      forges: catalog,
+      inboxItems: async () => [
+        { sessionID: 'inbox', url: mr(1) },
+        { sessionID: 'read-inbox', url: mr(6), read: true },
+        { sessionID: 'gh-case-inbox', url: ghInboxUpper },
+        { sessionID: 'other', url: 'not-a-forge-url' },
+      ],
       updateTitle: async () => {},
       retireTargets: async (id, urls) => {
         retiredCalls.push({ id, urls: [...urls] });
@@ -298,11 +336,14 @@ describe('runStartupSweep', () => {
       now: () => 50_000,
     });
 
-    expect(retiredCalls).toEqual([{ id: 'done-lc', urls: [mr(5)] }]);
+    expect(retiredCalls.sort((a, b) => a.id.localeCompare(b.id))).toEqual([
+      { id: 'done-lc', urls: [mr(5)] },
+      { id: 'read-inbox', urls: [mr(6)] },
+    ]);
     // Deferred sessions remain unstamped so they retry once inbox/lifecycle clears.
     expect(store.map.get(sweepKey())).toEqual({
       marks: DEFAULT_TITLE_MARKS,
-      checked: { 'done-lc': 50_000 },
+      checked: { 'done-lc': 50_000, 'read-inbox': 50_000 },
     });
   });
 
@@ -418,21 +459,21 @@ describe('runStartupSweep', () => {
     );
     expect(issueScanFail.map.get(sweepKey())).toEqual({ marks: DEFAULT_TITLE_MARKS });
 
-    const lifecycleGetFail = makeStorage(
+    const lifecycleScanFail = makeStorage(
       [
         [sweepKey(), { marks: DEFAULT_TITLE_MARKS }],
         ['sessions/one', { targets: [{ url: mr(1) }], prefix: '[🟡 !1]' }],
       ],
-      { get: (key) => key.startsWith('status/lifecycle/') },
+      { scan: (prefix) => prefix.startsWith('status/lifecycle/') },
     );
     await runStartupSweep(
       baseDeps({
-        storage: lifecycleGetFail.storage,
+        storage: lifecycleScanFail.storage,
         listSessions: async () => ({ data: [session('one')] }),
         forges: catalogFor(forge),
       }),
     );
-    expect(lifecycleGetFail.map.get(sweepKey())).toEqual({ marks: DEFAULT_TITLE_MARKS });
+    expect(lifecycleScanFail.map.get(sweepKey())).toEqual({ marks: DEFAULT_TITLE_MARKS });
 
     const retireFail = makeStorage(
       [

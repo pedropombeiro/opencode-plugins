@@ -218,6 +218,79 @@ describe('session targets', () => {
       expect(await app.context('two')).toContain('Current session target: none.');
       await app.cleanup();
     });
+
+    test('does not duplicate a fork prefix after the ancestor partially prunes or replaces targets', async () => {
+      const first = 'https://gitlab.com/group/project/-/merge_requests/1';
+      const second = 'https://gitlab.com/group/project/-/merge_requests/2';
+      const third = 'https://gitlab.com/group/project/-/merge_requests/3';
+      const forge = new StatusForge();
+      forge.set('group/project', '1', { state: 'merged' });
+      forge.set('group/project', '2', { state: 'opened' });
+      const sessions = defaultSessions();
+      sessions.get('one')!.title = 'Review';
+      sessions.set('fork-pruned', {
+        title: '[🟡 !1, !2] Review (fork #1)',
+        location: { directory: '/repo' },
+        parentID: undefined,
+        fork: { sessionID: 'one' },
+      });
+      sessions.set('fork-replaced', {
+        title: '[🟡 !1, !2] Review (fork #2)',
+        location: { directory: '/repo' },
+        parentID: undefined,
+        fork: { sessionID: 'one' },
+      });
+      const app = await harness({ sessions, status: forge, pluginOptions: quiet });
+      await app.set({ targets: [first, second] });
+      expect(app.sessions.get('one')?.title).toBe('[🟡 !1, !2] Review');
+
+      await app.set({ operation: 'prune' });
+      expect(app.sessions.get('one')?.title).toBe('[🟡 !2, ✔️ !1] Review');
+
+      // Reconciling the fork after the ancestor's partial prune replaces [🟡 !1, !2] instead of stacking.
+      app.emit({ type: 'session.execution.succeeded', data: { sessionID: 'fork-pruned' } });
+      await settle();
+      expect(app.sessions.get('fork-pruned')?.title).toBe('[🟡 !2, ✔️ !1] Review (fork #1)');
+
+      // Even if the ancestor later replaces targets with an unrelated MR, recorded prefix history strips [🟡 !1, !2].
+      await app.set({ target: third });
+      app.emit({ type: 'session.execution.succeeded', data: { sessionID: 'fork-replaced' } });
+      await settle();
+      expect(app.sessions.get('fork-replaced')?.title).toBe('[🟡 !3, ✔️ !1] Review (fork #2)');
+      await app.cleanup();
+    });
+  });
+
+  test('preserves a user rename that happens while prune waits for the forge', async () => {
+    let releaseLookup = () => {};
+    const lookupWaiting = new Promise<void>((resolve) => {
+      releaseLookup = resolve;
+    });
+    let lookupStarted = () => {};
+    const started = new Promise<void>((resolve) => {
+      lookupStarted = resolve;
+    });
+    const forge = new StatusForge();
+    forge.set('group/project', '456', { state: 'merged' });
+    const baseRequestStates = forge.requestStates.bind(forge);
+    forge.requestStates = async (project, iids) => {
+      lookupStarted();
+      await lookupWaiting;
+      return baseRequestStates(project, iids);
+    };
+    const app = await harness({ status: forge, pluginOptions: quiet });
+    await app.set({ target: mr });
+    expect(app.sessions.get('one')?.title).toBe('[🟡 !456] Review changes');
+
+    const pruning = app.set({ operation: 'prune' });
+    await started;
+    // The user renames the session while prune is waiting on the forge.
+    app.sessions.get('one')!.title = '[🟡 !456] Follow-up notes';
+    releaseLookup();
+    await pruning;
+
+    expect(app.sessions.get('one')?.title).toBe('[✔️ !456] Follow-up notes');
+    await app.cleanup();
   });
 
   test('clearing targets removes the prefix and updates the context', async () => {
@@ -1027,7 +1100,68 @@ describe('startup sweep', () => {
     await settle();
     expect(enabled.sessions.get('one')?.title).toBe('[🟡 !456] Review changes');
     expect((await enabled.feedback()).items).toHaveLength(1);
+
+    // Once the user marks that inbox item read, it stays in the inbox with `read: true`
+    // and no longer blocks retirement on the next startup.
+    await enabled.markFeedbackRead(['merged-456']);
+    expect((await enabled.feedback()).items[0]?.read).toBe(true);
     await enabled.cleanup();
+
+    const afterRead = await harness({
+      sessions,
+      storage,
+      status: forge,
+      pluginOptions: quiet,
+    });
+    await settle();
+    expect(afterRead.sessions.get('one')?.title).toBe('[✔️ !456] Review changes');
+    await afterRead.cleanup();
+  });
+
+  test('defers retiring a GitHub PR whose lifecycle record or unread inbox item uses different repo casing', async () => {
+    const ghLower = 'https://github.com/owner/repo/pull/42';
+    const ghUpper = 'https://github.com/Owner/Repo/pull/42';
+    const ghForge = new StatusForge('github');
+    ghForge.set('Owner/Repo', '42', { state: 'merged' });
+    const sessions = defaultSessions();
+    sessions.get('one')!.title = '[🟡 #42] Ship fix';
+    sessions.get('two')!.title = '[🟡 #42] Follow up';
+    const storage = new Map<string, unknown>([
+      ['sessions/one', { targets: [{ url: ghLower }], prefix: '[🟡 #42]' }],
+      ['sessions/two', { targets: [{ url: ghLower }], prefix: '[🟡 #42]' }],
+      [
+        `status/lifecycle/one/${encodeURIComponent(ghUpper)}`,
+        { sessionID: 'one', url: ghUpper, reference: '#42', state: 'opened', pending: [] },
+      ],
+      [
+        `feedback-inbox/${encodeURIComponent('/repo')}`,
+        {
+          paused: false,
+          items: [
+            {
+              id: 'merged-42',
+              kind: 'merged',
+              sessionID: 'two',
+              url: ghUpper,
+              title: '#42 merged',
+              links: [ghUpper],
+              at: 1,
+            },
+          ],
+        },
+      ],
+    ]);
+
+    const app = await harness({
+      sessions,
+      storage,
+      status: ghForge,
+      pluginOptions: quiet,
+    });
+    await settle();
+    expect(app.sessions.get('one')?.title).toBe('[🟡 #42] Ship fix');
+    expect(app.sessions.get('two')?.title).toBe('[🟡 #42] Follow up');
+    await app.cleanup();
   });
 });
 

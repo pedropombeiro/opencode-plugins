@@ -1,5 +1,5 @@
 import type { Plugin } from '@opencode/plugin';
-import type { ForgeCatalog } from './forges';
+import { parseReference, type ForgeCatalog } from './forges';
 import { CONCURRENCY, mapLimit } from './limit';
 import { linkedOwner, type DirectorySession } from './linked-session';
 import { closedTargetUrls } from './session-cleanup';
@@ -46,7 +46,7 @@ export interface StartupSweepDependencies {
   }) => Promise<{ data: SweepSession[]; cursor?: { next?: string } }>;
   getSession: (sessionID: string) => Promise<SweepSession | undefined>;
   forges?: ForgeCatalog;
-  inboxItems?: () => Promise<readonly { sessionID: string; url: string }[]>;
+  inboxItems?: () => Promise<readonly { sessionID: string; url: string; read?: boolean }[]>;
   updateTitle: (sessionID: string) => Promise<void>;
   retireTargets: (sessionID: string, closedUrls: ReadonlySet<string>) => Promise<number>;
   onRetired?: (summary: { targets: number; sessions: number }) => Promise<void> | void;
@@ -111,26 +111,46 @@ function sameChecked(
   return leftKeys.every((key) => left?.[key] === right?.[key]);
 }
 
-async function hasPendingLifecycle(
-  storage: SweepStorage,
-  sessionID: string,
+function canonicalTargetKey(url: string): string {
+  const parsed = parseReference(url);
+  if (!parsed) return url;
+  return JSON.stringify([
+    parsed.issue,
+    parsed.ref.forge,
+    parsed.ref.host.toLowerCase(),
+    parsed.ref.project.toLowerCase(),
+    parsed.ref.iid,
+  ]);
+}
+
+function hasPendingLifecycle(
   url: string,
+  lifecyclePrefix: string,
   issueRecords: Array<{ key: string; value: unknown }> | undefined,
-): Promise<boolean> {
-  if (issueRecords === undefined) return true;
+  lifecycleRecords: Array<{ key: string; value: unknown }> | undefined,
+): boolean {
+  if (issueRecords === undefined || lifecycleRecords === undefined) return true;
   for (const { value } of issueRecords) {
     const record = value as { pending?: unknown; merge?: unknown } | undefined;
     if (record?.pending || record?.merge) return true;
   }
-  try {
-    const key = `status/lifecycle/${encodeURIComponent(sessionID)}/${encodeURIComponent(url)}`;
-    const record = (await storage.get(key)) as { state?: string; pending?: unknown[] } | undefined;
-    if (!record) return false;
+  const targetKey = canonicalTargetKey(url);
+  for (const { key, value } of lifecycleRecords) {
+    const record = value as { url?: string; state?: string; pending?: unknown[] } | undefined;
+    if (!record) continue;
+    let recordUrl = record.url;
+    if (!recordUrl) {
+      try {
+        recordUrl = decodeURIComponent(key.slice(lifecyclePrefix.length));
+      } catch {
+        continue;
+      }
+    }
+    if (canonicalTargetKey(recordUrl) !== targetKey) continue;
     if (Array.isArray(record.pending) && record.pending.length > 0) return true;
-    return record.state !== 'merged' && record.state !== 'closed';
-  } catch {
-    return true;
+    if (record.state !== 'merged' && record.state !== 'closed') return true;
   }
+  return false;
 }
 
 async function loadCandidates(
@@ -350,7 +370,8 @@ export async function runStartupSweep(deps: StartupSweepDependencies): Promise<v
       if (closedSet.size > 0 && deps.inboxItems) {
         try {
           for (const item of await deps.inboxItems()) {
-            inboxKeys.add(`${item.sessionID}\0${item.url}`);
+            if (item.read) continue;
+            inboxKeys.add(`${item.sessionID}\0${canonicalTargetKey(item.url)}`);
           }
         } catch {
           inboxReady = false;
@@ -369,24 +390,23 @@ export async function runStartupSweep(deps: StartupSweepDependencies): Promise<v
           if (!inboxReady) {
             deferred = true;
           } else {
+            const encodedSessionID = encodeURIComponent(candidate.sessionID);
+            const lifecyclePrefix = `status/lifecycle/${encodedSessionID}/`;
             let issueRecords: Array<{ key: string; value: unknown }> | undefined;
+            let lifecycleRecords: Array<{ key: string; value: unknown }> | undefined;
             try {
-              issueRecords = await scanAll(
-                deps.storage,
-                `status/issues/${encodeURIComponent(candidate.sessionID)}/`,
-              );
+              [issueRecords, lifecycleRecords] = await Promise.all([
+                scanAll(deps.storage, `status/issues/${encodedSessionID}/`),
+                scanAll(deps.storage, lifecyclePrefix),
+              ]);
             } catch {
               issueRecords = undefined;
+              lifecycleRecords = undefined;
             }
             for (const target of candidateClosed) {
               if (
-                inboxKeys.has(`${candidate.sessionID}\0${target.url}`) ||
-                (await hasPendingLifecycle(
-                  deps.storage,
-                  candidate.sessionID,
-                  target.url,
-                  issueRecords,
-                ))
+                inboxKeys.has(`${candidate.sessionID}\0${canonicalTargetKey(target.url)}`) ||
+                hasPendingLifecycle(target.url, lifecyclePrefix, issueRecords, lifecycleRecords)
               ) {
                 deferred = true;
                 continue;

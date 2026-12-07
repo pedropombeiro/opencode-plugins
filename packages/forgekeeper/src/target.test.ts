@@ -436,6 +436,77 @@ describe('matchedPreviousPrefix', () => {
       ),
     ).toBe('[🟡 !1]');
 
+    // Ancestor partially pruned !1 out of [!1, !2], reordering references into [🟡 !2, ✔️ !1].
+    expect(
+      matchedPreviousPrefix(
+        '[🟡 !1, !2] Review changes (fork #1)',
+        {
+          targets: [{ url: b }],
+          retired: [{ url: a }],
+          prefix: '[🟡 !2, ✔️ !1]',
+          own: false,
+        },
+        DEFAULT_TITLE_MARKS,
+      ),
+    ).toBe('[🟡 !1, !2]');
+
+    // Ancestor had a shared related issue and overflow count before pruning.
+    expect(
+      matchedPreviousPrefix(
+        '[🟡 #9, !1, !2, +2] Review changes (fork #1)',
+        {
+          targets: [{ url: b, issueUrl: issue }],
+          retired: [{ url: a, issueUrl: issue }],
+          prefix: '[🟡 #9, !2, ✔️ !1]',
+          own: false,
+        },
+        DEFAULT_TITLE_MARKS,
+      ),
+    ).toBe('[🟡 #9, !1, !2, +2]');
+
+    // Ancestor replaced targets with an unrelated MR or cleared them; recorded history still matches.
+    expect(
+      matchedPreviousPrefix(
+        '[🟡 !1, !2] Review changes (fork #1)',
+        { targets: [{ url: c }], retired: [], prefix: '[🟡 !3]', own: false },
+        DEFAULT_TITLE_MARKS,
+        undefined,
+        ['[🟡 !1, !2]'],
+      ),
+    ).toBe('[🟡 !1, !2]');
+    expect(
+      matchedPreviousPrefix(
+        '[🟡 !1] Review changes (fork #1)',
+        { targets: [], retired: [], prefix: null, own: false },
+        DEFAULT_TITLE_MARKS,
+        undefined,
+        ['[🟡 !1]'],
+      ),
+    ).toBe('[🟡 !1]');
+
+    // User-authored brackets or unrelated references are never stripped.
+    expect(
+      matchedPreviousPrefix(
+        '[WIP] Review changes (fork #1)',
+        { targets: [{ url: b }], retired: [{ url: a }], prefix: '[🟡 !2, ✔️ !1]', own: false },
+        DEFAULT_TITLE_MARKS,
+      ),
+    ).toBe('[🟡 !2, ✔️ !1]');
+    expect(
+      matchedPreviousPrefix(
+        '[🟡 !999] Review changes (fork #1)',
+        { targets: [{ url: b }], retired: [{ url: a }], prefix: '[🟡 !2, ✔️ !1]', own: false },
+        DEFAULT_TITLE_MARKS,
+      ),
+    ).toBe('[🟡 !2, ✔️ !1]');
+    expect(
+      matchedPreviousPrefix(
+        '[WIP] Review changes (fork #1)',
+        { targets: [], retired: [], prefix: null, own: false },
+        DEFAULT_TITLE_MARKS,
+      ),
+    ).toBeNull();
+
     // Ancestor switched custom marks.
     expect(
       matchedPreviousPrefix(

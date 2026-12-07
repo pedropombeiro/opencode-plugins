@@ -301,11 +301,67 @@ export function targetsPrefix(
   return `[${parts.join(', ')}]`;
 }
 
+// Extracts the leading bracketed prefix token (`[...]`) if `title` starts with
+// one (either the whole title or followed by a space).
+function leadingBracketPrefix(title: string): string | undefined {
+  if (!title.startsWith('[')) return undefined;
+  const end = title.indexOf(']');
+  if (end <= 1) return undefined;
+  const candidate = title.slice(0, end + 1);
+  return title === candidate || title.startsWith(`${candidate} `) ? candidate : undefined;
+}
+
+function stripKnownMark(token: string, knownMarks: readonly string[]): string {
+  for (const mark of knownMarks) {
+    if (mark && token.startsWith(`${mark} `)) return token.slice(mark.length + 1);
+  }
+  return token;
+}
+
+// Whether `candidate` (`[...]`) is a Forgekeeper-formatted prefix whose items
+// all belong to `targets` + `retired` (plus any related issue they carry and
+// an optional trailing `+N` overflow count), regardless of reference order.
+function matchesTargetReferences(
+  candidate: string,
+  targets: readonly Target[],
+  retired: readonly Target[],
+  marks: TitleMarks,
+  previousMarks?: TitleMarks,
+): boolean {
+  const all = [...targets, ...retired];
+  if (all.length === 0) return false;
+  const knownRefs = new Set<string>();
+  for (const target of all) {
+    knownRefs.add(mainReference(target));
+    const related = relatedIssue(target);
+    if (related) knownRefs.add(related.reference);
+  }
+  const knownMarks = [
+    marks.active,
+    marks.retired,
+    previousMarks?.active ?? '',
+    previousMarks?.retired ?? '',
+    DEFAULT_TITLE_MARKS.active,
+    DEFAULT_TITLE_MARKS.retired,
+  ];
+  const parts = candidate.slice(1, -1).split(', ');
+  let hasReference = false;
+  for (let index = 0; index < parts.length; index++) {
+    const raw = parts[index];
+    if (index === parts.length - 1 && /^\+\d+$/.test(raw)) continue;
+    const ref = stripKnownMark(raw, knownMarks);
+    if (!knownRefs.has(ref)) return false;
+    hasReference = true;
+  }
+  return hasReference;
+}
+
 // Picks the prefix to strip from `title` before applying the next prefix. For
 // a session with its own record, `state.prefix` is authoritative. A fork that
 // inherited its ancestor's record may still carry an older prefix from before
-// the ancestor was renamed or pruned; match known Forgekeeper prefix shapes
-// for the same targets so the fork doesn't accumulate duplicate prefixes.
+// the ancestor was renamed, pruned, or retargeted; check recorded ancestor
+// prefixes first, then fall back to known Forgekeeper prefix shapes for the
+// same targets so the fork doesn't accumulate duplicate prefixes.
 export function matchedPreviousPrefix(
   title: string,
   state: {
@@ -316,26 +372,22 @@ export function matchedPreviousPrefix(
   },
   marks: TitleMarks,
   previousMarks?: TitleMarks,
+  previousPrefixes?: readonly string[],
 ): string | null | undefined {
   const matches = (candidate: string | undefined) =>
     candidate !== undefined && (title === candidate || title.startsWith(`${candidate} `));
-  if (state.prefix === undefined || state.prefix === null || matches(state.prefix))
-    return state.prefix;
+  if (state.prefix === undefined || matches(state.prefix ?? undefined)) return state.prefix;
   if (state.own !== false) return state.prefix;
-  const all = [...state.targets, ...state.retired];
-  const unmarked: TitleMarks = { active: '', retired: '' };
-  const candidates = [
-    targetsPrefix(state.targets, state.retired, unmarked),
-    targetsPrefix(all, [], marks),
-    targetsPrefix(all, [], unmarked),
-    ...(previousMarks
-      ? [
-          targetsPrefix(state.targets, state.retired, previousMarks),
-          targetsPrefix(all, [], previousMarks),
-        ]
-      : []),
-  ];
-  return candidates.find(matches) ?? state.prefix;
+  const recorded = previousPrefixes?.find(matches);
+  if (recorded) return recorded;
+  if (state.prefix === null) return state.prefix;
+  const leading = leadingBracketPrefix(title);
+  if (
+    leading &&
+    matchesTargetReferences(leading, state.targets, state.retired, marks, previousMarks)
+  )
+    return leading;
+  return state.prefix;
 }
 
 const urlsOf = (target: Target) => ({
