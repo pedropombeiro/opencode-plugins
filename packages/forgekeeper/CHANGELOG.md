@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.10.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.10.0...opencode-forgekeeper-6.10.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **forgekeeper:** retry transport failures while loading review feedback ([89852e2](https://github.com/pedropombeiro/opencode-plugins/commit/89852e2e264ae6b9c285ddbbc9bac118dc174b0b))
+
 ## [6.10.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.9.1...opencode-forgekeeper-6.10.0) (2026-12-07)
 
 
