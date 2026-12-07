@@ -1118,6 +1118,70 @@ describe('startup sweep', () => {
     await afterRead.cleanup();
   });
 
+  test.each(['resume', 'summary', 'passive', 'undelivered'] as const)(
+    'reconciles existing merged targets on startup with %s delivery',
+    async (mode) => {
+      const forge = new StatusForge();
+      forge.set('group/project', '456', { state: 'merged' });
+      const sessions = defaultSessions();
+      sessions.get('one')!.title = '[🟡 !456] Review changes';
+      const storage = new Map<string, unknown>([
+        ['sessions/one', { targets: [{ url: mr }], prefix: '[🟡 !456]' }],
+        [
+          'feedback-inbox/%2Frepo',
+          {
+            paused: false,
+            items: [
+              {
+                id: 'merged-456',
+                kind: 'merged',
+                sessionID: 'one',
+                url: mr,
+                title: '!456 merged',
+                links: [mr],
+                at: 0,
+                delivery: mode === 'undelivered' ? 'resume' : mode,
+                ...(mode === 'undelivered' ? {} : { notifiedAt: 0 }),
+                ...(mode === 'passive' ? { passiveContext: true } : {}),
+              },
+            ],
+          },
+        ],
+      ]);
+      const app = await harness({ status: forge, sessions, storage, pluginOptions: quiet });
+      try {
+        await settle();
+        const retires = mode === 'resume' || mode === 'summary';
+        expect(sessions.get('one')?.title).toBe(`[${retires ? '✔️' : '🟡'} !456] Review changes`);
+        expect((await app.feedback()).items).toHaveLength(retires ? 0 : 1);
+        expect(app.synthetic).toEqual([]);
+      } finally {
+        await app.cleanup();
+      }
+    },
+  );
+
+  test('retires a PR/MR that closes live but not one first seen already closed', async () => {
+    const forge = new StatusForge();
+    forge.set('group/project', '456');
+    const app = await harness({ status: forge });
+    try {
+      await app.set({ target: mr });
+      await app.watch(['one'], 'one');
+      await settle();
+      forge.set('group/project', '456', { state: 'closed' });
+      await app.refresh('one');
+      await settle();
+      expect(app.sessions.get('one')?.title).toBe('[✔️ !456] Review changes');
+      await app.set({ target: mr });
+      await app.refresh('one');
+      await settle();
+      expect(app.sessions.get('one')?.title).toBe('[🟡 !456] Review changes');
+    } finally {
+      await app.cleanup();
+    }
+  });
+
   test('defers retiring a GitHub PR whose lifecycle record or unread inbox item uses different repo casing', async () => {
     const ghLower = 'https://github.com/owner/repo/pull/42';
     const ghUpper = 'https://github.com/Owner/Repo/pull/42';

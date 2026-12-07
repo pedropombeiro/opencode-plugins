@@ -43,6 +43,7 @@ export interface StatusServiceOptions {
   };
   approvals?: { observe: (sessionID: string, requests: ReviewRequest[]) => Promise<unknown> };
   onLookup?: (sessionID: string, lookup: Lookup) => Promise<unknown> | void;
+  onSettled?: (sessionID: string, previous: Lookup | undefined, next: Lookup) => Promise<void>;
   onWatchError?: (error: unknown) => void;
   interval?: number;
   activeInterval?: number;
@@ -169,13 +170,9 @@ export function createStatusService(options: StatusServiceOptions) {
   }
 
   function onLoad(key: string, previous: Lookup | undefined, next: Lookup) {
-    if (owns(key) && options.onLookup) {
-      track(
-        Promise.resolve()
-          .then(() => options.onLookup?.(key, next))
-          .catch(report),
-      );
-    }
+    const observations: Promise<unknown>[] = [];
+    if (owns(key) && options.onLookup)
+      observations.push(Promise.resolve().then(() => options.onLookup?.(key, next)));
     if (!feedbackPaused && owns(key) && options.automated) {
       track(
         options.automated
@@ -202,8 +199,16 @@ export function createStatusService(options: StatusServiceOptions) {
       const unavailable = new Set(
         current.filter((request) => isFailed(request.url)).map((request) => request.url),
       );
-      track(options.lifecycle.observe(key, current, unavailable).catch(report));
+      observations.push(options.lifecycle.observe(key, current, unavailable));
     }
+    if (observations.length || (owns(key) && options.onSettled))
+      track(
+        Promise.all(observations.map((task) => task.catch(report)))
+          .then(() => {
+            if (owns(key)) return options.onSettled?.(key, previous, next);
+          })
+          .catch(report),
+      );
     if (!feedbackPaused && options.approvals && freshApprovals.length)
       track(options.approvals.observe(key, freshApprovals).catch(report));
     for (const request of feedbackPaused ? [] : watchedForFeedback(key, next)) {

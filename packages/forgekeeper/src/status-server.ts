@@ -32,6 +32,7 @@ import {
 import { FETCH_INTERVAL } from './human-review-watch';
 import { belongsToTargets, issueKeyOf, relatedTargets } from './issue-notifications';
 import { investigatesJobs, isJobFailure } from './job-investigation';
+import { createKeyedQueue } from './keyed-queue';
 import { createLifecycleNotifications } from './lifecycle-notifications';
 import {
   linkedOwner,
@@ -85,7 +86,8 @@ import {
   sessionOwnership,
 } from './status-server-helpers';
 import { createStatusService, HOME } from './status-service';
-import type { Snapshot } from './store';
+import { canonicalTargetKey, filterRetirableTargets, retirementInboxKeys } from './startup-sweep';
+import type { Lookup, Snapshot } from './store';
 import { commentIDsOf, createSummaryDelivery, type SummaryDependencies } from './summary-delivery';
 import {
   classifyTargets,
@@ -111,6 +113,11 @@ export interface StatusDependencies extends SummaryDependencies, AutomationDepen
 
 export interface StatusHost {
   state: (sessionID: string) => Promise<{ targets: Target[] }>;
+  retireTargets?: (
+    sessionID: string,
+    urls: ReadonlySet<string>,
+    eligible: (targets: readonly Target[]) => Promise<ReadonlySet<string>>,
+  ) => Promise<number>;
   // The stored targets, without updating what `isTarget` knows, for reads
   // that must not change monitoring, such as diagnostics.
   storedTargets: (sessionID: string) => Promise<Target[]>;
@@ -278,7 +285,10 @@ export async function setupStatus(
       if (closed) throw new Error('The plugin stopped');
       await ctx.storage.set(`feedback-inbox/${encodeURIComponent(directory)}`, state as never);
     },
-    changed: (state) => notifyFeedbackChanged(state, true),
+    changed: (state) => {
+      notifyFeedbackChanged(state, true);
+      if (!state.paused) retryRetirements();
+    },
     now: deps.now,
     // An update reaches its session in the mode it was recorded in, so changing
     // the mode affects only later updates. Turning a kind's delivery off stops
@@ -404,6 +414,96 @@ export async function setupStatus(
 
   const scanStorage = (prefix: string) => scanAll(ctx.storage, prefix);
 
+  const pendingRetire = new Map<string, Set<string>>();
+  const settledLookups = new Map<string, Lookup>();
+  const retirementQueue = createKeyedQueue();
+
+  function rememberClosed(sessionID: string, urls: readonly string[]) {
+    if (!host.retireTargets || closing || foreign.has(sessionID) || !urls.length) return;
+    const keys = pendingRetire.get(sessionID) ?? new Set<string>();
+    for (const url of urls) keys.add(canonicalTargetKey(url));
+    pendingRetire.set(sessionID, keys);
+  }
+
+  function tryRetire(sessionID: string) {
+    return retirementQueue
+      .run(sessionID, async () => {
+        const keys = pendingRetire.get(sessionID);
+        const lookup = settledLookups.get(sessionID);
+        if (!keys || !lookup || closing || foreign.has(sessionID)) return;
+        const current = () =>
+          !closing &&
+          !foreign.has(sessionID) &&
+          pendingRetire.get(sessionID) === keys &&
+          getLookup(sessionID)?.lookup === lookup &&
+          settledLookups.get(sessionID) === lookup;
+        if (!current()) return;
+        const terminal = new Set<string>();
+        const reopened = new Set<string>();
+        for (const { url, state } of freshRequests(lookup)) {
+          if (state === 'opened') reopened.add(canonicalTargetKey(url));
+          else if (state === 'merged' || state === 'closed') terminal.add(canonicalTargetKey(url));
+        }
+        for (const [url, open] of pendingCleanupMeta.get(lookup)?.issueStates ?? []) {
+          (open ? reopened : terminal).add(canonicalTargetKey(url));
+        }
+        for (const key of reopened) keys.delete(key);
+        if (!keys.size) {
+          pendingRetire.delete(sessionID);
+          return;
+        }
+        const urls = new Set(
+          (await host.storedTargets(sessionID))
+            .filter(
+              ({ url }) =>
+                keys.has(canonicalTargetKey(url)) && terminal.has(canonicalTargetKey(url)),
+            )
+            .map(({ url }) => url),
+        );
+        if (!urls.size || !current()) return;
+        await host.retireTargets?.(sessionID, urls, async (targets) => {
+          if (!current()) return new Set();
+          // Issue notifications evaluate the whole group. Keep a closed
+          // sibling in that group until every associated request is terminal.
+          const held = new Set<string>();
+          if (settings.watch.lifecycle && settings.watch.issues) {
+            const requests = freshRequests(lookup);
+            for (const group of relatedTargets(targets).values()) {
+              const members = group.targets.map((ref) =>
+                requests.find(({ url }) => belongsToTargets(url, [ref])),
+              );
+              if (
+                members.some(
+                  (request) => !request || !terminal.has(canonicalTargetKey(request.url)),
+                )
+              )
+                for (const request of members)
+                  if (request) held.add(canonicalTargetKey(request.url));
+            }
+          }
+          const candidates = targets.filter(
+            ({ url }) => urls.has(url) && !held.has(canonicalTargetKey(url)),
+          );
+          if (!candidates.length) return new Set();
+          const state = await inbox.list();
+          if (state.paused && settings.watch.lifecycle) return new Set();
+          const allowed = await filterRetirableTargets(
+            ctx.storage,
+            sessionID,
+            candidates,
+            retirementInboxKeys(state.items),
+          );
+          return current() ? allowed : new Set();
+        });
+      })
+      .catch((error) => reportOnce('retirement', 'Could not retire closed targets', error));
+  }
+
+  function retryRetirements() {
+    if (closing) return;
+    for (const sessionID of pendingRetire.keys()) void tracked(tryRetire(sessionID));
+  }
+
   // While closing, a delivery that finishes still toasts, but failures, such
   // as deliveries that cleanup stopped, don't.
   const notice = (value: Notice) => {
@@ -417,6 +517,7 @@ export async function setupStatus(
   function markForeign(sessionID: string) {
     if (foreign.has(sessionID)) return;
     foreign.add(sessionID);
+    forgetRetirement(sessionID);
     reviews.forget(sessionID);
     invalidate(sessionID);
   }
@@ -659,6 +760,7 @@ export async function setupStatus(
       await record(item, supersedes);
     },
     loadIssue,
+    onClosed: rememberClosed,
     issueItems: async (sessionID, issueKey) =>
       (await inbox.list()).items.filter(
         (item) =>
@@ -677,7 +779,9 @@ export async function setupStatus(
       ),
   });
   const retryLifecycle = () =>
-    lifecycle.watcher ? tracked(lifecycle.watcher.retry()) : Promise.resolve();
+    lifecycle.watcher
+      ? tracked(lifecycle.watcher.retry().then(retryRetirements))
+      : Promise.resolve();
 
   const issueRecheckBackoff = new Map<string, { failures: number; nextAt: number }>();
   let recheckingIssues = false;
@@ -824,7 +928,7 @@ export async function setupStatus(
         .then((state) => {
           if (closing || state.paused) return;
           return Promise.all([retryLifecycle(), retryApprovals(), recheckOutdatedIssues()]).then(
-            () => {},
+            retryRetirements,
           );
         })
         .catch(() => {}),
@@ -858,7 +962,27 @@ export async function setupStatus(
     now: deps.now,
   });
 
-  const pendingCleanupMeta = new WeakMap<object, { targetKey?: string; complete: boolean }>();
+  const pendingCleanupMeta = new WeakMap<
+    Lookup,
+    {
+      targetKey?: string;
+      complete: boolean;
+      issueStates?: Map<string, boolean>;
+    }
+  >();
+  const observedIssues = new Map<string, Map<string, boolean>>();
+
+  function forgetRetirement(sessionID: string) {
+    pendingRetire.delete(sessionID);
+    settledLookups.delete(sessionID);
+    observedIssues.delete(sessionID);
+  }
+
+  function freshRequests(lookup: Lookup) {
+    if (lookup.kind !== 'found' || !lookup.explicitTarget) return [];
+    const failed = new Set(lookup.failed?.map(({ url }) => canonicalTargetKey(url)));
+    return lookup.requests.filter(({ url }) => !failed.has(canonicalTargetKey(url)));
+  }
 
   const service = createStatusService({
     async load(key, previous) {
@@ -901,6 +1025,7 @@ export async function setupStatus(
       pendingCleanupMeta.set(resolved.lookup, {
         targetKey: resolved.targetKey,
         complete: resolved.complete,
+        issueStates: resolved.issueStates,
       });
       return resolved.lookup;
     },
@@ -921,6 +1046,40 @@ export async function setupStatus(
             reportOnce('cleanup-watch', 'Could not record session cleanup status', error),
           ),
       );
+    },
+    async onSettled(sessionID, previous, lookup) {
+      if (!host.retireTargets || closing || foreign.has(sessionID)) return;
+      if (getLookup(sessionID)?.lookup !== lookup) return;
+      const previouslyOpen = new Set(
+        previous?.kind === 'found' && previous.explicitTarget
+          ? previous.requests
+              .filter(({ state }) => state === 'opened')
+              .map(({ url }) => canonicalTargetKey(url))
+          : [],
+      );
+      rememberClosed(
+        sessionID,
+        freshRequests(lookup)
+          .filter(
+            ({ url, state }) =>
+              previouslyOpen.has(canonicalTargetKey(url)) &&
+              (state === 'merged' || state === 'closed'),
+          )
+          .map(({ url }) => url),
+      );
+      const issues = pendingCleanupMeta.get(lookup)?.issueStates;
+      if (issues) {
+        const prior = observedIssues.get(sessionID) ?? new Map();
+        for (const [url, open] of issues) {
+          if (!open && prior.get(url) === true) rememberClosed(sessionID, [url]);
+          prior.set(url, open);
+        }
+        observedIssues.set(sessionID, prior);
+      }
+      if (pendingRetire.has(sessionID)) {
+        settledLookups.set(sessionID, lookup);
+        await tryRetire(sessionID);
+      }
     },
     automated: reviews.automated,
     human: reviews.feedback,
@@ -1049,6 +1208,7 @@ export async function setupStatus(
   });
 
   const retireSessionState = (sessionID: string) => {
+    forgetRetirement(sessionID);
     service.invalidate(sessionID);
     reviews.forget(sessionID);
     void tracked(
@@ -1374,6 +1534,15 @@ export async function setupStatus(
     // Whether the new targets include a PR/MR is known now, so the footer
     // doesn't depend on that lookup succeeding.
     targetsChanged(sessionID: string, targets: readonly Target[]) {
+      settledLookups.delete(sessionID);
+      const current = new Set(targets.map(({ url }) => canonicalTargetKey(url)));
+      const pending = pendingRetire.get(sessionID);
+      for (const key of pending ?? []) if (!current.has(key)) pending?.delete(key);
+      if (!pending?.size) pendingRetire.delete(sessionID);
+      const issues = observedIssues.get(sessionID);
+      for (const url of issues?.keys() ?? [])
+        if (!current.has(canonicalTargetKey(url))) issues?.delete(url);
+      if (!issues?.size) observedIssues.delete(sessionID);
       const classified = classifyTargets(targetOutput(targets)) ?? [];
       const mergeRequests = classified.flatMap((target) =>
         target.kind === 'merge-request' ? [target] : [],
@@ -1445,6 +1614,7 @@ export async function setupStatus(
     // it's discarded. The next lookup finds out which instance owns the
     // session. Deliveries check again before they send.
     sessionMoved(sessionID: string) {
+      forgetRetirement(sessionID);
       void discovery.refresh(sessionID);
       if (service.keys().includes(sessionID)) service.invalidate(sessionID);
     },

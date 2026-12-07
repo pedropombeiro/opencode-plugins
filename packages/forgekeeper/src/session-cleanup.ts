@@ -1200,7 +1200,12 @@ export async function resolveLookupCleanupReady(
   lookup: Lookup,
   targets: readonly Target[],
   loadIssue: (ref: ReviewRef) => Promise<IssueSnapshot | undefined>,
-): Promise<{ lookup: Lookup; targetKey?: string; complete: boolean }> {
+): Promise<{
+  lookup: Lookup;
+  targetKey?: string;
+  complete: boolean;
+  issueStates?: Map<string, boolean>;
+}> {
   const { mergeRequests, issues, unknown } = splitCleanupTargets(targets);
 
   if (mergeRequests.length > 0) {
@@ -1245,6 +1250,12 @@ export async function resolveLookupCleanupReady(
       }),
     );
     const complete = settled.every((issue) => issue !== undefined);
+    const issueStates = new Map(
+      issues.flatMap(({ url }, index) => {
+        const issue = settled[index];
+        return issue ? [[url, issue.open] as const] : [];
+      }),
+    );
     if (complete && settled.every((issue) => issue?.open === false)) {
       const cleanupReady: CleanupReady = {
         kind: 'closed-issues',
@@ -1254,11 +1265,12 @@ export async function resolveLookupCleanupReady(
         lookup: { ...lookup, cleanupReady },
         targetKey,
         complete: true,
+        issueStates,
       };
     }
     const next = { ...lookup };
     delete next.cleanupReady;
-    return { lookup: next, targetKey, complete };
+    return { lookup: next, targetKey, complete, issueStates };
   }
 
   return { lookup, complete: true };
