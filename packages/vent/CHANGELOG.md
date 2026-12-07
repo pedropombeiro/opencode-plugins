@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-vent-0.10.0...opencode-vent-0.10.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **vent:** ask before creating a worktree for vent fixes ([b5b368d](https://github.com/pedropombeiro/opencode-plugins/commit/b5b368d34dc83628712bb0a86f2dad8b987c1332))
+
 ## [0.10.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-vent-0.9.0...opencode-vent-0.10.0) (2026-12-07)
 
 
