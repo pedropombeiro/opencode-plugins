@@ -171,6 +171,14 @@ export interface FeedbackSnapshot {
   comments: ReviewComment[];
 }
 
+// Humans add and edit comments over a review, so new comments are announced
+// only after no human comment has changed for this long.
+// With the faster polls while feedback settles, a batch starts within about 5 minutes of its
+// last comment, before a typical 5-minute prompt cache expires.
+// Lives in this leaf module so the adapters and the watch modules share one constant without
+// importing each other.
+export const SETTLE_TIME = 4 * 60_000;
+
 export type FeedbackTarget = Pick<ReviewRequest, 'forge' | 'url'>;
 
 // Someone asked the viewer to review a PR/MR, as the forge's history records

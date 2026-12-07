@@ -1,5 +1,4 @@
-import type { FeedbackSnapshot } from '../../forge';
-import { SETTLE_TIME } from '../../human-review-watch';
+import { SETTLE_TIME, type FeedbackSnapshot } from '../../forge';
 
 export function duoFindings(snapshot: FeedbackSnapshot): FeedbackSnapshot {
   return {
