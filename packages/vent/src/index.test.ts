@@ -1157,6 +1157,12 @@ describe('resolve-vent skill registration', () => {
     expect(skill.content).toContain(
       '1. **Open a PR or MR.** For vent items in **gitlab**, **github**, a resolution',
     );
+    expect(skill.content).toContain(
+      'Create a branch from the default branch in a dedicated worktree',
+    );
+    expect(skill.content).toContain(
+      'Do not switch\n     branches or run `git stash` or `git reset`',
+    );
     expect(skill.content).toContain('Do not use a closing keyword such as `Closes`');
     expect(skill.content).toContain('   - For **gitlab**: draft the branch name');
     expect(skill.content).toContain(
