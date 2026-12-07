@@ -1,4 +1,13 @@
-# `Noteable` is the name of GitLab's Action Cable channel and concern
-# (`Noteable::NotesChannel`); typos flags it as a misspelling of "notable".
-[default.extend-identifiers]
-Noteable = "Noteable"
+[files]
+# Auto-generated changelogs contain short commit SHAs (e.g. `ede6b3f`) that typos misreads as words.
+extend-exclude = ["**/CHANGELOG.md"]
+
+[default]
+# Allow lines carrying an inline `// typos: ignore` or `# typos: ignore` comment for intentional
+# misspelling fixtures in tests.
+extend-ignore-re = ["(?Rm)^.*(?://|#)\\s*typos:\\s*ignore\\b.*$"]
+
+# `Noteable` / `noteable` is GitLab's Action Cable channel, GraphQL field, and concern
+# (`Noteable::NotesChannel`, `noteable_type`, `noteable_id`); typos flags it as "notable".
+[default.extend-words]
+noteable = "noteable"
