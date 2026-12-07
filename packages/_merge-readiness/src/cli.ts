@@ -172,18 +172,15 @@ function createGlabCliTransport(
     let body: { data?: object | null; errors?: { message?: unknown }[] };
 
     try {
-      body = JSON.parse(result.stdout) as {
-        data?: object | null;
-        errors?: { message?: unknown }[];
-      };
+      body = JSON.parse(result.stdout) as typeof body;
     } catch {
       throw classifyGitLabError(result.stderr, result.code);
     }
 
     if (body.errors?.length) {
-      const firstMessage = body.errors[0]?.message;
+      const msg = body.errors[0]?.message;
 
-      throw classifyGitLabError(typeof firstMessage === 'string' ? firstMessage : '', result.code);
+      throw classifyGitLabError(typeof msg === 'string' ? msg : '', result.code);
     }
 
     if (result.code !== 0) throw classifyGitLabError(result.stderr, result.code);
@@ -211,10 +208,7 @@ function createGhCliTransport(
     let body: { data?: object | null; errors?: { type?: string; message?: unknown }[] };
 
     try {
-      body = JSON.parse(result.stdout) as {
-        data?: object | null;
-        errors?: { type?: string; message?: unknown }[];
-      };
+      body = JSON.parse(result.stdout) as typeof body;
     } catch {
       throw classifyGitHubError(result.stderr, result.code);
     }
@@ -222,12 +216,9 @@ function createGhCliTransport(
     const errors = (body.errors ?? []).filter((error) => error.type !== 'NOT_FOUND');
 
     if (!body.data || errors.length || (result.code !== 0 && !body.errors?.length)) {
-      const firstMessage = errors[0]?.message;
+      const msg = errors[0]?.message;
 
-      throw classifyGitHubError(
-        typeof firstMessage === 'string' ? firstMessage : result.stderr,
-        result.code,
-      );
+      throw classifyGitHubError(typeof msg === 'string' ? msg : result.stderr, result.code);
     }
 
     return body.data;

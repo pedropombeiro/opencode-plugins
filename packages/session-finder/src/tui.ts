@@ -119,7 +119,7 @@ export default {
             {
               bind: 'ctrl+s',
               title: 'Summarize here',
-              onTrigger: (value: string) => {
+              onTrigger: (value: string) =>
                 void (async () => {
                   const session = find(value);
 
@@ -131,8 +131,7 @@ export default {
                       context.client.session.prompt(request),
                     ),
                   );
-                })();
-              },
+                })(),
             },
           ],
         });

@@ -491,23 +491,16 @@ export function createHomeAssistant(deps: HomeAssistantDeps) {
     if (error === undefined || error === null) return undefined;
     if (error instanceof Error) return error.message;
 
-    switch (typeof error) {
-      case 'string':
-        return error;
-      case 'number':
-      case 'boolean':
-      case 'bigint':
-      case 'symbol':
-        return String(error);
-      case 'function':
-        return error.toString();
-      case 'object':
-        try {
-          return JSON.stringify(error);
-        } catch {
-          return '[unserializable error]';
-        }
+    if (typeof error === 'object') {
+      try {
+        return JSON.stringify(error);
+      } catch {
+        return '[unserializable error]';
+      }
     }
+
+    // eslint-disable-next-line @typescript-eslint/no-base-to-string -- objects are already handled above
+    return String(error);
   }
 
   async function log(level: LogLevel, message: string): Promise<void> {

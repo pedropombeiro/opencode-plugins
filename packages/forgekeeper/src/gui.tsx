@@ -624,7 +624,7 @@ export default Plugin.define({
                   size="small"
                   icon="archive"
                   busy={cleaning()}
-                  onClick={() => {
+                  onClick={() =>
                     void (async () => {
                       if (cleaning()) return;
 
@@ -634,8 +634,8 @@ export default Plugin.define({
                       } finally {
                         setCleaning(false);
                       }
-                    })();
-                  }}
+                    })()
+                  }
                 >
                   Clean up session
                 </ui.Button>
@@ -780,7 +780,7 @@ export default Plugin.define({
               </ui.Button>
               <ui.Button
                 size="small"
-                onClick={() => {
+                onClick={() =>
                   void (async () => {
                     const confirmed = await ctx.dialogs.confirm({
                       title: 'Retry feedback work?',
@@ -790,8 +790,8 @@ export default Plugin.define({
                     });
 
                     if (confirmed) await run('actOnFeedback', { retry: true });
-                  })();
-                }}
+                  })()
+                }
               >
                 Retry
               </ui.Button>
@@ -828,7 +828,7 @@ export default Plugin.define({
             <Show when={readItems().length > 0}>
               <ui.Button
                 size="small"
-                onClick={() => {
+                onClick={() =>
                   void (async () => {
                     const snapshot = readItems();
                     const ids = snapshot.map((item) => item.id);
@@ -851,8 +851,8 @@ export default Plugin.define({
                     if (confirmed) {
                       await inboxAction(directory(), 'acknowledgeFeedback', { ids });
                     }
-                  })();
-                }}
+                  })()
+                }
               >
                 {`Acknowledge read (${readItems().length})`}
               </ui.Button>

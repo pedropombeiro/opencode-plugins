@@ -64,18 +64,10 @@ export async function inspectMergeReadiness(
   refOrUrl: ReviewRef | string,
   options: InspectOptions = {},
 ): Promise<MergeReadiness | undefined> {
-  let ref: ReviewRef;
+  const ref = typeof refOrUrl === 'string' ? parseReviewUrl(refOrUrl) : refOrUrl;
 
-  if (typeof refOrUrl === 'string') {
-    const parsed = parseReviewUrl(refOrUrl);
-
-    if (!parsed) {
-      throw new ForgeError('request', `Unsupported merge/pull request URL: ${refOrUrl}`);
-    }
-
-    ref = parsed;
-  } else {
-    ref = refOrUrl;
+  if (!ref) {
+    throw new ForgeError('request', `Unsupported merge/pull request URL: ${refOrUrl as string}`);
   }
 
   const source = resolveSource(sourceOrMap, ref);

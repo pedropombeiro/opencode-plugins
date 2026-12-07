@@ -1170,7 +1170,7 @@ export default {
             bind: 'ctrl+u',
             title: 'Mark all as read',
             selection: 'none',
-            onTrigger: () => {
+            onTrigger: () =>
               void (async () => {
                 try {
                   await rpc.markFeedbackRead(
@@ -1185,8 +1185,7 @@ export default {
                     variant: 'error',
                   });
                 }
-              })();
-            },
+              })(),
           },
           ...(readItems.length > 0
             ? [
@@ -1242,7 +1241,7 @@ export default {
             bind: 'ctrl+s',
             title: state.paused ? 'Enable feedback inbox' : 'Pause monitoring',
             selection: 'none',
-            onTrigger: () => {
+            onTrigger: () =>
               void (async () => {
                 try {
                   await rpc.pauseFeedback({ paused: !state.paused }, { location: { directory } });
@@ -1254,8 +1253,7 @@ export default {
                     variant: 'error',
                   });
                 }
-              })();
-            },
+              })(),
           },
         ],
       });
