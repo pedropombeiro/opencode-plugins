@@ -1843,7 +1843,7 @@ describe('PR/MR status lifecycle', () => {
       expect(summaryApp.synthetic).toHaveLength(2);
       // The delivered merge does not block retirement, but the unread
       // related-issue warning still does.
-      expect((await summaryApp.target('one')).url).toBe(ghPr41);
+      expect(await summaryApp.target('one')).toMatchObject({ url: ghPr41 });
       const mergeSummary = await summaryApp.request();
       expect(mergeSummary.tools).toEqual({});
       expect(textOf(mergeSummary)).toContain(`<mr-event kind="merged" link="${ghPr41}">`);
