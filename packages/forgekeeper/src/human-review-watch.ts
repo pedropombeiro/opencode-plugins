@@ -1,11 +1,15 @@
-import type { FeedbackSnapshot, ReviewComment, ReviewRequest } from './forge';
+import {
+  SETTLE_TIME,
+  type FeedbackSnapshot,
+  type ReviewComment,
+  type ReviewRequest,
+} from './forge';
 import { reference } from './forges';
 
-// Humans add and edit comments over a review, so new comments are announced
-// only after no human comment has changed for this long. With the faster
-// polls while feedback settles, a batch starts within about 5 minutes of its
-// last comment, before a typical 5-minute prompt cache expires.
-export const SETTLE_TIME = 4 * 60_000;
+// The watch timing lives in the `forge` leaf module, so the adapters can read
+// `SETTLE_TIME` without importing this module, which imports the forges.
+export { SETTLE_TIME } from './forge';
+
 // Feedback is fetched at most this often per session and request, even when
 // the status polls faster, such as during an automated review.
 export const FETCH_INTERVAL = 60_000;

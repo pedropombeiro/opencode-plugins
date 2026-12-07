@@ -3,6 +3,7 @@ import tseslint from 'typescript-eslint';
 import prettierConfig from 'eslint-config-prettier';
 import prettierPlugin from 'eslint-plugin-prettier';
 import unicornPlugin from 'eslint-plugin-unicorn';
+import importX from 'eslint-plugin-import-x';
 
 export default tseslint.config(
   js.configs.recommended,
@@ -69,6 +70,19 @@ export default tseslint.config(
           message: 'Avoid negated ternary conditions; flip the condition and swap the branches.',
         },
       ],
+    },
+  },
+  {
+    // Runtime import cycles make Bun's module evaluation order depend on which
+    // module loads first, so a single-file test can fail with a TDZ error the
+    // full suite masks. The `typescript` preset teaches the plugin the `.ts`
+    // extensions, its parser, and its resolver; the rule's default
+    // `includeTypes: false` keeps erased type imports from counting as edges.
+    files: ['packages/*/src/**/*.{ts,tsx}'],
+    ...importX.flatConfigs.typescript,
+    rules: {
+      ...importX.flatConfigs.typescript.rules,
+      'import-x/no-cycle': 'error',
     },
   },
   {
