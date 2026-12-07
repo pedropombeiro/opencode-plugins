@@ -35,8 +35,10 @@ function newestCompaction(messages: readonly ContextMessage[]): number | undefin
     if (message.type !== 'compaction') continue;
     const created = message.time?.created;
     if (created === undefined) return undefined;
+
     newest = Math.max(newest ?? 0, created);
   }
+
   return newest;
 }
 
@@ -50,17 +52,21 @@ export async function compactedTurn(
 ): Promise<CompactedTurn | undefined> {
   const compacted = newestCompaction(messages);
   if (compacted === undefined) return undefined;
+
   const session = await ctx.session.get({ sessionID }).catch(() => undefined);
   if (!session) return undefined;
+
   const idle = (session.time as { idle?: number }).idle;
   // The compaction ran in an earlier turn. A delivered message joins the
   // context after it, so a Forgekeeper message that started this turn would
   // still show: the turn started with another message, such as a background
   // result or a reminder.
   if (idle !== undefined && compacted <= idle) return { forgekeeper: false };
+
   const record = await recordedTurn(ctx, sessionID);
   // A record from before the session was last idle names an earlier turn.
   if (!record || (idle !== undefined && record.at <= idle)) return undefined;
+
   return record.id === undefined
     ? { forgekeeper: record.forgekeeper }
     : { id: record.id, forgekeeper: record.forgekeeper };
@@ -87,10 +93,12 @@ export async function recordTurn(
   } catch {
     turn = undefined;
   }
+
   if (!turn) {
     await ctx.storage.remove(key);
     return;
   }
+
   const record: TurnRecord = { ...turn, at: now() };
   await ctx.storage.set(key, record as never);
 }

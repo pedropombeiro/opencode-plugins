@@ -42,6 +42,7 @@ describe('PR/MR status lifecycle', () => {
         await settle();
         return (await app.feedback()).items;
       };
+
       expect((await app.feedback()).items).toMatchObject([{ kind: 'merge-blocked' }]);
       expect(await update()).toEqual([]);
       expect(await update({ autoMergeAvailable: false })).toEqual([]);
@@ -415,6 +416,7 @@ describe('PR/MR status lifecycle', () => {
       await settle();
       return (await app.feedback()).items.filter((item) => item.kind === 'changes-requested');
     };
+
     reviewers.set('alice', 'REQUESTED_CHANGES');
     mergeStatus = 'REQUESTED_CHANGES';
     const original = await refresh();
@@ -430,6 +432,7 @@ describe('PR/MR status lifecycle', () => {
     for (mergeStatus of ['MERGE_REQUEST_BLOCKED', 'CI_STILL_RUNNING', 'REQUESTED_CHANGES']) {
       expect(await refresh()).toEqual(original);
     }
+
     incomplete = true;
     reviewers.set('bob', 'REQUESTED_CHANGES');
     const both = await refresh();
@@ -644,6 +647,7 @@ describe('PR/MR status lifecycle', () => {
       await settle();
       return (await app.feedback()).items;
     };
+
     reviewID = 'first';
     const original = await refresh();
     expect(original).toMatchObject([
@@ -686,11 +690,11 @@ describe('PR/MR status lifecycle', () => {
     const { GitHubForge } = await import('./adapters/github/adapter');
     const url = 'https://github.com/group/a/pull/1';
     const account = (login: string) => ({ __typename: 'User', id: `user:${login}`, login });
-    const reviews: Array<{
+    const reviews: {
       id: string;
       state: string;
       author: { __typename: string; id: string; login: string };
-    }> = [];
+    }[] = [];
     const pageInfo = { hasNextPage: false, endCursor: null };
     const forge = new GitHubForge(async () => ({
       repository: {
@@ -952,12 +956,12 @@ describe('PR/MR status lifecycle', () => {
 
     const infoNotices = () =>
       (
-        app.notices() as Array<{
+        app.notices() as {
           variant?: string;
           title?: string;
           message?: string;
           sessionID?: string;
-        }>
+        }[]
       ).filter((notice) => notice.variant === 'info');
 
     // Queue r1 while delivery fails transiently so r1 stays pending.
@@ -1110,6 +1114,7 @@ describe('PR/MR status lifecycle', () => {
       if (attempts === 1) throw new Error('Issue lookup unavailable');
       return issue(ref);
     };
+
     forge.failingLookups.add('group/a!1');
     const reloaded = await harness(options);
     try {
@@ -1118,6 +1123,7 @@ describe('PR/MR status lifecycle', () => {
         await reloaded.pauseFeedback(false);
         await settle();
       };
+
       clock += FETCH_INTERVAL;
       await recheck();
       expect(attempts).toBe(0);
@@ -1281,6 +1287,7 @@ describe('PR/MR status lifecycle', () => {
       forge.issue = async () => {
         throw new Error('Issue lookup unavailable');
       };
+
       forge.set('group/a', '1', { state: 'merged' });
       await app.refresh();
       await settle();
@@ -1288,6 +1295,7 @@ describe('PR/MR status lifecycle', () => {
     } finally {
       await app.cleanup();
     }
+
     forge.issue = issue;
     const reloaded = await harness({ status: forge, storage });
     try {
@@ -1613,6 +1621,7 @@ describe('PR/MR status lifecycle', () => {
     } finally {
       await retryPartialFirst.cleanup();
     }
+
     retryPartialForge.failingLookups.delete('acme/app!42');
     const retryPartialSecond = await harness({
       status: retryPartialForge,
@@ -1721,6 +1730,7 @@ describe('PR/MR status lifecycle', () => {
       forge.issue = async () => {
         throw new Error('GitHub issue lookup unavailable');
       };
+
       forge.setPR('acme/app', '41', { state: 'merged' });
       await app.refresh();
       await settle();
@@ -1728,6 +1738,7 @@ describe('PR/MR status lifecycle', () => {
     } finally {
       await app.cleanup();
     }
+
     forge.issue = issue;
     const reloaded = await harness({ status: forge, storage });
     try {
@@ -1761,6 +1772,7 @@ describe('PR/MR status lifecycle', () => {
         staleForge.issue = async () => {
           throw new Error('GitHub issue lookup unavailable');
         };
+
         staleForge.setPR('acme/app', '41', { state: 'merged' });
         await firstRun.refresh();
         await settle();
@@ -1773,6 +1785,7 @@ describe('PR/MR status lifecycle', () => {
       } finally {
         await firstRun.cleanup();
       }
+
       staleForge.issue = readIssue;
       const retryRun = await harness({ status: staleForge, storage: staleStorage });
       try {
@@ -2132,8 +2145,10 @@ describe('PR/MR status lifecycle', () => {
           reading.resolve();
           await release.promise;
         }
+
         return lookup(projects, number);
       };
+
       forge.set('group/a', '1', { state: 'merged' });
       void app.refresh();
       await reading.promise;
@@ -2146,6 +2161,7 @@ describe('PR/MR status lifecycle', () => {
         expect(items).toMatchObject([{ kind: 'merged', url: projectA }]);
         expect(items[0].details).toBeUndefined();
       }
+
       await app.cleanup();
     }
   });
@@ -2242,6 +2258,7 @@ describe('PR/MR status lifecycle', () => {
     forge.set('group/a', '2', { targetBranch: 'branch-1' });
     return { storage, forge, id };
   };
+
   const lifecycleRecord = (url: string) => `status/lifecycle/one/${encodeURIComponent(url)}`;
   const preparing = {
     lifecycleExecution: { parentMerged: { mode: 'prepare', actions: ['retarget'] } },

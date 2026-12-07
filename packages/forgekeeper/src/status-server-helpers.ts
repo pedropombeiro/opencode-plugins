@@ -49,6 +49,7 @@ export const DRAIN_TIME = 5_000;
 // Waits for the tasks, or for `limit` milliseconds, whichever comes first.
 export async function drain(tasks: ReadonlySet<Promise<unknown>>, limit: number) {
   if (!tasks.size) return;
+
   let timer: ReturnType<typeof setTimeout> | undefined;
   await Promise.race([
     Promise.allSettled([...tasks]),
@@ -63,6 +64,7 @@ export const requestKey = (ref: { forge: string; host: string; project: string; 
 // Whether an error says the session doesn't exist, which ends its delivery.
 export const missingSession = (error: unknown) => {
   if ((error as { _tag?: unknown } | null)?._tag === 'SessionNotFoundError') return true;
+
   let message: string | undefined;
   if (typeof error === 'string') message = error;
   else if (error instanceof Error) message = error.message;
@@ -84,10 +86,11 @@ export async function scanAll(storage: Plugin.Context['storage'], prefix: string
     entries.push(...page.entries);
     after = page.next;
   } while (after);
+
   return entries;
 }
 
-export function buildStoredTargetsMap(entries: Array<{ key: string; value: unknown }>) {
+export function buildStoredTargetsMap(entries: { key: string; value: unknown }[]) {
   const map = new Map<string, readonly Target[]>();
   for (const { key, value } of entries) {
     const sessionID = key.slice('sessions/'.length);
@@ -96,6 +99,7 @@ export function buildStoredTargetsMap(entries: Array<{ key: string; value: unkno
     const retired = Array.isArray(record?.retired) ? record.retired : [];
     map.set(sessionID, targets.length ? targets : retired);
   }
+
   return map;
 }
 
@@ -104,9 +108,10 @@ export async function readSession(
   sessionID: string,
 ): Promise<ListedSession | undefined> {
   try {
-    return (await ctx.session.get({ sessionID })) as ListedSession | undefined;
+    return await ctx.session.get({ sessionID });
   } catch (error) {
     if (missingSession(error)) return undefined;
+
     throw error;
   }
 }
@@ -143,9 +148,11 @@ export function createViewerIDLookup(
   return (url: string) => {
     const ref = parseUrl(url);
     if (!ref) return Promise.resolve(undefined);
+
     const key = `${ref.forge}:${ref.host}`;
     const existing = viewerIDs.get(key);
     if (existing) return existing;
+
     const task = Promise.resolve()
       .then(() =>
         deps.viewerID
@@ -184,15 +191,18 @@ export function createApprovalRevalidator(options: {
 
   const watchesApprover = (url: string, approver: ReviewerApproval) => {
     if (approver.automated) return settings.watch.automatedReviews;
+
     if (approver.bot) {
       const hostName = parseUrl(url)?.host;
       return !!hostName && matchesReviewBot(activeReviewBots, hostName, approver.username);
     }
+
     return settings.watch.humanReviews;
   };
 
   const watchesApprovalItem = (item: FeedbackItem) => {
     if (item.approverKind === 'automated') return settings.watch.automatedReviews;
+
     if (item.approverKind === 'bot') {
       const hostName = parseUrl(item.url)?.host;
       return (
@@ -200,7 +210,9 @@ export function createApprovalRevalidator(options: {
         !!item.reviewers?.some((name) => matchesReviewBot(activeReviewBots, hostName, name))
       );
     }
+
     if (item.approverKind === 'human') return settings.watch.humanReviews;
+
     return false;
   };
 
@@ -208,6 +220,7 @@ export function createApprovalRevalidator(options: {
     const ref = parseUrl(url);
     const forge = ref && forges.forHost(ref.host, directory);
     if (!ref || !forge) return undefined;
+
     return forge.findByNumber([{ host: ref.host, path: ref.project }], ref.iid);
   }
 
@@ -221,6 +234,7 @@ export function createApprovalRevalidator(options: {
         recentSelectionFresh.delete(item.id);
         return reused;
       }
+
       const ref = parseUrl(item.url);
       if (freshBatch && ref) {
         const key = requestKey(ref);
@@ -230,9 +244,11 @@ export function createApprovalRevalidator(options: {
           pending = freshRequest(item.url).then((live) => ({ live, fetchedAt }));
           freshBatch.set(key, pending);
         }
+
         return pending;
       }
     }
+
     const fetchedAt = now();
     return { live: await freshRequest(item.url), fetchedAt };
   }
@@ -242,6 +258,7 @@ export function createApprovalRevalidator(options: {
     if (!item.automationAllowed) return false;
     if (item.automation) return false;
     if (!watchesApprovalItem(item)) return false;
+
     const ref = parseUrl(item.url);
     return !!ref && matchesApprovalRule(automationRules, ref, item.reviewers);
   };
@@ -261,6 +278,7 @@ export function createApprovalRevalidator(options: {
     | { state: 'stale' | 'defer' | 'unwatched' }
   > {
     if (checkWatch && !watchesApprovalItem(item)) return { state: 'unwatched' };
+
     const fresh = await loadFreshApproval(item, shareBatch);
     const { live, fetchedAt } = fresh;
     if (!live || settledFeedback(item, { kind: 'found', requests: [live] })) {
@@ -268,10 +286,13 @@ export function createApprovalRevalidator(options: {
       await pruneInbox((entry) => entry.id === item.id);
       return { state: 'stale' };
     }
+
     if (!approvalsComplete(live)) return { state: 'defer' };
+
     const matching = approversOf(live).filter((approver) => matchesApproval(item, approver));
     if (checkWatch && !matching.some((approver) => watchesApprover(live.url, approver)))
       return { state: 'unwatched' };
+
     const details = approvalDetails(live);
     return {
       state: 'valid',
@@ -282,14 +303,18 @@ export function createApprovalRevalidator(options: {
 
   const canActItem = (item: FeedbackItem): boolean => {
     if (item.humanApprovalOnly) return false;
+
     if (isApproval(item)) {
       if (item.approverKind === 'human') return false;
       if (!watchesApprovalItem(item)) return false;
+
       const ref = parseUrl(item.url);
       return !!ref && matchesApprovalRule(automationRules, ref, item.reviewers);
     }
+
     if (isMergeBlocked(item)) return (item.mergeBlocker ?? 'threads') === 'threads';
     if (item.kind && !isJobFailure(item)) return false;
+
     return true;
   };
 
@@ -377,7 +402,8 @@ export async function runSessionCleanupCandidates(options: {
       ...progress,
     });
   };
-  let scannedSessionsPromise: Promise<Array<{ key: string; value: unknown }>> | undefined;
+
+  let scannedSessionsPromise: Promise<{ key: string; value: unknown }[]> | undefined;
   const getScannedSessions = () => (scannedSessionsPromise ??= scanAll(ctx.storage, 'sessions/'));
   const scan = await scanCleanupCandidates({
     projectID,
@@ -402,6 +428,7 @@ export async function runSessionCleanupCandidates(options: {
       if (sessionDirectory === directory) {
         return sessionItems(await inboxList(), sessionID).length;
       }
+
       let loading = foreignInboxes.get(sessionDirectory);
       if (!loading) {
         loading = ctx.storage.get(`feedback-inbox/${encodeURIComponent(sessionDirectory)}`).then(
@@ -410,11 +437,13 @@ export async function runSessionCleanupCandidates(options: {
         );
         foreignInboxes.set(sessionDirectory, loading);
       }
+
       const state = await loading;
       return state ? sessionItems(state, sessionID).length : 0;
     },
   });
   if (signal?.aborted || !options.inspectWorktrees) return scan;
+
   emitProgress({ phase: 'worktrees', checked: 0, total: 0 });
   const worktrees = await options.inspectWorktrees().catch(() => []);
   return worktrees.length > 0 ? { ...scan, worktrees } : scan;
@@ -449,6 +478,7 @@ export async function runSessionCleanup(options: {
       ...progress,
     });
   };
+
   const cleanedLocal = new Set<string>();
   const cleanedForeign = new Map<string, Set<string>>();
   const defaultForge = await options.forge?.();
@@ -462,8 +492,10 @@ export async function runSessionCleanup(options: {
       const updated = (await ctx.session.update({ sessionID, archived: true })) as
         ListedSession | undefined;
       if (updated?.time?.archived !== undefined) return 'archived';
+
       const verified = await readSession(ctx, sessionID);
       if (verified?.time?.archived !== undefined) return 'archived';
+
       return 'unsupported';
     },
     storedTargets: options.storedTargets,
@@ -481,8 +513,10 @@ export async function runSessionCleanup(options: {
           set = new Set();
           cleanedForeign.set(sessionDirectory, set);
         }
+
         set.add(sessionID);
       }
+
       await Promise.all([
         options.retireApprovals(sessionID).catch(() => {}),
         options.forgetCleanupWatch(sessionID),
@@ -506,6 +540,7 @@ export async function runSessionCleanup(options: {
       void options.refreshDiscovery(sessionID);
     }
   }
+
   if (result.archived.length) options.sessionsCleanedUp?.(result.archived);
   return result;
 }

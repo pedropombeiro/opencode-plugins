@@ -38,12 +38,15 @@ function resolveSource(
         `Source forge "${sourceOrMap.forge}" does not match target URL forge "${ref.forge}"`,
       );
     }
+
     return sourceOrMap;
   }
+
   const source = sourceOrMap[ref.forge];
   if (!source) {
     throw new ForgeError('request', `No readiness source configured for forge "${ref.forge}"`);
   }
+
   return source;
 }
 
@@ -51,6 +54,7 @@ function sameViewer(a: ViewerIdentity | undefined, b: ViewerIdentity | undefined
   if (!a || !b) return false;
   if (a.id && b.id) return a.id === b.id;
   if (a.username && b.username) return a.username.toLowerCase() === b.username.toLowerCase();
+
   return false;
 }
 
@@ -59,9 +63,16 @@ export async function inspectMergeReadiness(
   refOrUrl: ReviewRef | string,
   options: InspectOptions = {},
 ): Promise<MergeReadiness | undefined> {
-  const ref = typeof refOrUrl === 'string' ? parseReviewUrl(refOrUrl) : refOrUrl;
-  if (!ref) {
-    throw new ForgeError('request', `Unsupported merge/pull request URL: ${String(refOrUrl)}`);
+  let ref: ReviewRef;
+  if (typeof refOrUrl === 'string') {
+    const parsed = parseReviewUrl(refOrUrl);
+    if (!parsed) {
+      throw new ForgeError('request', `Unsupported merge/pull request URL: ${refOrUrl}`);
+    }
+
+    ref = parsed;
+  } else {
+    ref = refOrUrl;
   }
 
   const source = resolveSource(sourceOrMap, ref);

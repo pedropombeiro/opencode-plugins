@@ -10,9 +10,11 @@ async function detectTerminal(): Promise<Terminal | undefined> {
   if (isKittyHost(env)) {
     return (await detectKitty(env)) ? 'kitty' : undefined;
   }
+
   if (env['TERM_PROGRAM'] === 'ghostty') {
     return 'ghostty';
   }
+
   if (
     env['TERM_PROGRAM'] === 'iTerm.app' ||
     env['LC_TERMINAL'] === 'iTerm2' ||
@@ -20,12 +22,15 @@ async function detectTerminal(): Promise<Terminal | undefined> {
   ) {
     return 'iterm2';
   }
+
   if (env['TERM_PROGRAM'] === 'WezTerm' || env['WEZTERM_EXECUTABLE']) {
     return 'wezterm';
   }
+
   if (env['WT_SESSION']) {
     return 'windows-terminal';
   }
+
   return undefined;
 }
 
@@ -42,6 +47,7 @@ function createOsc(): Osc | undefined {
   } catch {
     return undefined;
   }
+
   return {
     write(payload) {
       const esc = inTmux ? `\x1bPtmux;\x1b\x1b]${payload}\x07\x1b\\` : `\x1b]${payload}\x07`;
@@ -66,6 +72,7 @@ export default {
   async setup(context) {
     const progressEnv = process.env['OPENCODE_TERMINAL_PROGRESS'];
     if (progressEnv && /^(0|false|no)$/i.test(progressEnv)) return;
+
     const terminal = await detectTerminal();
     if (!terminal) return;
 

@@ -54,6 +54,7 @@ function harness(
         timers.delete(id);
         timer.callback();
       }
+
       await flush();
     },
   };
@@ -303,7 +304,7 @@ describe('createStatusStore', () => {
   });
 
   test('reports each load with the lookup it replaced', async () => {
-    const loads: Array<[string, Lookup | undefined, Lookup]> = [];
+    const loads: [string, Lookup | undefined, Lookup][] = [];
     let count = 1;
     const { store } = harness(async () => found(count++), {
       onLoad: (directory, previous, next) => loads.push([directory, previous, next]),
@@ -365,7 +366,7 @@ describe('createStatusStore', () => {
   });
 
   test('discards a load that started before an invalidation, even when nothing polls', async () => {
-    const resolvers: Array<(lookup: Lookup) => void> = [];
+    const resolvers: ((lookup: Lookup) => void)[] = [];
     const loaded: Lookup[] = [];
     const { store } = harness(() => new Promise((done) => resolvers.push(done)), {
       onLoad: (_key, _previous, next) => void loaded.push(next),

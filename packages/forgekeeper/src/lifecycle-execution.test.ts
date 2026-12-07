@@ -98,6 +98,7 @@ describe('proposeRetargets', () => {
     ] as const) {
       expect(await harness(remote).lines()).toEqual([line]);
     }
+
     const gone = harness({}, { fetch: async () => undefined });
     expect(await gone.lines()).toEqual(['!2 is no longer open, so it keeps its target.']);
   });

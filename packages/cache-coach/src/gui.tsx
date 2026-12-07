@@ -104,6 +104,7 @@ export default Plugin.define({
     function showTip(server: ServerRef, sessionID: string, tip: Tip | undefined) {
       const taken = gate.take(`${server.id}\n${sessionID}`, tip);
       if (!taken) return;
+
       toast(server, sessionID, taken);
       if (taken.attention)
         void ctx.attention.notify({
@@ -116,6 +117,7 @@ export default Plugin.define({
 
     function deliver(server: ServerRef, notice: Notice) {
       if (!visible(server, notice.sessionID)) return;
+
       toast(server, notice.sessionID, {
         title: 'Prompt cache may expire soon',
         message: notice.description,
@@ -133,6 +135,7 @@ export default Plugin.define({
       const data = server.data;
       const existing = coaches.get(data);
       if (existing) return existing;
+
       const starts = new Map<string, { id: string; at: number; model?: ModelRef }>();
       const entry: ServerCoach = {
         starts,
@@ -147,6 +150,7 @@ export default Plugin.define({
           selectedModel(sessionID) {
             const model = routed(server, sessionID) && ctx.screen.current()?.composer.model();
             if (model) return { providerID: model.providerID, id: model.modelID };
+
             return data.session.get(sessionID)?.model;
           },
           startedAt(sessionID, id) {
@@ -181,6 +185,7 @@ export default Plugin.define({
             (data) => {
               const server = ctx.servers.get(id);
               if (!server) return;
+
               const { coach, notices, starts } = coachFor(server);
               const stops = [
                 data.on('config.updated', coach.configUpdated),
@@ -194,6 +199,7 @@ export default Plugin.define({
                   const { sessionID } = event.data;
                   const result = coach.stepEnded(event.data, visible(server, sessionID));
                   if (!result) return;
+
                   notices.set(sessionID, result.notice);
                   for (const tip of result.tips) showTip(server, sessionID, tip);
                 }),
@@ -248,6 +254,7 @@ export default Plugin.define({
         const value = viewOf(input.session);
         const current = value.indicator;
         if (!current) return undefined;
+
         return {
           icon: 'status',
           label: pillLabel(current.text),
@@ -267,17 +274,22 @@ export default Plugin.define({
           if (line) groups[groups.length - 1].push(line);
           else groups.push([]);
         }
+
         return groups.filter((group) => group.length);
       };
+
       const notice = () => {
         now();
         return coachFor(props.session.server).notices.get(props.session.id);
       };
+
       const tone = () => {
         const current = value().indicator;
         if (current?.tone === 'success') return 'cc-success';
+
         return current ? 'cc-warning' : 'cc-muted';
       };
+
       return (
         <div class="cache-coach-panel">
           <h2>Prompt cache</h2>

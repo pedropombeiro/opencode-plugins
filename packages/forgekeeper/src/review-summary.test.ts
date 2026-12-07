@@ -624,6 +624,7 @@ describe('linked notes', () => {
       expect(context.text.length).toBeLessThanOrEqual(room);
       if (context.text.includes('<linked-note')) expect(room).toBeGreaterThan(MAX_LINKED_BODY);
     }
+
     expect(linkedContext(state, 200).text).toContain(`left out because of size limits: ${a}`);
     // Without room for even the readable links, the request offers no tool.
     expect(linkedContext(state, 40)).toEqual({ text: '', tool: false });

@@ -116,6 +116,7 @@ function roundCredits(value: number): number {
 export function normalizeDuoModelKey(raw: string): string | undefined {
   let key = raw.trim().toLowerCase();
   if (!key) return undefined;
+
   if (key === 'self-hosted-model' || key.startsWith('text-embedding')) {
     return undefined;
   }
@@ -148,15 +149,18 @@ export function normalizeDuoModelKey(raw: string): string | undefined {
 function collapseTiers(tiers: readonly DuoCreditTier[]): DuoCreditRate | undefined {
   const valid = tiers.filter((tier) => Number.isFinite(tier.credits) && tier.credits > 0);
   if (valid.length === 0) return undefined;
+
   const sorted = [...valid].sort((a, b) => {
     if (a.tokenLimit === null && b.tokenLimit === null) return 0;
     if (a.tokenLimit === null) return 1;
     if (b.tokenLimit === null) return -1;
+
     return a.tokenLimit - b.tokenLimit;
   });
   if (sorted.length === 1 || sorted.every((tier) => tier.credits === sorted[0].credits)) {
     return { type: 'flat', credits: sorted[0].credits };
   }
+
   return { type: 'tiered', tiers: sorted };
 }
 
@@ -178,8 +182,10 @@ const MONTHS: Readonly<Record<string, string>> = {
 function parseEnglishDate(text: string): string | undefined {
   const match = text.match(/\b([A-Za-z]+)\s+(\d{1,2}),\s*(\d{4})\b/);
   if (!match) return undefined;
+
   const month = MONTHS[match[1].toLowerCase()];
   if (!month) return undefined;
+
   return `${match[3]}-${month}-${match[2].padStart(2, '0')}`;
 }
 
@@ -225,6 +231,7 @@ function parseFootnotes(section: string): Map<string, PromoFootnote> {
           : undefined,
     });
   }
+
   return promos;
 }
 
@@ -241,6 +248,7 @@ export function parseGitLabCreditsMarkdown(
 ): Record<string, DuoCreditRate> {
   const start = markdown.indexOf('## Credit multipliers');
   if (start === -1) return {};
+
   let section = markdown.slice(start);
   const featureStart = section.indexOf('### Feature-specific');
   if (featureStart !== -1) section = section.slice(0, featureStart);
@@ -301,6 +309,7 @@ export function formatCredits(value: number): string {
 function formatTokenLimit(limit: number): string {
   if (limit >= 1_000_000 && limit % 1_000_000 === 0) return `${limit / 1_000_000}M`;
   if (limit >= 1_000 && limit % 1_000 === 0) return `${limit / 1_000}k`;
+
   return String(limit);
 }
 
@@ -311,6 +320,7 @@ export function formatDuoCreditsToast(
   if (!rate) {
     return { title: name, message: 'No Duo credit data available' };
   }
+
   const title = `${name} · Duo credits/call`;
   if (rate.type === 'flat') {
     return { title, message: `${'per call'.padEnd(12)}${formatCredits(rate.credits)}` };
@@ -327,6 +337,7 @@ export function formatDuoCreditsToast(
     } else {
       label = 'long ctx';
     }
+
     return `${label.padEnd(12)}${formatCredits(tier.credits)}`;
   });
   return { title, message: lines.join('\n') };
@@ -339,9 +350,11 @@ function defaultCachePath(): string {
 
 function withTimeout(signal: AbortSignal | undefined, ms: number): AbortSignal | undefined {
   if (typeof AbortSignal.timeout !== 'function') return signal;
+
   const timeout = AbortSignal.timeout(ms);
   if (!signal) return timeout;
   if (typeof AbortSignal.any !== 'function') return timeout;
+
   return AbortSignal.any([signal, timeout]);
 }
 
@@ -351,6 +364,7 @@ async function defaultFetchDocs(signal?: AbortSignal): Promise<string | undefine
       signal: withTimeout(signal, FETCH_TIMEOUT_MS),
     });
     if (!response.ok) return undefined;
+
     return await response.text();
   } catch {
     return undefined;
@@ -359,24 +373,29 @@ async function defaultFetchDocs(signal?: AbortSignal): Promise<string | undefine
 
 function isValidRate(value: unknown): value is DuoCreditRate {
   if (!value || typeof value !== 'object') return false;
+
   const record = value as Record<string, unknown>;
   if (record.type === 'flat') {
     return (
       typeof record.credits === 'number' && Number.isFinite(record.credits) && record.credits > 0
     );
   }
+
   if (record.type === 'tiered' && Array.isArray(record.tiers) && record.tiers.length > 0) {
-    return record.tiers.every(
-      (tier) =>
-        tier &&
-        typeof tier === 'object' &&
-        (tier.tokenLimit === null ||
-          (typeof tier.tokenLimit === 'number' && Number.isFinite(tier.tokenLimit))) &&
-        typeof tier.credits === 'number' &&
-        Number.isFinite(tier.credits) &&
-        tier.credits > 0,
-    );
+    return record.tiers.every((tier: unknown) => {
+      if (!tier || typeof tier !== 'object') return false;
+
+      const item = tier as Record<string, unknown>;
+      return (
+        (item.tokenLimit === null ||
+          (typeof item.tokenLimit === 'number' && Number.isFinite(item.tokenLimit))) &&
+        typeof item.credits === 'number' &&
+        Number.isFinite(item.credits) &&
+        item.credits > 0
+      );
+    });
   }
+
   return false;
 }
 
@@ -394,11 +413,14 @@ function readCacheFile(path: string): CacheFile | undefined {
     ) {
       return undefined;
     }
+
     const rates: Record<string, DuoCreditRate> = {};
     for (const [key, value] of Object.entries(parsed.rates)) {
       if (isValidRate(value)) rates[key] = value;
     }
+
     if (Object.keys(rates).length === 0) return undefined;
+
     return {
       version: 1,
       source: parsed.source,
@@ -462,14 +484,17 @@ export function createDuoCreditsStore(options: DuoCreditsStoreOptions = {}): Duo
 
   const isFresh = () => {
     if (current.source === 'fallback') return false;
+
     const timestamp = now();
     return timestamp - current.fetchedAt < ttlMs && current.resolvedFor === todayIsoDate(timestamp);
   };
 
   const refresh = (): Promise<boolean> => {
     if (inflight) return inflight;
+
     inflight = (async () => {
       if (options.signal?.aborted) return false;
+
       const timestamp = now();
       const today = todayIsoDate(timestamp);
       const docs = await fetchDocs(options.signal);
@@ -497,6 +522,7 @@ export function createDuoCreditsStore(options: DuoCreditsStoreOptions = {}): Duo
   const lookup = (modelID: string): DuoCreditRate | undefined => {
     const key = normalizeDuoModelKey(modelID);
     if (!key) return undefined;
+
     return current.rates[key];
   };
 

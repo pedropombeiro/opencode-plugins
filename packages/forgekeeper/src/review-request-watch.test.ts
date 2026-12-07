@@ -46,7 +46,7 @@ function harness(initial: ReviewRequestHistory, stored = new Map<string, Request
   let current = initial;
   let failing = false;
   let reads = 0;
-  const sent: Array<{ event: string; window: RequestWindow }> = [];
+  const sent: { event: string; window: RequestWindow }[] = [];
   const make = () =>
     createReviewRequestWatcher({
       record: async (key) => structuredClone(stored.get(key)),
@@ -170,6 +170,7 @@ describe('createReviewRequestWatcher', () => {
       h.advance();
       await watcher.check('one', mr);
     }
+
     expect(h.sent).toHaveLength(105);
     // A reloaded instance reads the stored record, whose list dropped the
     // oldest IDs.

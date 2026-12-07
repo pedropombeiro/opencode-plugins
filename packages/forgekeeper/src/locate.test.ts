@@ -76,8 +76,10 @@ function catalog(
 ): ForgeCatalog {
   const kind = (host: string): ForgeKind | undefined => {
     if (host === 'github.com') return 'github';
+
     return host.includes('gitlab') ? 'gitlab' : undefined;
   };
+
   return {
     kinds,
     kind,
@@ -124,6 +126,7 @@ class FailingForge extends FakeForge {
       this.gates.push(gate);
       await gate.promise;
     }
+
     this.running--;
     if (this.failing.has(number)) throw new Error('glab failed');
     return this.requests.get(number);
@@ -284,6 +287,7 @@ describe('locate', () => {
       await until(() => gitlab.gates.length > released);
       gitlab.gates[released].resolve();
     }
+
     const lookup = await located;
     expect(lookup).toMatchObject({ kind: 'found' });
     expect(lookup.kind === 'found' && lookup.requests.map((request) => request.iid)).toEqual([

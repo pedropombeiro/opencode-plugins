@@ -20,6 +20,7 @@ function mergeEnv(overrides: Record<string, string | undefined>): NodeJS.Process
     if (value === undefined) delete merged[key];
     else merged[key] = value;
   }
+
   return merged;
 }
 
@@ -41,6 +42,7 @@ export function exec(file: string, args: string[], options: ExecOptions = {}): P
           resolve({ stdout, stderr, code: 0 });
           return;
         }
+
         const code = typeof error.code === 'number' ? error.code : -1;
         const stderrMessage =
           error.killed || typeof error.code !== 'number'

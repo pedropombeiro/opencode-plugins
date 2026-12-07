@@ -38,6 +38,7 @@ function run(...lookups: ReviewRequest[][]) {
     const next = observe('one', requests, records, reference, ++at);
     records = new Map([...records, ...next.map((record) => [record.url, record] as const)]);
   }
+
   return records;
 }
 
@@ -163,7 +164,7 @@ describe('observe', () => {
       const alice = { id: 'u:alice', username: 'alice' };
       const bob = { id: 'u:bob', username: 'bob' };
       const withRequesters = (
-        changeRequesters: Array<{ id?: string; username: string; reviewID?: string }>,
+        changeRequesters: { id?: string; username: string; reviewID?: string }[],
         complete = true,
       ) => ({
         changesRequested: changeRequesters.length > 0,
@@ -476,6 +477,7 @@ describe('observe', () => {
       announced.push(...record.pending.map((event) => event.id));
       records = new Map([[record.url, { ...record, pending: [] }]]);
     }
+
     // Newer failures push `a` past the jobs the forge reads, then retries of
     // those let it back in.
     expect(announced).toEqual([failure('p1', 'a'), failure('p1', 'b')]);

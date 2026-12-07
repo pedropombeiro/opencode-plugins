@@ -10,7 +10,7 @@ import { deferred, flush } from './testing';
 import type { InboxState } from './feedback-inbox';
 
 function fakeRpc() {
-  const calls: Array<{ method: string; input: unknown; directory: string }> = [];
+  const calls: { method: string; input: unknown; directory: string }[] = [];
   const listeners = new Map<string, (event: { data: unknown }) => void>();
   const stopped: string[] = [];
   const method =
@@ -19,6 +19,7 @@ function fakeRpc() {
       calls.push({ method: name, input, directory: options.location.directory });
       return result;
     };
+
   const rpc = {
     watch: method('watch', { enabled: true, statuses: {} }),
     refresh: method('refresh', { enabled: true, snapshot: { loading: false } }),
@@ -115,6 +116,7 @@ describe('feedback loading', () => {
     const state = { items: [], paused: true };
     const loader = createFeedbackLoader({
       load: async () => {
+        // eslint-disable-next-line @typescript-eslint/only-throw-error -- simulates OpenCode RPC failure object
         if (++attempts === 1) throw { type: 'rpc.internal', message: 'offline' };
         return state;
       },
@@ -136,6 +138,7 @@ describe('feedback loading', () => {
     const state = { items: [], paused: false };
     const loader = createFeedbackLoader({
       load: async () => {
+        // eslint-disable-next-line @typescript-eslint/only-throw-error -- simulates OpenCode RPC failure object
         if (++attempts <= 2) throw unavailable;
         return state;
       },
@@ -155,6 +158,7 @@ describe('feedback loading', () => {
     const loader = createFeedbackLoader({
       load: async () => {
         attempts++;
+        // eslint-disable-next-line @typescript-eslint/only-throw-error -- simulates OpenCode RPC failure object
         throw { type: 'rpc.unavailable', message: 'RPC is unavailable: forgekeeper' };
       },
       changed: () => {},

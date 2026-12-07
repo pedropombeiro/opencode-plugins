@@ -10,6 +10,7 @@ interface EventShape {
 export function eventSessionID(event: OpenCodeEvent): string | undefined {
   const data = (event as EventShape).data;
   if (typeof data?.sessionID === 'string') return data.sessionID;
+
   const formSessionID = data?.form?.sessionID;
   return typeof formSessionID === 'string' ? formSessionID : undefined;
 }
@@ -45,6 +46,7 @@ export function createLocationFilter(directory: string, lookup: SessionDirectory
   return async function owns(event: OpenCodeEvent): Promise<boolean> {
     const sessionID = eventSessionID(event);
     if (!sessionID) return false;
+
     return (await sessionDirectory(sessionID, event)) === directory;
   };
 }

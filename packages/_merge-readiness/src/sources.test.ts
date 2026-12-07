@@ -203,6 +203,7 @@ describe('GitHub checks rollup', () => {
         ),
       ).toMatchObject({ status: 'FAILED', failedJobs: [{ name: 'test' }] });
     }
+
     const cancelled = Array.from({ length: 9 }, (_, index) => ({
       __typename: 'CheckRun',
       name: `cancelled-${index}`,
@@ -271,6 +272,7 @@ describe('GitHub checks rollup', () => {
       });
       expect(checks(nodes, false, 'url').status).toBe('PENDING');
     }
+
     expect(
       checks(
         [passed, old, attempt('other', 'FAILURE', old.startedAt, 'other')],
@@ -380,6 +382,7 @@ describe('GitHub checks rollup', () => {
         failedJobs: [{ id: 'linux' }],
       });
     }
+
     expect(
       checks(
         [failed, { ...passed, id: 'retry', status: 'QUEUED', conclusion: '', startedAt: null }],
@@ -454,15 +457,18 @@ describe('createGitLabSource', () => {
         if (queryText.includes('approvedAt')) {
           throw new ForgeError('request', "Field 'approvedAt' doesn't exist on type 'Interaction'");
         }
+
         if (queryText.includes('approvalState')) {
           throw new ForgeError(
             'request',
             "Field 'approvalState' doesn't exist on type 'MergeRequest'",
           );
         }
+
         if (queryText.includes('onlyAllowMergeIfAllDiscussionsAreResolved')) {
           return { project: { onlyAllowMergeIfAllDiscussionsAreResolved: false } };
         }
+
         if (queryText.includes('userPermissions { canMerge }')) {
           return {
             project: {
@@ -476,6 +482,7 @@ describe('createGitLabSource', () => {
             },
           };
         }
+
         return { p0: { mergeRequest: gitlabMrNode() } };
       },
       { unsupportedApprovedAt, unsupportedExtendedStatus },
@@ -506,9 +513,11 @@ describe('createGitLabSource', () => {
       if (queryText.includes('onlyAllowMergeIfAllDiscussionsAreResolved')) {
         return { project: { onlyAllowMergeIfAllDiscussionsAreResolved: false } };
       }
+
       if (queryText.includes('userPermissions { canMerge }')) {
         return { project: { mergeRequest: { userPermissions: { canMerge: true } } } };
       }
+
       return {
         p0: {
           mergeRequests: {
@@ -540,6 +549,7 @@ describe('createGitLabSource', () => {
         if (queryText.includes('onlyAllowMergeIfAllDiscussionsAreResolved')) {
           return { project: { onlyAllowMergeIfAllDiscussionsAreResolved: false } };
         }
+
         return {
           p0: {
             mergeRequest: gitlabMrNode({
@@ -679,6 +689,7 @@ describe('createGitHubSource', () => {
             "Field 'autoMergeRequest' doesn't exist on type 'PullRequest'",
           );
         }
+
         return { repository: { pullRequest: githubPrNode({ autoMergeRequest: undefined }) } };
       },
       { unsupportedAutoMerge },
@@ -725,6 +736,7 @@ describe('createGitHubSource', () => {
       if (queryText.includes('$after')) {
         return { repository: { pullRequest: null } };
       }
+
       return {
         repository: {
           pullRequest: githubPrNode({

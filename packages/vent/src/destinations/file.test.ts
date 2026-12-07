@@ -57,8 +57,8 @@ describe('file destination', () => {
       sampleInput.title,
       secondInput.title,
     ]);
-    expect(sections[0]!.body).toContain('### Occurrence (2026-11-21)');
-    expect(sections[1]!.body).not.toContain('### Occurrence (2026-11-21)');
+    expect(sections[0].body).toContain('### Occurrence (2026-11-21)');
+    expect(sections[1].body).not.toContain('### Occurrence (2026-11-21)');
   });
 
   test('ignores ## headings inside fenced code blocks', () => {

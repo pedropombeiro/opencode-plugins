@@ -31,9 +31,11 @@ export function compactionThreshold(
       ? Math.min(limit.input, limit.context)
       : limit.input || limit.context;
   if (!window) return undefined;
+
   const reserve =
     typeof buffer === 'string' ? Math.round((window * parseFloat(buffer)) / 100) : buffer;
   if (reserve !== undefined && reserve < window) return window - reserve;
+
   return window - Math.max(Math.floor(window * 0.15), window >= 32_000 ? 16_000 : 0);
 }
 
@@ -45,6 +47,7 @@ export function compactionChoice(input: {
   minCost: number;
 }): Choice | undefined {
   if (!input.price) return undefined;
+
   const rewrite = usd(input.tokens, input.price.write);
   for (const candidate of input.candidates) {
     if (sameModel(candidate.ref, input.current)) continue;
@@ -54,6 +57,7 @@ export function compactionChoice(input: {
     const cost = usd(input.tokens, price.write);
     if (rewrite - cost >= input.minCost) return { ref: candidate.ref, name: candidate.name, cost };
   }
+
   return undefined;
 }
 
@@ -73,8 +77,10 @@ export function expiryNotice(input: {
 }): string | undefined {
   const { tokens, from, choice } = input;
   if (tokens < input.minTokens) return undefined;
+
   const rewrite = from.price && usd(tokens, from.price.write);
   if (rewrite !== undefined && rewrite < input.minCost) return undefined;
+
   const cost = rewrite === undefined ? '' : ` (${aboutUsd(rewrite)} on ${from.name})`;
   const advice = choice
     ? `To compact, switch to ${choice.name} first (${aboutUsd(choice.cost)}), run /compact, then switch back.`

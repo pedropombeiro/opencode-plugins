@@ -144,6 +144,7 @@ export function createStatusStore(options: StoreOptions) {
       value = { snapshot: { loading: false }, refs: 0, failures: 0 };
       entries.set(key, value);
     }
+
     return value;
   };
 
@@ -154,6 +155,7 @@ export function createStatusStore(options: StoreOptions) {
 
   const cancelTimer = (value: Entry) => {
     if (value.timer === undefined) return;
+
     clearTimer(value.timer);
     value.timer = undefined;
   };
@@ -170,6 +172,7 @@ export function createStatusStore(options: StoreOptions) {
   const schedule = (key: string, value: Entry, delay = pollDelay(key, value)) => {
     cancelTimer(value);
     if (disposed || value.refs === 0) return;
+
     const lookup = value.snapshot.lookup;
     // Without a PR/MR there is nothing to watch; turn ends, branch changes, and
     // the command still look again. Explicit targets that couldn't be resolved
@@ -180,6 +183,7 @@ export function createStatusStore(options: StoreOptions) {
       (lookup?.kind !== 'found' || lookup.requests.length === 0)
     )
       return;
+
     value.timer = setTimer(() => {
       value.timer = undefined;
       void refresh(key);
@@ -188,8 +192,10 @@ export function createStatusStore(options: StoreOptions) {
 
   function refresh(key: string): Promise<Snapshot> {
     if (disposed) return Promise.resolve({ loading: false });
+
     const value = entry(key);
     if (value.inflight) return value.inflight;
+
     value.stale = false;
     update(key, value, { loading: true });
     value.inflight = options
@@ -199,6 +205,7 @@ export function createStatusStore(options: StoreOptions) {
           // A load that started before a change, such as new session targets,
           // describes the old state. It must not reach the watchers.
           if (disposed || value.invalidated) return;
+
           const previous = value.snapshot.lookup;
           // An unresolved explicit target backs off like a failure.
           value.failures = unresolved(lookup) ? value.failures + 1 : 0;
@@ -223,6 +230,7 @@ export function createStatusStore(options: StoreOptions) {
         },
         (error: unknown) => {
           if (disposed || value.invalidated) return;
+
           value.failures++;
           const target = error instanceof TargetLookupError;
           const cause = target ? error.cause : error;
@@ -243,6 +251,7 @@ export function createStatusStore(options: StoreOptions) {
           value.invalidated = false;
           return refresh(key);
         }
+
         schedule(key, value);
         return value.snapshot;
       });
@@ -263,9 +272,11 @@ export function createStatusStore(options: StoreOptions) {
         if (value.stale || remaining <= 0) void refresh(key);
         else schedule(key, value, remaining);
       }
+
       let released = false;
       return () => {
         if (released) return;
+
         released = true;
         value.refs--;
         if (value.refs === 0) cancelTimer(value);
@@ -279,8 +290,10 @@ export function createStatusStore(options: StoreOptions) {
     notify(key: string) {
       const value = entries.get(key);
       if (!value || value.refs === 0 || value.inflight) return;
+
       const last = Math.max(value.snapshot.fetchedAt ?? 0, value.snapshot.error?.at ?? 0);
       if (now() - last < minEventInterval) return;
+
       void refresh(key);
     },
     // Forces a refresh after a known state change, such as a branch switch or
@@ -289,6 +302,7 @@ export function createStatusStore(options: StoreOptions) {
     invalidate(key: string) {
       const value = entries.get(key);
       if (!value) return;
+
       if (value.inflight) value.invalidated = true;
       else if (value.refs > 0) void refresh(key);
       else value.stale = true;
@@ -304,6 +318,7 @@ export function createStatusStore(options: StoreOptions) {
         ((value.snapshot.targeted === true) === targeted && value.snapshot.forge === nextForge)
       )
         return;
+
       update(key, value, {
         targeted: targeted ? true : undefined,
         forge: nextForge,

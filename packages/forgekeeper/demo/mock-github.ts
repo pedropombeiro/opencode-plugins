@@ -46,6 +46,7 @@ const ciLabel = () => {
   const { ci } = readState();
   return { running: 'CI running', success: 'CI passed', failure: 'CI failed' }[ci];
 };
+
 process.stdout.write(`\x1b[90m${ciLabel()}\x1b[0m\n`);
 
 process.stdin.setRawMode?.(true);
@@ -58,6 +59,7 @@ process.stdin.on('data', (data) => {
 
 setInterval(() => {
   if (!logPath) return;
+
   const lines = readFileSync(logPath, 'utf8').split('\n').filter(Boolean);
   for (const line of lines.slice(logged)) process.stdout.write(`\x1b[90m$ ${line}\x1b[0m\n`);
   logged = lines.length;

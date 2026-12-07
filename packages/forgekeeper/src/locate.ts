@@ -55,6 +55,7 @@ async function locateTargets(
     const adapter =
       forges.kind(ref.host) === ref.forge ? forges.forHost(ref.host, directory) : undefined;
     if (!adapter) return { missing: 'Unsupported session target host' };
+
     try {
       const load = () => adapter.findByNumber([{ host: ref.host, path: ref.project }], ref.iid);
       const request = await (cached ? cached(ref, load) : load());
@@ -76,10 +77,12 @@ async function locateTargets(
       found.push(outcome.request);
       return;
     }
+
     if ('missing' in outcome) {
       failed.push({ url, reason: outcome.missing });
       return;
     }
+
     error ??= outcome.error;
     const last = earlier.find((request) => {
       const parsed = parseUrl(request.url);
@@ -105,6 +108,7 @@ async function locateTargets(
       explicitTarget: true,
       ...(scope ? { forge: scope } : {}),
     };
+
   return {
     kind: 'found',
     sessionTarget:
@@ -121,5 +125,6 @@ async function locateTargets(
 export async function locate(forges: ForgeCatalog, hints: Hints): Promise<Lookup> {
   const { directory, targets } = hints;
   if (!targets?.length) return { kind: 'none', reason: 'No session target is set' };
+
   return locateTargets(forges, directory, targets, hints.previous, hints.request);
 }

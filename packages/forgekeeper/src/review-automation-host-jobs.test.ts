@@ -106,8 +106,7 @@ describe('failed-job checks', () => {
           automation: async () => {},
         },
         deliverable: async () => true,
-        readFeedback: async () =>
-          comment ? ({ complete: true, comments: [comment] } as never) : undefined,
+        readFeedback: async () => (comment ? { complete: true, comments: [comment] } : undefined),
         scan: async () =>
           (overrides.sessions?.() ?? ['one']).map((id) => ({
             key: `sessions/${id}`,
@@ -130,6 +129,7 @@ describe('failed-job checks', () => {
       await f.host.validate(failure, true);
       f.close();
     }
+
     const outsider = jobHost({ viewer: 'outsider' });
     await expect(outsider.host.validate(failure, true)).rejects.toThrow(
       'You neither wrote nor review this MR',
@@ -326,6 +326,7 @@ describe('failed-job checks', () => {
         clock += ms;
         // A job fails while the request waits, replacing the update.
         if (replaced) return;
+
         replaced = true;
         const stored = (await f.claims.records.read(jobBatch))!;
         f3At = clock;
@@ -518,6 +519,7 @@ describe('failed-job checks', () => {
         f.close();
         return;
       }
+
       expect(requests).toEqual([...responses.keys()]);
       expect(failures.gitlab).toMatchObject({
         pipelines: [
@@ -543,6 +545,7 @@ describe('failed-job checks', () => {
       for (const name of ['unit-tests', 'deploy-trigger', 'deploy-tests', 'missing-trigger']) {
         expect(prompt.payload).toContain(name);
       }
+
       const running: AutomationRecord = {
         batch: 'downstream-policy',
         item: { ...failure, at: 0, pipeline: id },

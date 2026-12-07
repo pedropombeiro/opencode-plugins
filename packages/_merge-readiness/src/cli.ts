@@ -62,6 +62,7 @@ function requireOptionValue(argv: readonly string[], index: number, flag: string
   if (!value || value.startsWith('-')) {
     throw new Error(`Missing value for ${flag}`);
   }
+
   return value;
 }
 
@@ -89,9 +90,11 @@ export function parseCliArgs(argv: readonly string[]): CliArgs {
         if (!VALID_ROLES.has(value)) {
           throw new Error('Invalid --role value (expected author, reviewer, or observer)');
         }
+
         role = value;
         break;
       }
+
       case '--local-head':
         localHeadSha = requireOptionValue(argv, ++index, '--local-head');
         break;
@@ -123,6 +126,7 @@ export function parseCliArgs(argv: readonly string[]): CliArgs {
 export function normalizeEnvHost(value: string | undefined, fallback: string): string {
   const trimmed = value?.trim();
   if (!trimmed) return fallback.toLowerCase();
+
   if (/^https?:\/\//i.test(trimmed)) {
     try {
       return new URL(trimmed).host.toLowerCase();
@@ -130,6 +134,7 @@ export function normalizeEnvHost(value: string | undefined, fallback: string): s
       return trimmed.toLowerCase();
     }
   }
+
   return trimmed.replace(/\/+$/, '').toLowerCase();
 }
 
@@ -159,15 +164,21 @@ function createGlabCliTransport(
       cwd,
       ...(stripTokens ? { env: STRIPPED_GITLAB_ENV } : {}),
     });
-    let body: { data?: object | null; errors?: Array<{ message?: unknown }> };
+    let body: { data?: object | null; errors?: { message?: unknown }[] };
     try {
-      body = JSON.parse(result.stdout);
+      body = JSON.parse(result.stdout) as {
+        data?: object | null;
+        errors?: { message?: unknown }[];
+      };
     } catch {
       throw classifyGitLabError(result.stderr, result.code);
     }
+
     if (body.errors?.length) {
-      throw classifyGitLabError(String(body.errors[0]?.message ?? ''), result.code);
+      const firstMessage = body.errors[0]?.message;
+      throw classifyGitLabError(typeof firstMessage === 'string' ? firstMessage : '', result.code);
     }
+
     if (result.code !== 0) throw classifyGitLabError(result.stderr, result.code);
     if (!body.data) throw classifyGitLabError('GitLab returned no data', result.code);
     return body.data;
@@ -184,20 +195,30 @@ function createGhCliTransport(
     for (const [name, value] of Object.entries(variables)) {
       args.push(typeof value === 'number' ? '-F' : '-f', `${name}=${value}`);
     }
+
     const result = await execFn('gh', args, {
       cwd,
       ...(stripTokens ? { env: STRIPPED_GITHUB_ENV } : {}),
     });
-    let body: { data?: object | null; errors?: Array<{ type?: string; message?: unknown }> };
+    let body: { data?: object | null; errors?: { type?: string; message?: unknown }[] };
     try {
-      body = JSON.parse(result.stdout);
+      body = JSON.parse(result.stdout) as {
+        data?: object | null;
+        errors?: { type?: string; message?: unknown }[];
+      };
     } catch {
       throw classifyGitHubError(result.stderr, result.code);
     }
+
     const errors = (body.errors ?? []).filter((error) => error.type !== 'NOT_FOUND');
     if (!body.data || errors.length || (result.code !== 0 && !body.errors?.length)) {
-      throw classifyGitHubError(String(errors[0]?.message ?? result.stderr), result.code);
+      const firstMessage = errors[0]?.message;
+      throw classifyGitHubError(
+        typeof firstMessage === 'string' ? firstMessage : result.stderr,
+        result.code,
+      );
     }
+
     return body.data;
   };
 }
@@ -278,6 +299,7 @@ export async function runCli(argv: readonly string[], runtime: CliRuntime = {}):
       stderr(`Not found: ${parsed.url}\n`);
       return 1;
     }
+
     stdout(`${JSON.stringify(readiness, null, 2)}\n`);
     return 0;
   } catch (error) {

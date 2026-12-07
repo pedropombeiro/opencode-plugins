@@ -246,6 +246,7 @@ describe('review preparation integration', () => {
             models: ['gitlab/strong'],
           });
         }
+
         app.useModel('gitlab/cheap');
         await expect(app.request()).rejects.toThrow(
           request === 'first'
@@ -305,6 +306,7 @@ describe('review preparation integration', () => {
             ],
           });
         }
+
         const claims = createReviewClaims(root);
         const app = await harness({
           status: forge,
@@ -356,6 +358,7 @@ describe('review preparation integration', () => {
           });
           await app.actOnFeedback(id);
         }
+
         await until(() => app.prompts.length === 1 || app.notices().length > 0, 100_000);
         expect(app.notices()).toEqual([]);
         expect((await app.feedback()).items[0]?.automation?.reason).toBeUndefined();
@@ -407,6 +410,7 @@ describe('review preparation integration', () => {
           ended = (await claims.records.list())[0].ended;
           await new Promise((resolve) => setTimeout(resolve, 1));
         }
+
         expect(ended).toEqual({
           outcome: 'failed',
           at: started.startedAt! + 2,
@@ -643,6 +647,7 @@ describe('review preparation integration', () => {
         if ((await claims.records.list())[0].ended) break;
         await new Promise((resolve) => setTimeout(resolve, 1));
       }
+
       expect((await claims.records.list())[0].ended?.outcome).toBe('succeeded');
 
       // An ordinary follow-up compacts: the hook sees only the older messages,

@@ -90,6 +90,7 @@ runInNewContext(readFileSync(process.argv[2], 'utf8'), {
     if (name === '@opencode/plugin/gui') return gui;
     if (name === 'solid-js') return solid;
     if (name === 'solid-js/web') return { template: () => () => undefined };
+
     throw new Error(`Unexpected runtime module: ${name}`);
   },
   setInterval(callback: () => void) {

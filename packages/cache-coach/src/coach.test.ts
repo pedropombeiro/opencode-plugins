@@ -386,6 +386,7 @@ describe('cache health', () => {
         at,
       );
     };
+
     const keys = (result: ReturnType<typeof send>) => (result?.tips ?? []).map((tip) => tip.key);
     return { coach, messages, send, keys };
   }
@@ -491,6 +492,7 @@ describe('cache health', () => {
         for (const tip of send(cold)?.tips ?? []) if (gate.take('one', tip)) titles.push(tip.title);
       return titles;
     };
+
     expect(delivered(0)).toEqual(['Cache reuse still low']);
     expect(delivered(100)).toEqual(['Cache reuse still low']);
   });

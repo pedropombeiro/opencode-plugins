@@ -26,6 +26,7 @@ async function ancestry(get: SessionGet, session: SessionRef): Promise<string[]>
     ids.push(parentID);
     parentID = (await get({ sessionID: parentID })).parentID;
   }
+
   return ids;
 }
 
@@ -35,6 +36,7 @@ function describe(action: OpenAction): string {
 
 function databaseOption(options: unknown): string | undefined {
   if (!options || typeof options !== 'object') return undefined;
+
   const value = (options as Record<string, unknown>)['database'];
   return typeof value === 'string' && value ? value : undefined;
 }
@@ -65,7 +67,7 @@ export default {
           },
           signal,
         );
-        return result as unknown as Record<string, unknown>;
+        return result;
       },
     });
 
@@ -104,6 +106,7 @@ export default {
           } catch {
             throw new Error(`Session ${targetID} was not found.`);
           }
+
           const reason = rejectReason(source, target);
           if (reason) throw new Error(reason);
 
@@ -115,7 +118,7 @@ export default {
             requestID,
             sourceSessionIDs,
             sessionID: target.id,
-            rootSessionID: targetSessionIDs[targetSessionIDs.length - 1]!,
+            rootSessionID: targetSessionIDs[targetSessionIDs.length - 1],
             root: !target.parentID,
             closeSource,
           });
@@ -127,6 +130,7 @@ export default {
                 `or run \`opencode --session ${target.id}\`.`,
             );
           }
+
           const title = target.title ? `"${target.title}" (${target.id})` : target.id;
           return { content: `Opened ${title}: the terminal ${describe(action)}.` };
         },

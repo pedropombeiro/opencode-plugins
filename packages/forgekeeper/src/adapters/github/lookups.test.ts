@@ -218,7 +218,7 @@ test('classifies PR targets separately from issues', () => {
 });
 
 test('requestStates and issueStates batch GitHub PR and issue numbers', async () => {
-  const seenVariables: Array<Record<string, string | number>> = [];
+  const seenVariables: Record<string, string | number>[] = [];
   const forge = new GitHubForge(async (_host, queryText, variables) => {
     seenVariables.push(variables);
     if (queryText.includes('pullRequest')) {
@@ -236,6 +236,7 @@ test('requestStates and issueStates batch GitHub PR and issue numbers', async ()
         },
       };
     }
+
     return {
       repository: {
         // Issue #10 was transferred to another repo with number 11 and closed; must NOT overwrite #11!
@@ -267,7 +268,7 @@ test('requestStates and issueStates batch GitHub PR and issue numbers', async ()
 
   // Splits chunks on request errors and preserves valid siblings when a single leaf fails,
   // while auth/rate-limit errors reject without splitting:
-  const splitVars: Array<Record<string, string | number>> = [];
+  const splitVars: Record<string, string | number>[] = [];
   const splitForge = new GitHubForge(async (_host, _query, variables) => {
     splitVars.push(variables);
     if ('n1' in variables) throw new ForgeError('request', 'Forbidden on one item');

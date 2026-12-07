@@ -23,8 +23,10 @@ const UNITS: Record<string, number> = {
 
 export function parseDuration(value: unknown): number | undefined {
   if (typeof value !== 'string') return undefined;
+
   const match = /^(\d+(?:\.\d+)?)\s*([a-z]+)$/i.exec(value.trim());
   if (!match) return undefined;
+
   const name = match[2].toLowerCase();
   const unit = UNITS[name] ?? UNITS[name.replace(/s$/, '')];
   const duration = unit === undefined ? undefined : Number(match[1]) * unit;
@@ -35,12 +37,14 @@ type Fields = { interval?: unknown; duration?: unknown };
 
 const fieldsOf = (value: unknown): Fields | undefined => {
   if (value === true) return {};
-  return value && typeof value === 'object' ? (value as Fields) : undefined;
+
+  return value && typeof value === 'object' ? value : undefined;
 };
 
 function resolveInterval(rawInterval: unknown, ttl: number | undefined): number | undefined {
   if (rawInterval === 'auto') return ttl && ttl * 0.9;
   if (rawInterval === undefined) return DEFAULT_WARMING.interval;
+
   return parseDuration(rawInterval);
 }
 
@@ -51,6 +55,7 @@ function schedule(fields: Fields, top: Fields, ttl: number | undefined): Warming
   const duration =
     rawDuration === undefined ? DEFAULT_WARMING.duration : parseDuration(rawDuration);
   if (!interval || !duration || interval >= duration) return undefined;
+
   return { interval, duration };
 }
 
@@ -63,10 +68,12 @@ export function resolveWarming(input: {
   const top = fieldsOf(input.top);
   const chosen = [input.model, input.provider, input.top].find((value) => value !== undefined);
   if (chosen === undefined || chosen === false) return undefined;
+
   const fields = fieldsOf(chosen);
   if (fields) {
     const resolved = schedule(fields, top ?? {}, input.ttl);
     if (resolved || chosen === input.top) return resolved;
   }
+
   return top ? schedule(top, {}, input.ttl) : undefined;
 }

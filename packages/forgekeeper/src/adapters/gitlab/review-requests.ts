@@ -51,6 +51,7 @@ const REMOVED = /\sand removed (?:review request for|approval)\b/;
 // other notes, such as a removed review request.
 export function requestedReviewers(body: string): string[] {
   if (!body.startsWith(REQUESTED)) return [];
+
   const requested = body.slice(REQUESTED.length).split(REMOVED)[0];
   return [...requested.matchAll(/@([A-Za-z0-9_][A-Za-z0-9_.-]*)/g)].map((match) =>
     match[1].replace(/\.+$/, '').toLowerCase(),
@@ -71,6 +72,7 @@ export function toRequest(
   if (!node.system || (action && action !== 'reviewer')) return undefined;
   if (!/^\d+$/.test(id) || !Number.isFinite(at)) return undefined;
   if (!requestedReviewers(node.body).includes(username.toLowerCase())) return undefined;
+
   return {
     id,
     order: Number(id),
@@ -91,8 +93,10 @@ export function toOutgoingRequest(
   if (!node.system || (action && action !== 'reviewer')) return undefined;
   if (!/^\d+$/.test(id) || !Number.isFinite(at)) return undefined;
   if (node.author?.id !== viewerID) return undefined;
+
   const reviewers = requestedReviewers(node.body);
   if (!reviewers.length) return undefined;
+
   return {
     order: Number(id),
     at,
@@ -134,6 +138,7 @@ export async function fetchReviewRequests(
       ...(outgoing.length ? { outgoing } : {}),
     };
   };
+
   for (let page = 0; page < MAX_ACTIVITY_PAGES; page++) {
     const variables: Record<string, string> = { project, iid };
     if (before) variables.before = before;
@@ -141,11 +146,14 @@ export async function fetchReviewRequests(
     viewer ??= data.currentUser ?? undefined;
     const connection = data.project?.mergeRequest?.notes;
     if (!connection) return page === 0 ? undefined : history(false);
+
     pages.push(connection.nodes);
     if (!connection.pageInfo.hasPreviousPage) return history(true);
+
     before = connection.pageInfo.startCursor ?? undefined;
     if (!before) return history(false);
   }
+
   // A full window is complete: older requests only date the previous one.
   return history(true);
 }

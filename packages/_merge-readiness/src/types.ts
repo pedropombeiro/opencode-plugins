@@ -225,9 +225,11 @@ export interface UnresolvedDiscussion {
 
 export function approversOf(request: ReviewRequest): ReviewerApproval[] {
   if (request.approvers) return request.approvers;
+
   if (request.forge === 'gitlab' && request.duoReviewState === 'APPROVED') {
     return [{ username: 'GitLabDuo', bot: true, automated: true }];
   }
+
   return [];
 }
 
@@ -240,17 +242,20 @@ export function changesRequestedState(request: ReviewRequest): boolean | undefin
 
 export function changeRequestersOf(request: ReviewRequest): ChangeRequester[] | undefined {
   if (request.state !== 'opened' || request.draft) return [];
+
   return request.changeRequesters;
 }
 
 export function changeRequestersComplete(request: ReviewRequest): boolean {
   if (request.state !== 'opened' || request.draft) return true;
   if (request.changeRequestersComplete !== undefined) return request.changeRequestersComplete;
+
   return request.changeRequesters !== undefined && request.reviewersComplete !== false;
 }
 
 export const approverKind = (approver: ReviewerApproval): 'automated' | 'bot' | 'human' => {
   if (approver.automated) return 'automated';
+
   return approver.bot ? 'bot' : 'human';
 };
 
@@ -259,6 +264,7 @@ export const humanize = (value: string) => value.toLowerCase().replace(/_/g, ' '
 
 export function awaitingText(reviewers: string[]): string {
   if (reviewers.length > 2) return `awaiting ${reviewers.length} reviewers`;
+
   return `awaiting ${reviewers.map((username) => `@${username}`).join(', ')}`;
 }
 
@@ -276,15 +282,19 @@ export function parseWebUrl(
   } catch {
     return undefined;
   }
+
   if (!['https:', 'http:'].includes(url.protocol)) return undefined;
+
   const match = url.pathname.match(pattern);
   if (!match) return undefined;
+
   let project: string;
   try {
     project = decodeURIComponent(match[1]);
   } catch {
     return undefined;
   }
+
   return {
     forge: kind,
     host: url.host.toLowerCase(),
@@ -421,7 +431,7 @@ export interface ReadinessFacts {
   approvalsSatisfied: TriState;
   changesRequested: TriState;
   awaitingReviewers: string[];
-  approvers: Array<{ username: string; kind: 'automated' | 'bot' | 'human'; id?: string }>;
+  approvers: { username: string; kind: 'automated' | 'bot' | 'human'; id?: string }[];
   // On GitHub, branch-protection required-check rules aren't available without
   // admin permissions, so any failed or still-running check in the commit rollup
   // is conservatively treated as blocking (`ci-failed`) or `waiting-on-ci`

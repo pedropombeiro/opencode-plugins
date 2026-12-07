@@ -51,9 +51,11 @@ function driver(health: Health = createHealth()) {
     if (finding) findings.push(finding);
     return finding;
   }
+
   const repeat = (times: number, value: Step) => {
     for (let index = 0; index < times; index += 1) step(value);
   };
+
   return { health, findings, step, repeat, now: () => clock };
 }
 
@@ -188,6 +190,7 @@ describe('createHealth', () => {
         tokens: { input: 1000, output: 500, reasoning: 0, cache: { read: 0, write: 100_000 } },
       });
     }
+
     const summary = health.summary('s');
     expect(summary).toMatchObject({ incidents: 1, open: 1, lost: 404_000 });
     expect(summary.extra).toBeCloseTo(4 * (0.63 - 0.0505), 4);
@@ -321,6 +324,7 @@ describe('createHealth', () => {
       step(cold);
       repeat(4, miss);
     }
+
     expect(health.summary('s')).toMatchObject({
       incidents,
       open: 1,

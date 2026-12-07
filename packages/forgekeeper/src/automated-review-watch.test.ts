@@ -189,7 +189,7 @@ describe('createAutomatedReviewWatcher', () => {
     now = () => 1_000,
     pending,
   }: Options = {}) {
-    const sent: Array<[string, string[]]> = [];
+    const sent: [string, string[]][] = [];
     // Stored deliveries, by notification key.
     const stored = new Map<string, PendingDelivery>(Object.entries(pending ?? {}));
     const errors: string[] = [];

@@ -1,5 +1,4 @@
-import { sanitizeRemote } from '../options.ts';
-import type { GitHubDestination, GitLabDestination } from '../options.ts';
+import { sanitizeRemote, type GitHubDestination, type GitLabDestination } from '../options.ts';
 import type { VentInput } from './types.ts';
 
 type IssueDestination = GitHubDestination | GitLabDestination;
@@ -15,12 +14,15 @@ export function repoScopeLabel(
   remote: string | undefined,
 ): string | undefined {
   if (!remote) return undefined;
+
   const values = destination.allowedLabelPrefixes?.['repo::'];
   if (!values) return undefined;
+
   const sanitized = sanitizeRemote(remote);
   const name = sanitized.slice(sanitized.lastIndexOf('/') + 1);
   if (!name) return undefined;
   if (!values.includes('*') && !values.includes(name)) return undefined;
+
   return `repo::${name}`;
 }
 
@@ -36,11 +38,13 @@ export function mergeLabels(
     seen.add(trimmed);
     merged.push(trimmed);
   }
+
   return merged;
 }
 
 function splitLabel(label: string, prefix: string): string | undefined {
   if (!label.startsWith(prefix)) return undefined;
+
   return label.slice(prefix.length);
 }
 
@@ -52,17 +56,20 @@ function isLabelAllowed(
   const always = destination.labels;
   if (always.includes(label)) return true;
   if (!allowed) return true;
+
   for (const [prefix, values] of Object.entries(allowed)) {
     const rest = splitLabel(label, prefix);
     if (rest === undefined || rest === '') continue;
     if (values.includes('*') || values.includes(rest)) return true;
   }
+
   return false;
 }
 
 function describeLabelScheme(destination: IssueDestination): string {
   const allowed = destination.allowedLabelPrefixes;
   if (!allowed || Object.keys(allowed).length === 0) return '';
+
   const entries = Object.entries(allowed).map(([prefix, values]) =>
     values.includes('*') ? prefix : `${prefix}<${values.join('|')}>`,
   );

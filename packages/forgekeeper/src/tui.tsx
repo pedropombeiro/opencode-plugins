@@ -80,6 +80,7 @@ type StatusDialogAction = 'close' | 'cleanup' | 'refresh';
 
 function branchLabel(repository: Repository): string {
   if (repository.branch === repository.sourceBranch) return repository.branch;
+
   return `${repository.branch} (pushes to ${repository.sourceBranch})`;
 }
 
@@ -104,14 +105,17 @@ function feedbackItemDescription(item: FeedbackItem): string {
   if (canReviewBlockingThreads(item)) {
     parts.unshift('Review blocking threads · Ctrl+A');
   }
+
   if (item.automation) {
     const reason = item.automation.reason ? `: ${item.automation.reason}` : '';
     parts.push(`${item.automation.state}${reason}`);
   }
+
   if (item.details?.length) {
     const extra = item.details.length > 1 ? ` (+${item.details.length - 1})` : '';
     parts.push(`${item.details[0]}${extra}`);
   }
+
   return parts.join(' · ');
 }
 
@@ -124,6 +128,7 @@ function emptyCleanupMessage(skippedErrors: number, forge?: ForgeKind): string {
   if (skippedErrors > 0) {
     return `No eligible sessions or worktrees found (${skippedErrors} skipped due to lookup errors).`;
   }
+
   return `No sessions with all ${requestPlural(forge)} merged or tracked issues closed, and no leftover Forgekeeper worktrees.`;
 }
 
@@ -132,6 +137,7 @@ function cleanupDialogTitle(skippedErrors: number, hasWorktrees = false): string
     ? 'Clean up finished sessions & worktrees'
     : 'Clean up finished sessions';
   if (skippedErrors > 0) return `${base} (${skippedErrors} skipped)`;
+
   return base;
 }
 
@@ -151,6 +157,7 @@ export default {
       failed: (directory, reason) => {
         if (directory !== feedbackDirectory()) return;
         if (reportedFeedbackErrors.get(directory) === reason) return;
+
         reportedFeedbackErrors.set(directory, reason);
         context.ui.toast.show({
           message: `Could not load review feedback: ${reason}`,
@@ -312,6 +319,7 @@ export default {
     // Commands explain why nothing happens when the place's server has status off.
     const statusOff = (place: Place) => {
       if (enabledFor(place.directory)) return false;
+
       context.ui.toast.show({
         message: `${requestNoun(sessionForge(place))} status is off in the plugin's options (status: false)`,
         variant: 'info',
@@ -454,6 +462,7 @@ export default {
         const value = props.snapshot.lookup;
         return value?.kind === 'found' ? value : undefined;
       };
+
       const noun = () => requestNoun(snapshotForge(props.snapshot, props.forge));
       return (
         <box gap={1} flexShrink={0}>
@@ -526,10 +535,12 @@ export default {
 
     function closeCleanedSessions(sessionIDs: readonly string[]) {
       if (!sessionIDs.length) return;
+
       const ids = new Set(sessionIDs);
       if (context.ui.tabs.enabled()) {
         for (const id of ids) context.ui.tabs.close(id);
       }
+
       const route = context.ui.router.current();
       if (route.type === 'session' && ids.has(route.sessionID)) {
         context.ui.router.navigate({ type: 'home' });
@@ -597,6 +608,7 @@ export default {
           },
         );
       }
+
       try {
         const archived: string[] = [];
         const alreadyArchived: string[] = [];
@@ -644,6 +656,7 @@ export default {
             }
           }
         }
+
         const result: CleanupResult = {
           archived,
           alreadyArchived,
@@ -671,12 +684,14 @@ export default {
             variant: 'info',
           });
         }
+
         if (result.failed.length > 0) {
           context.ui.toast.show({
             message: formatCleanupFailures(result.failed),
             variant: 'error',
           });
         }
+
         return result;
       } catch (error) {
         if (progressOpen) context.ui.dialog.clear();
@@ -702,6 +717,7 @@ export default {
         });
         return undefined;
       }
+
       if (removable.some(worktreeNeedsForceConfirm)) {
         const confirmed = await context.ui.dialog.select({
           title: formatWorktreeConfirmSummary(removable),
@@ -716,6 +732,7 @@ export default {
         });
         if (confirmed !== 'remove') return undefined;
       }
+
       try {
         const result = (await rpc.cleanupWorktrees(
           {
@@ -735,6 +752,7 @@ export default {
             }
           });
         }
+
         const allArchivedSessions = [...result.archivedSessions, ...clientArchived];
         closeCleanedSessions(allArchivedSessions);
         if (result.removed.length > 0) {
@@ -747,12 +765,14 @@ export default {
             variant: 'info',
           });
         }
+
         if (result.failed.length > 0) {
           context.ui.toast.show({
             message: formatWorktreeCleanupFailures(result.failed),
             variant: 'error',
           });
         }
+
         return { ...result, archivedSessions: allArchivedSessions };
       } catch (error) {
         context.ui.toast.show({
@@ -786,12 +806,15 @@ export default {
       const reload = () => {
         if (!snapshot().loading) void refresh(props.place);
       };
+
       const cleanSession = () => {
         if (!canCleanup() || cleaning()) return;
+
         setCleaning(true);
         context.ui.dialog.clear();
         void runSessionCleanup(props.place.directory, [props.place.key]);
       };
+
       const availableActions = createMemo<readonly StatusDialogAction[]>(() =>
         canCleanup() ? ['close', 'cleanup', 'refresh'] : ['close', 'refresh'],
       );
@@ -824,9 +847,11 @@ export default {
             break;
         }
       };
+
       const actionColor = (disabled: boolean, active: boolean) => {
         if (disabled) return context.theme.text.action.primary.disabled;
         if (active) return context.theme.text.action.primary.focused;
+
         return context.theme.text.muted;
       };
 
@@ -902,6 +927,7 @@ export default {
                     }}
                     onMouseUp={() => {
                       if (disabled()) return;
+
                       setActiveAction(action);
                       runDialogAction(action);
                     }}
@@ -920,6 +946,7 @@ export default {
 
     function showStatus(place = currentPlace()) {
       if (statusOff(place)) return;
+
       void refresh(place);
       void loadFeedback(place.directory);
       context.ui.dialog.set({ size: 'large', centered: true });
@@ -937,13 +964,16 @@ export default {
             variant: 'error',
           });
         }
+
         return;
       }
+
       const items = sortFeedbackItems(sessionItems(state, place.key || undefined));
       const readItems = items.filter((item) => item.read);
       const triggerAct = async (id: string, retry = false) => {
         const item = items.find((entry) => entry.id === id);
         if (!item || !canActOnFeedback(item)) return;
+
         const needsRetry =
           retry || item.automation?.state === 'completed' || item.automation?.state === 'failed';
         if (needsRetry) {
@@ -956,6 +986,7 @@ export default {
           });
           if (confirmed !== 'retry') return;
         }
+
         const threadReview = isMergeBlocked(item);
         context.ui.dialog.clear();
         context.ui.toast.show({
@@ -979,6 +1010,7 @@ export default {
             });
             return;
           }
+
           if (threadReview) {
             if (directory === feedbackDirectory()) void loadFeedback(directory);
             if (!context.ui.tabs.enabled() || !context.ui.tabs.focus(item.sessionID)) {
@@ -987,6 +1019,7 @@ export default {
           } else {
             void showFeedback();
           }
+
           context.ui.toast.show({
             message: threadReview
               ? 'Thread review submitted. Follow its progress in this session.'
@@ -1000,6 +1033,7 @@ export default {
           });
         }
       };
+
       const triggerSummarize = async (id: string) => {
         context.ui.dialog.clear();
         try {
@@ -1015,6 +1049,7 @@ export default {
           });
         }
       };
+
       const triggerAcknowledge = async (id: string) => {
         try {
           await rpc.acknowledgeFeedback({ id }, { location: { directory } });
@@ -1030,6 +1065,7 @@ export default {
           });
         }
       };
+
       const inboxForge =
         forgeScope(items.map((item) => parseReference(item.url)?.ref.forge)) ?? sessionForge(place);
       const allActionable = listAllowsAct(items);
@@ -1088,20 +1124,22 @@ export default {
             bind: 'ctrl+u',
             title: 'Mark all as read',
             selection: 'none',
-            onTrigger: async () => {
-              try {
-                await rpc.markFeedbackRead(
-                  { ids: items.map((item) => item.id) },
-                  { location: { directory } },
-                );
-                context.ui.dialog.clear();
-                void showFeedback();
-              } catch (error) {
-                context.ui.toast.show({
-                  message: `Could not mark feedback as read: ${errorMessage(error)}`,
-                  variant: 'error',
-                });
-              }
+            onTrigger: () => {
+              void (async () => {
+                try {
+                  await rpc.markFeedbackRead(
+                    { ids: items.map((item) => item.id) },
+                    { location: { directory } },
+                  );
+                  context.ui.dialog.clear();
+                  void showFeedback();
+                } catch (error) {
+                  context.ui.toast.show({
+                    message: `Could not mark feedback as read: ${errorMessage(error)}`,
+                    variant: 'error',
+                  });
+                }
+              })();
             },
           },
           ...(readItems.length > 0
@@ -1135,6 +1173,7 @@ export default {
                       void showFeedback();
                       return;
                     }
+
                     try {
                       await rpc.acknowledgeFeedback(
                         { ids: snapshotIDs },
@@ -1156,23 +1195,26 @@ export default {
             bind: 'ctrl+s',
             title: state.paused ? 'Enable feedback inbox' : 'Pause monitoring',
             selection: 'none',
-            onTrigger: async () => {
-              try {
-                await rpc.pauseFeedback({ paused: !state.paused }, { location: { directory } });
-                context.ui.dialog.clear();
-                void showFeedback();
-              } catch (error) {
-                context.ui.toast.show({
-                  message: `Could not update feedback monitoring: ${errorMessage(error)}`,
-                  variant: 'error',
-                });
-              }
+            onTrigger: () => {
+              void (async () => {
+                try {
+                  await rpc.pauseFeedback({ paused: !state.paused }, { location: { directory } });
+                  context.ui.dialog.clear();
+                  void showFeedback();
+                } catch (error) {
+                  context.ui.toast.show({
+                    message: `Could not update feedback monitoring: ${errorMessage(error)}`,
+                    variant: 'error',
+                  });
+                }
+              })();
             },
           },
         ],
       });
       const item = items.find((entry) => entry.id === selected);
       if (!item) return;
+
       const canReviewThreads = canReviewBlockingThreads(item);
       const reviewThreads = 'review-blocking-threads';
       const link = await context.ui.dialog.select({
@@ -1228,11 +1270,13 @@ export default {
     async function openRequest() {
       const place = currentPlace();
       if (statusOff(place)) return;
+
       let requests = requestsFor(place);
       if (requests.length === 0) {
         await refresh(place);
         requests = requestsFor(place);
       }
+
       if (requests.length === 0) {
         context.ui.toast.show({
           message: `No ${requestNoun(sessionForge(place))} for this session`,
@@ -1240,7 +1284,9 @@ export default {
         });
         return;
       }
+
       if (requests.length === 1) return openUrl(requests[0].url);
+
       const forge = forgeScope(requests.map((mr) => mr.forge));
       const url = await context.ui.dialog.select({
         title: `Open ${requestNoun(forge)}`,
@@ -1267,6 +1313,7 @@ export default {
     async function showCleanup(prefetched?: CleanupScanResult, targetDirectory?: string) {
       const directory = targetDirectory ?? currentPlace().directory;
       if (statusOff({ directory, key: HOME })) return;
+
       activeCleanupScan?.abort();
       let scan = prefetched;
       if (!scan) {
@@ -1304,6 +1351,7 @@ export default {
           offProgress();
           if (activeCleanupScan === controller) activeCleanupScan = undefined;
           if (controller.signal.aborted) return;
+
           transitioning = true;
           if (progressOpen) context.ui.dialog.clear();
           context.ui.toast.show({
@@ -1312,9 +1360,11 @@ export default {
           });
           return;
         }
+
         offProgress();
         if (activeCleanupScan === controller) activeCleanupScan = undefined;
         if (controller.signal.aborted) return;
+
         if (!scan.enabled) {
           transitioning = true;
           if (progressOpen) context.ui.dialog.clear();
@@ -1324,6 +1374,7 @@ export default {
           });
           return;
         }
+
         if (!scan.candidates.length && !(scan.worktrees?.length ?? 0)) {
           transitioning = true;
           if (progressOpen) context.ui.dialog.clear();
@@ -1333,10 +1384,12 @@ export default {
           });
           return;
         }
+
         transitioning = true;
       } else if (!scan.candidates.length && !(scan.worktrees?.length ?? 0)) {
         return;
       }
+
       const worktrees = scan.worktrees ?? [];
       const removableWorktrees = worktrees.filter((item) => item.removable);
       const openTabIDs = new Set(
@@ -1350,8 +1403,10 @@ export default {
       const sessionOptionCategory = (sessionDirectory: string): string | undefined => {
         if (multiWorktree) return worktreeLabel(sessionDirectory);
         if (hasWorktrees) return 'Finished sessions';
+
         return undefined;
       };
+
       const sessionOptions = scan.candidates.map((candidate) => {
         const category = sessionOptionCategory(candidate.directory);
         return {
@@ -1374,6 +1429,7 @@ export default {
           void showCleanup(next, directory);
         }
       };
+
       const actions = [
         ...(scan.candidates.length > 0
           ? [
@@ -1422,16 +1478,20 @@ export default {
               const sessionID = selectedValue.slice('session:'.length);
               context.ui.dialog.clear();
               if (context.ui.tabs.enabled() && context.ui.tabs.focus(sessionID)) return;
+
               context.ui.router.navigate({ type: 'session', sessionID });
               return;
             }
+
             if (selectedValue.startsWith('worktree:')) {
               const dir = selectedValue.slice('worktree:'.length);
               const target = worktrees.find((item) => item.directory === dir);
               const sessionID = target?.extraSessions[0]?.sessionID ?? target?.linkedSessionIDs[0];
               if (!sessionID) return;
+
               context.ui.dialog.clear();
               if (context.ui.tabs.enabled() && context.ui.tabs.focus(sessionID)) return;
+
               context.ui.router.navigate({ type: 'session', sessionID });
             }
           },
@@ -1452,6 +1512,7 @@ export default {
         actions,
       });
       if (!selected) return;
+
       if (selected.startsWith('session:')) {
         const sessionID = selected.slice('session:'.length);
         const result = await runSessionCleanup(directory, [sessionID]);
@@ -1459,12 +1520,15 @@ export default {
         if (doneIDs.length > 0) {
           reopenIfRemaining(applySessionCleanupToScan(scan, doneIDs, result?.sweptWorktrees));
         }
+
         return;
       }
+
       if (selected.startsWith('worktree:')) {
         const dir = selected.slice('worktree:'.length);
         const target = worktrees.find((item) => item.directory === dir);
         if (!target) return;
+
         const result = await runWorktreeCleanup(directory, [target]);
         const next = result
           ? applyWorktreeCleanupToScan(scan, result.removed, result.archivedSessions)

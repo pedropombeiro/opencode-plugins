@@ -175,6 +175,7 @@ describe('failed-job automation', () => {
       f.setItems([second]);
       expect(await f.automation.selectAutomatic(second)).toBe(true);
     };
+
     f.setItems([first]);
     await f.automation.selectAutomatic(first);
     await f.settled();
@@ -199,8 +200,10 @@ describe('failed-job automation', () => {
         f.setItems([second]);
         await f.automation.selectAutomatic(second);
       }
+
       return start(record, expected);
     };
+
     f.setItems([first]);
     await f.automation.selectAutomatic(first);
     await f.settled();

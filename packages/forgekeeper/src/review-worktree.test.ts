@@ -114,6 +114,7 @@ async function running(claims: ReturnType<typeof createReviewClaims>, batch = 'b
     await claims.records.save(queued);
     expect(await claims.records.start({ ...queued, state: 'running' }, queued)).toBe(true);
   }
+
   return held;
 }
 
@@ -122,7 +123,7 @@ function fixture(sessions: Record<string, DirectorySession[]> = {}) {
   const claims = createReviewClaims(':memory:');
   const created: string[] = [];
   const removed: string[] = [];
-  const removedCalls: Array<{ directory: string; force: boolean }> = [];
+  const removedCalls: { directory: string; force: boolean }[] = [];
   let failCreate = false;
   let beforeCreate: (name: string) => Promise<void> | void = () => {};
   const deps: WorktreeDependencies = {
@@ -247,6 +248,7 @@ test('the local provider recovers a session created before its ID was saved and 
     record = next;
     return record;
   };
+
   try {
     await expect(make().provision(record, update)).rejects.toThrow('Interrupted');
     expect(record.execution!.state.sessionCreating).toBe(true);
@@ -522,6 +524,7 @@ describe('prepareWorktree', () => {
       if (directory === existing) writeFileSync(join(existing, 'file'), 'theirs\n');
       return acquire(directory, holder);
     };
+
     const placement = await prepareWorktree(f.deps, await request(), await f.lock());
     expect(placement.directory).not.toBe(existing);
     expect(await f.claims.locks.read(existing)).toBeUndefined();
@@ -785,6 +788,7 @@ describe('sweepWorktrees', () => {
       f.created.push(directory);
       return directory;
     };
+
     const intent = (name: string, creation?: string) => ({
       key: `intent:${name}`,
       name,

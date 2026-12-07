@@ -31,6 +31,7 @@ describe('GitLabForge.findByNumber', () => {
             },
           };
         }
+
         return {
           p0: {
             mergeRequest: node({
@@ -79,6 +80,7 @@ describe('GitLabForge.findByNumber', () => {
             },
           };
         }
+
         return {
           p0: {
             mergeRequest: node({
@@ -106,6 +108,7 @@ describe('GitLabForge.findByNumber', () => {
           if (required === undefined) throw new Error('Policy unavailable');
           return { project: { onlyAllowMergeIfAllDiscussionsAreResolved: required } };
         }
+
         return {
           p0: {
             mergeRequest: node({
@@ -144,6 +147,7 @@ describe('GitLabForge.findByNumber', () => {
           },
         };
       };
+
       const mr = await new GitLabForge(graphql).findByNumber(projects, '1');
       expect(mr?.duoReviewState).toBe(reviewState ?? undefined);
     },
@@ -563,6 +567,7 @@ describe('GitLabForge.findByNumber', () => {
         p1: { mergeRequest: node({ iid: '42', title: 'Security fix' }) },
       };
     };
+
     const mr = await new GitLabForge(graphql).findByNumber(projects, '42');
     expect(seen).toEqual({ iid: '42', p0: 'group/project', p1: 'security/project' });
     expect(mr).toMatchObject({ iid: '42', title: 'Title', state: 'merged' });
@@ -576,6 +581,7 @@ describe('GitLabForge.findByNumber', () => {
       if (query.includes('approvedAt')) {
         throw new Error("Field 'approvedAt' doesn't exist on type 'UserMergeRequestInteraction'");
       }
+
       return {
         p0: {
           mergeRequest: node({
@@ -593,6 +599,7 @@ describe('GitLabForge.findByNumber', () => {
         },
       };
     };
+
     const first = await new GitLabForge(graphql, shared).findByNumber(projects, '1');
     expect(first?.approvers).toEqual([
       { id: 'gid://gitlab/User/9', username: 'GitLabDuo', bot: true, automated: true },
@@ -632,6 +639,7 @@ describe('GitLabForge.findByNumber', () => {
           },
         };
       }
+
       if (query.includes('approvedBy(first: 100, after: $after)')) {
         expect(variables.after).toBe('c-app-1');
         return {
@@ -645,6 +653,7 @@ describe('GitLabForge.findByNumber', () => {
           },
         };
       }
+
       return {
         p0: {
           mergeRequest: node({
@@ -668,6 +677,7 @@ describe('GitLabForge.findByNumber', () => {
         },
       };
     };
+
     const mr = await new GitLabForge(graphql).findByNumber(projects, '1');
     expect(mr?.reviewersComplete).toBe(true);
     expect(mr?.approvalsComplete).toBe(true);
@@ -702,11 +712,12 @@ describe('GitLabForge.findByNumber', () => {
   });
 
   test('markReady runs mergeRequestSetDraft with draft: false and surfaces errors', async () => {
-    const calls: Array<{ query: string; variables: Record<string, string> }> = [];
+    const calls: { query: string; variables: Record<string, string> }[] = [];
     const graphql: GraphQL = async (_host, query, variables) => {
       calls.push({ query, variables });
       return { mergeRequestSetDraft: { mergeRequest: { draft: false }, errors: [] } };
     };
+
     await new GitLabForge(graphql).markReady({
       forge: 'gitlab',
       host: 'gitlab.com',
@@ -788,6 +799,7 @@ describe('GitLabForge.findByNumber', () => {
         },
       };
     };
+
     const mr = await new GitLabForge(graphql).findByNumber(projects, '1');
     expect(mr).toMatchObject({
       approvalsRequired: 2,
@@ -898,6 +910,7 @@ describe('GitLabForge.findByNumber', () => {
           },
         };
       };
+
       const approvedAt = new Set<string>();
       const extended = new Set<string>();
       const first = await new GitLabForge(graphql, approvedAt, extended).findByNumber(
@@ -931,6 +944,7 @@ describe('GitLabForge.findByNumber', () => {
       if (query.includes('mergeTrainCar')) throw error;
       return { p0: { mergeRequest: node({}) } };
     };
+
     const lookup = new GitLabForge(graphql).findByNumber(projects, '1');
     if (retry) expect(await lookup).toMatchObject({ iid: '1' });
     else await expect(lookup).rejects.toBe(error);

@@ -16,6 +16,7 @@ describe('createTitleLookups', () => {
         }),
       };
     };
+
     const ref: ReviewRef = {
       forge: 'github',
       host: 'github.example.com',

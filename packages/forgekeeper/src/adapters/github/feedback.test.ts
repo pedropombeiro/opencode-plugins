@@ -200,21 +200,23 @@ describe('fetchComments', () => {
   });
 
   test('queries by owner, repository, and number', async () => {
-    const calls: Array<Record<string, string | number>> = [];
+    const calls: Record<string, string | number>[] = [];
     const graphql: GraphQL = async (_host, _query, variables) => {
       calls.push(variables);
       return reply({});
     };
+
     await fetchComments(graphql, 'github.com', 'o/r', '7');
     expect(calls).toHaveLength(3);
     for (const variables of calls) expect(variables).toEqual({ owner: 'o', repo: 'r', number: 7 });
   });
 
   test('pages each list backwards and returns its items oldest first', async () => {
-    const calls: Array<Record<string, string | number>> = [];
+    const calls: Record<string, string | number>[] = [];
     const graphql: GraphQL = async (_host, query, variables) => {
       calls.push(variables);
       if (!query.includes('comments(last: 100, before')) return reply({});
+
       return variables.before
         ? reply({
             comments: connection([
@@ -232,6 +234,7 @@ describe('fetchComments', () => {
             ),
           });
     };
+
     const snapshot = await fetchComments(graphql, 'github.com', 'o/r', '1');
     expect(snapshot?.complete).toBe(true);
     expect(snapshot?.comments.map((comment) => comment.id)).toEqual([
@@ -255,6 +258,7 @@ describe('fetchComments', () => {
     const counts = { comments: 0 };
     const graphql: GraphQL = async (_host, query) => {
       if (!query.includes('comments(last: 100, before')) return reply({});
+
       counts.comments++;
       return reply({
         comments: connection(
@@ -267,6 +271,7 @@ describe('fetchComments', () => {
         ),
       });
     };
+
     const snapshot = await fetchComments(graphql, 'github.com', 'o/r', '1');
     expect(counts.comments).toBe(MAX_COMMENT_PAGES);
     expect(snapshot?.complete).toBe(true);
@@ -327,6 +332,7 @@ describe('fetchComments with long threads', () => {
     const snapshot = await fetchComments(
       async (_host, query, variables) => {
         if (!query.includes('reviewThreads(last')) return reply({});
+
         const index = Number(variables.before ?? 0);
         return reply({
           reviewThreads: connection(
@@ -360,7 +366,7 @@ describe('fetchComments with long threads', () => {
   const at = (minute: number) => `2026-10-09T10:${String(minute).padStart(2, '0')}:00Z`;
 
   test('reads the older comments of a thread that has more than a page', async () => {
-    const calls: Array<Record<string, string | number>> = [];
+    const calls: Record<string, string | number>[] = [];
     const graphql: GraphQL = async (_host, query, variables) => {
       if (query.includes('node(id')) {
         calls.push(variables);
@@ -373,6 +379,7 @@ describe('fetchComments with long threads', () => {
           },
         };
       }
+
       return reply({
         reviewThreads: connection([
           thread(
@@ -383,6 +390,7 @@ describe('fetchComments with long threads', () => {
         ]),
       });
     };
+
     const snapshot = await fetchComments(graphql, 'github.com', 'o/r', '1');
     expect(snapshot?.complete).toBe(true);
     expect(snapshot?.comments.map((comment) => comment.id)).toEqual([
@@ -432,12 +440,14 @@ describe('fetchComments with long threads', () => {
           },
         };
       }
+
       return reply({
         reviewThreads: connection([
           thread([inline('RC_new', { publishedAt: at(50) })], false, 't'),
         ]),
       });
     };
+
     const snapshot = await fetchComments(graphql, 'github.com', 'o/r', '1');
     expect(older).toBe(MAX_COMMENT_PAGES - 1);
     expect(snapshot?.complete).toBe(true);
@@ -580,6 +590,7 @@ describe('fetchDetails', () => {
         ],
       };
     };
+
     const details = await fetchDetails(transport, 'github.com', [
       'PRRC_1',
       'IC_2',

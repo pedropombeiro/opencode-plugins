@@ -93,6 +93,7 @@ export default {
           if (typeof raw !== 'string' || !raw.trim()) {
             throw new Error('Provide a `title` string for the session.');
           }
+
           const title = raw.replace(/\s+/g, ' ').trim();
           await ctx.session.update({ sessionID, title });
           return { content: `Session title: ${title}` };
@@ -103,6 +104,7 @@ export default {
     const contextHook = await ctx.session.hook('context', async (event) => {
       try {
         if (!(await ownsSession(event.sessionID))) return;
+
         event.system.push({ type: 'text', text: VENT_GUIDANCE });
       } catch {
         // Ignore session lookup errors during context assembly

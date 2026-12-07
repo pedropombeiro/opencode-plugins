@@ -365,6 +365,7 @@ describe('feedback inbox', () => {
       const { delivery } = await inbox.record(update(id));
       await expect(delivery).rejects.toThrow('unavailable');
     }
+
     expect(state?.items.map((item) => item.id)).toEqual(['dismissed', 'kept']);
     await inbox.acknowledge('dismissed');
     fail = false;

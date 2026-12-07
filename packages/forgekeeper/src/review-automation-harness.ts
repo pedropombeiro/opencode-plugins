@@ -60,6 +60,7 @@ export function fixture(overrides: Partial<AutomationHost> = {}) {
     list: async () => [...records.values()].map((record) => structuredClone(record)),
     save: async (record, expected) => {
       if (JSON.stringify(records.get(record.batch)) !== JSON.stringify(expected)) return false;
+
       records.set(record.batch, structuredClone(record));
       return true;
     },
@@ -69,6 +70,7 @@ export function fixture(overrides: Partial<AutomationHost> = {}) {
         claims.has(record.item.url)
       )
         return false;
+
       claims.set(record.item.url, {
         batch: record.batch,
         messageID: record.messageID!,
@@ -79,6 +81,7 @@ export function fixture(overrides: Partial<AutomationHost> = {}) {
     },
     finish: async (record, expected) => {
       if (JSON.stringify(records.get(record.batch)) !== JSON.stringify(expected)) return false;
+
       records.set(record.batch, structuredClone(record));
       const claim = claims.get(record.item.url);
       if (claim?.batch === record.batch && claim.messageID === record.messageID)
@@ -107,6 +110,7 @@ export function fixture(overrides: Partial<AutomationHost> = {}) {
     claim: {
       acquire: async (claimUrl, value) => {
         if (claims.has(claimUrl)) return false;
+
         claims.set(claimUrl, value);
         return true;
       },
@@ -185,7 +189,7 @@ export function worktreeFixture(
 ) {
   const waited: string[] = [];
   const submitted: AutomationRecord[] = [];
-  const notices: Array<[string, AutomationState]> = [];
+  const notices: [string, AutomationState][] = [];
   const f: ReturnType<typeof fixture> = fixture({
     validate: async () => ({ placement: 'environment', rules: [rule] }),
     wait: async (sessionID) => void waited.push(sessionID),
@@ -320,7 +324,7 @@ export interface HostFixtureOptions {
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
   // The pages of sessions that listing the project returns.
-  pages?: Array<Array<Record<string, unknown>>>;
+  pages?: Record<string, unknown>[][];
   // Transcripts by session ID, for `ctx.session.context`.
   transcripts?: Record<string, Message[]>;
   // What `git status --short` reports in the worktree.
@@ -348,6 +352,7 @@ const worktreeExec = (async (_file: string, args: string[]) => {
         break;
     }
   }
+
   return {
     code: ['symbolic-ref', 'rev-parse', 'status'].includes(args[0]) ? 0 : 1,
     stderr: '',
@@ -391,7 +396,7 @@ export function hostFixture(options: HostFixtureOptions = {}) {
   } as unknown as AutomationDependencies;
   const pages = options.pages ?? [[]];
   const listed: unknown[] = [];
-  const synthetic: Array<Record<string, unknown>> = [];
+  const synthetic: Record<string, unknown>[] = [];
   const cleanedUp: string[][] = [];
   const ctx = {
     location: { directory: '/repo', project: { id: 'project' } },
@@ -426,6 +431,7 @@ export function hostFixture(options: HostFixtureOptions = {}) {
         if (archived !== undefined) {
           session.time = { ...session.time, ...(archived ? { archived: 1 } : {}) };
         }
+
         return session;
       },
       context: async ({ sessionID }: { sessionID: string }) =>

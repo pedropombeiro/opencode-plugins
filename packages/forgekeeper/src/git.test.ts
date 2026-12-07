@@ -114,6 +114,7 @@ describe('resolveRepository', () => {
       const lookup = await resolveRepository(fakeGit({ ...base, [REFS]: refs }), '/repo', onGitLab);
       return lookup.kind === 'repository' && lookup.repository.sourceBranch;
     };
+
     // Like `push.default=simple` with an upstream branch of another name.
     expect(await branch('origin\0\0origin\0refs/heads/remote-feature')).toBe('remote-feature');
     // An upstream on another remote isn't where the branch pushes.

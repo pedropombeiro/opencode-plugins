@@ -12,7 +12,6 @@ import {
   toOptions,
   withTitleMatches,
   type Alert,
-  type PromptRequest,
 } from './present.ts';
 import { openRequested } from './route.ts';
 import { SessionSearchRpc, type OpenRequest, type SearchRequest } from './rpc.ts';
@@ -57,14 +56,17 @@ export default {
       let preview: Result | undefined;
       const close = () => {
         if (!open) return;
+
         open = false;
         stop();
         context.ui.dialog.clear();
       };
+
       lifetime.signal.addEventListener('abort', close, { once: true });
       void titles.then(
         (found) => {
           if (!open || complete || !found.sessions.length) return;
+
           preview = found;
           setKept(found.sessions.length);
           setResult(found);
@@ -75,12 +77,14 @@ export default {
         .then(
           (found) => {
             if (!open) return;
+
             complete = true;
             setResult(preview ? withTitleMatches(found, preview) : found);
             setSearching(false);
           },
           (error) => {
             if (!open) return;
+
             failed(error);
             setFailure(true);
             setSearching(false);
@@ -112,15 +116,18 @@ export default {
             {
               bind: 'ctrl+s',
               title: 'Summarize here',
-              onTrigger: async (value: string) => {
-                const session = find(value);
-                if (!session) return;
-                context.ui.dialog.clear();
-                toast(
-                  await summarize(query, session, context.ui.router.current(), (request) =>
-                    context.client.session.prompt(request as PromptRequest),
-                  ),
-                );
+              onTrigger: (value: string) => {
+                void (async () => {
+                  const session = find(value);
+                  if (!session) return;
+
+                  context.ui.dialog.clear();
+                  toast(
+                    await summarize(query, session, context.ui.router.current(), (request) =>
+                      context.client.session.prompt(request),
+                    ),
+                  );
+                })();
               },
             },
           ],
@@ -130,8 +137,10 @@ export default {
         open = false;
         stop();
       }
+
       const session = id ? find(id) : undefined;
       if (!session) return undefined;
+
       const project = session.project_id
         ? context.data.project?.get(session.project_id)
         : undefined;
@@ -174,7 +183,9 @@ export default {
       } finally {
         cancel.abort();
       }
+
       if (!alert || lifetime.signal.aborted) return;
+
       const dismiss = () => context.ui.dialog.clear();
       lifetime.signal.addEventListener('abort', dismiss, { once: true });
       try {
@@ -209,6 +220,7 @@ export default {
       const request = event.data as unknown as OpenRequest;
       const action = openRequested(context.ui, request);
       if (!action) return;
+
       const target = event.location ?? context.location ?? context.data.location.default();
       void rpc
         .handled({ requestID: request.requestID, action }, { location: target })

@@ -76,20 +76,26 @@ export async function resolvePreparation(
     const promptIndex = messages.findLastIndex((message) => message.id === input.id);
     return { record, compacted: false, messages, promptIndex };
   }
+
   if (input || !messages.some((message) => message.type === 'compaction')) return undefined;
+
   const active = (await claims.records.list()).filter((record) => {
     if (runnerOf(record) !== sessionID) return false;
     if (record.ended) return false;
+
     const boundAt = boundAtOf(record);
     if (boundAt === undefined) return false;
+
     const eligibleState =
       record.state === 'running' || (record.state === 'failed' && record.startedAt !== undefined);
     if (!eligibleState) return false;
+
     return messages.some(
       (message) => message.type === 'compaction' && message.time.created >= boundAt,
     );
   });
   if (!active.length) return undefined;
+
   const idle = (await ctx.session.get({ sessionID })).time.idle;
   const candidates = active.filter((record) => idle === undefined || idle < boundAtOf(record)!);
   if (candidates.length > 1)
@@ -206,11 +212,13 @@ export async function authorizeApprovalContinuation(
     if (!request || request.state !== 'opened') throw new Error('The PR/MR is no longer open.');
     return;
   }
+
   if (!isApproval(record.item)) {
     const refusal = modelRefusal(record.models, requested, 'inspect');
     if (refusal) throw new Error(refusal);
     return;
   }
+
   if (record.ended || record.state !== 'running')
     throw new Error('Approval follow-up is no longer active.');
   const session = await host.ctx.session.get({ sessionID: record.item.sessionID });
@@ -257,6 +265,7 @@ function hasTurnEndedSincePrompt(
   promptCreated: number | undefined,
 ): boolean {
   if (afterPrompt.some((message) => message.type === 'idle')) return true;
+
   return sessionIdle !== undefined && promptCreated !== undefined && sessionIdle >= promptCreated;
 }
 
@@ -269,6 +278,7 @@ export async function readApprovalStatus(
     if (signal?.aborted || host.env.signal.aborted || host.env.closing())
       throw new Error('Approval follow-up was cancelled.');
   };
+
   checkAborted();
   const record = await storedPreparation(host.ctx, host.claims, sessionID);
   if (!isRunningAttempt(record) || !isApprovalFollowUp(record.item))
@@ -303,6 +313,7 @@ export async function readApprovalStatus(
   ) {
     await host.save({ ...latest, readiness: nextReadiness }, latest).catch(() => {});
   }
+
   return JSON.stringify(
     discussionsResult ? { ...data, discussionsComplete: discussionsResult.complete } : data,
   );
@@ -317,6 +328,7 @@ export async function markApprovalReady(
     if (signal?.aborted || host.env.signal.aborted || host.env.closing())
       throw new Error('Approval follow-up was cancelled.');
   };
+
   const verifyTurn = async (expected?: AutomationRecord) => {
     checkAborted();
     if (!invocation.messageID || !invocation.callID)
@@ -359,6 +371,7 @@ export async function markApprovalReady(
       throw new Error('The review automation rule is no longer enabled.');
     return { record, ref };
   };
+
   const verifyLivePolicy = async (record: AutomationRecord, ref: ReviewRef) => {
     const policy = await resolvePolicy(
       host.deps,
@@ -387,6 +400,7 @@ export async function markApprovalReady(
       const refusal = modelRefusal(effectiveModels, currentModel, 'inspect');
       if (refusal) throw new Error(refusal);
     }
+
     const statusApprovers = approversOf(current.request).length
       ? approversOf(current.request)
       : current.approvers;
@@ -396,12 +410,14 @@ export async function markApprovalReady(
         `Readiness status changed since it was last inspected; refusing to mark the PR/MR ready. Call ${APPROVAL_STATUS_TOOL} and re-evaluate the updated status before retrying:\n${JSON.stringify(approvalStatusData(current.request, statusApprovers))}`,
       );
     }
+
     return current;
   };
 
   const initial = await verifyTurn();
   const before = await verifyLivePolicy(initial.record, initial.ref);
   if (!before.request.draft) return `${before.request.url} is already marked ready for review.`;
+
   checkAborted();
   await host.ctx.permission.assert({
     sessionID,
@@ -423,6 +439,7 @@ export async function markApprovalReady(
   const afterTurn = await verifyTurn(initial.record);
   const after = await verifyLivePolicy(afterTurn.record, afterTurn.ref);
   if (!after.request.draft) return `${after.request.url} is already marked ready for review.`;
+
   checkAborted();
   const forge = host.deps.forges.forHost(afterTurn.ref.host, host.directory);
   if (!forge?.markReady) throw new Error('This forge does not support marking PRs/MRs ready.');
@@ -447,6 +464,7 @@ export async function resolveApprovalDiscussion(
     if (signal?.aborted || host.env.signal.aborted || host.env.closing())
       throw new Error('Merge-unblock follow-up was cancelled.');
   };
+
   const verifyTurn = async (expected?: AutomationRecord) => {
     checkAborted();
     if (!invocation.messageID || !invocation.callID)
@@ -507,6 +525,7 @@ export async function resolveApprovalDiscussion(
     const live = await forge.discussion(ref, thread);
     checkAborted();
     if (live === 'resolved') return { request: policy.request, forge, resolved: true };
+
     if (
       policy.request.headSha !== reviewed.head ||
       mergeBlockedReason(policy.request) !== 'threads'
@@ -523,6 +542,7 @@ export async function resolveApprovalDiscussion(
   const before = await verifyLiveDiscussion(initial.record, initial.ref);
   if (before.resolved)
     return `Discussion ${discussionID} is already resolved on ${before.request.url}.`;
+
   checkAborted();
   await host.ctx.permission.assert({
     sessionID,
@@ -543,6 +563,7 @@ export async function resolveApprovalDiscussion(
   const after = await verifyLiveDiscussion(afterTurn.record, afterTurn.ref);
   if (after.resolved)
     return `Discussion ${discussionID} is already resolved on ${after.request.url}.`;
+
   checkAborted();
   await after.forge.resolveDiscussion!(afterTurn.ref, discussionID, {
     beforeMutate: async () => {

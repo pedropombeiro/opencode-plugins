@@ -54,6 +54,7 @@ async function withCrossProcessLock<T>(
       } finally {
         await handle.close();
       }
+
       break;
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
@@ -66,6 +67,7 @@ async function withCrossProcessLock<T>(
       } catch {
         // Wait before retrying if the lock was concurrently removed or unreadable.
       }
+
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
   }
@@ -119,6 +121,7 @@ export function parseMarkdownSections(content: string): MarkdownSection[] {
 
   const closeCurrent = (endLine: number) => {
     if (currentStart < 0) return;
+
     sections.push({
       id: `line:${currentStart + 1}`,
       title: currentTitle,
@@ -134,20 +137,21 @@ export function parseMarkdownSections(content: string): MarkdownSection[] {
   };
 
   for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i]!;
+    const line = lines[i];
 
     if (fenceChar) {
       if (new RegExp(`^[ ]{0,3}${fenceChar}{${fenceLength},}[ \\t]*$`).test(line)) {
         fenceChar = undefined;
         fenceLength = 0;
       }
+
       continue;
     }
 
     const openFence = line.match(/^[ ]{0,3}(`{3,}|~{3,})(.*)$/);
-    if (openFence && (openFence[1]![0] !== '`' || !openFence[2]!.includes('`'))) {
-      fenceChar = openFence[1]![0] as '`' | '~';
-      fenceLength = openFence[1]!.length;
+    if (openFence && (openFence[1][0] !== '`' || !openFence[2].includes('`'))) {
+      fenceChar = openFence[1][0] as '`' | '~';
+      fenceLength = openFence[1].length;
       continue;
     }
 

@@ -94,6 +94,7 @@ function needsMarksUpdate(
   marks: TitleMarks,
 ): boolean {
   if (targets.length === 0 && retired.length === 0 && !prefix) return false;
+
   return targetsPrefix(targets, retired, marks) !== prefix;
 }
 
@@ -108,12 +109,14 @@ function sameChecked(
   const leftKeys = left ? Object.keys(left) : [];
   const rightKeys = right ? Object.keys(right) : [];
   if (leftKeys.length !== rightKeys.length) return false;
+
   return leftKeys.every((key) => left?.[key] === right?.[key]);
 }
 
 function canonicalTargetKey(url: string): string {
   const parsed = parseReference(url);
   if (!parsed) return url;
+
   return JSON.stringify([
     parsed.issue,
     parsed.ref.forge,
@@ -126,14 +129,16 @@ function canonicalTargetKey(url: string): string {
 function hasPendingLifecycle(
   url: string,
   lifecyclePrefix: string,
-  issueRecords: Array<{ key: string; value: unknown }> | undefined,
-  lifecycleRecords: Array<{ key: string; value: unknown }> | undefined,
+  issueRecords: { key: string; value: unknown }[] | undefined,
+  lifecycleRecords: { key: string; value: unknown }[] | undefined,
 ): boolean {
   if (issueRecords === undefined || lifecycleRecords === undefined) return true;
+
   for (const { value } of issueRecords) {
     const record = value as { pending?: unknown; merge?: unknown } | undefined;
     if (record?.pending || record?.merge) return true;
   }
+
   const targetKey = canonicalTargetKey(url);
   for (const { key, value } of lifecycleRecords) {
     const record = value as { url?: string; state?: string; pending?: unknown[] } | undefined;
@@ -146,10 +151,12 @@ function hasPendingLifecycle(
         continue;
       }
     }
+
     if (canonicalTargetKey(recordUrl) !== targetKey) continue;
     if (Array.isArray(record.pending) && record.pending.length > 0) return true;
     if (record.state !== 'merged' && record.state !== 'closed') return true;
   }
+
   return false;
 }
 
@@ -180,7 +187,9 @@ async function loadCandidates(
           liveIDs.add(session.id);
           if (isOwnedLiveRoot(session, deps.directory)) liveSessions.push(session);
         }
+
         if (deps.isClosing()) return undefined;
+
         const next = page.cursor?.next;
         if (!next) break;
         page = await deps.listSessions({ cursor: next, limit: 200 });
@@ -193,6 +202,7 @@ async function loadCandidates(
     const loaded = await mapLimit(liveSessions, CONCURRENCY, async (session) => {
       if (deps.isClosing()) return undefined;
       if (marksMatch && isRecentlyChecked(checked[session.id], now, cooldownMs)) return undefined;
+
       let stored: StoredSessionRecord | undefined;
       try {
         stored = (await deps.storage.get(`sessions/${session.id}`)) as
@@ -201,7 +211,9 @@ async function loadCandidates(
         hadError = true;
         return undefined;
       }
+
       if (!stored) return undefined;
+
       return {
         sessionID: session.id,
         session,
@@ -217,17 +229,19 @@ async function loadCandidates(
     };
   }
 
-  let records: Array<{ key: string; value: unknown }>;
+  let records: { key: string; value: unknown }[];
   try {
     records = await scanAll(deps.storage, 'sessions/');
   } catch {
     return undefined;
   }
+
   if (deps.isClosing()) return undefined;
 
   let hadError = false;
   const loaded = await mapLimit(records, CONCURRENCY, async ({ key, value }) => {
     if (deps.isClosing()) return undefined;
+
     const sessionID = key.slice('sessions/'.length);
     const stored = value as StoredSessionRecord | undefined;
     const targets = Array.isArray(stored?.targets) ? stored.targets : [];
@@ -247,7 +261,9 @@ async function loadCandidates(
       hadError = true;
       return undefined;
     }
+
     if (!isOwnedLiveRoot(session, deps.directory)) return undefined;
+
     return {
       sessionID,
       session,
@@ -274,6 +290,7 @@ export async function runStartupSweep(deps: StartupSweepDependencies): Promise<v
   } catch {
     return;
   }
+
   if (deps.isClosing()) return;
 
   if (previous?.marks) deps.onPreviousMarks?.(previous.marks);
@@ -304,6 +321,7 @@ export async function runStartupSweep(deps: StartupSweepDependencies): Promise<v
     );
     await mapLimit(toRename, CONCURRENCY, async (candidate) => {
       if (deps.isClosing()) return;
+
       try {
         await deps.updateTitle(candidate.sessionID);
       } catch {
@@ -311,6 +329,7 @@ export async function runStartupSweep(deps: StartupSweepDependencies): Promise<v
       }
     });
   }
+
   if (deps.isClosing()) return;
 
   // Phase 2: batch-check active targets against the forge and retire closed ones.
@@ -348,6 +367,7 @@ export async function runStartupSweep(deps: StartupSweepDependencies): Promise<v
         selectedUrls.add(target.url);
         batchTargets.push(target);
       }
+
       if (selectedUrls.size >= maxTargets) break;
     }
 
@@ -377,10 +397,12 @@ export async function runStartupSweep(deps: StartupSweepDependencies): Promise<v
           inboxReady = false;
         }
       }
+
       if (deps.isClosing()) return;
 
       await mapLimit(selected, CONCURRENCY, async (candidate) => {
         if (deps.isClosing()) return;
+
         const hasUnchecked = candidate.targets.some((target) => uncheckedSet.has(target.url));
         const candidateClosed = candidate.targets.filter((target) => closedSet.has(target.url));
         const retirable = new Set<string>();
@@ -392,8 +414,8 @@ export async function runStartupSweep(deps: StartupSweepDependencies): Promise<v
           } else {
             const encodedSessionID = encodeURIComponent(candidate.sessionID);
             const lifecyclePrefix = `status/lifecycle/${encodedSessionID}/`;
-            let issueRecords: Array<{ key: string; value: unknown }> | undefined;
-            let lifecycleRecords: Array<{ key: string; value: unknown }> | undefined;
+            let issueRecords: { key: string; value: unknown }[] | undefined;
+            let lifecycleRecords: { key: string; value: unknown }[] | undefined;
             try {
               [issueRecords, lifecycleRecords] = await Promise.all([
                 scanAll(deps.storage, `status/issues/${encodedSessionID}/`),
@@ -403,6 +425,7 @@ export async function runStartupSweep(deps: StartupSweepDependencies): Promise<v
               issueRecords = undefined;
               lifecycleRecords = undefined;
             }
+
             for (const target of candidateClosed) {
               if (
                 inboxKeys.has(`${candidate.sessionID}\0${canonicalTargetKey(target.url)}`) ||
@@ -411,6 +434,7 @@ export async function runStartupSweep(deps: StartupSweepDependencies): Promise<v
                 deferred = true;
                 continue;
               }
+
               retirable.add(target.url);
             }
           }
@@ -434,6 +458,7 @@ export async function runStartupSweep(deps: StartupSweepDependencies): Promise<v
       });
     }
   }
+
   if (deps.isClosing()) return;
 
   const nextMarks = marksMatch || !renameFailed ? deps.marks : previous?.marks;

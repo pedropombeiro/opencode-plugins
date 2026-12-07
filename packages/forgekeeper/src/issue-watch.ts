@@ -22,6 +22,7 @@ export function issueProblems(
   issueLabel?: string,
 ): IssueProblem[] {
   if (!issue.open) return [];
+
   const problems: IssueProblem[] = [];
 
   if (issue.forge === 'github') {
@@ -31,6 +32,7 @@ export function issueProblems(
         text: `All PRs this session tracks for ${issueLabel ?? 'this issue'} have merged, but the issue is still open`,
       });
     }
+
     return problems;
   }
 
@@ -67,6 +69,7 @@ export function issueProblems(
     )
       problems.push({ id: `label:${name}`, text: `no ${name} label (${available.join(', ')})` });
   }
+
   if (!issue.milestone && issue.hasActiveMilestones)
     problems.push({ id: 'milestone', text: 'no milestone' });
   return problems;

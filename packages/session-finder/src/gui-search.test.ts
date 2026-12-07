@@ -51,12 +51,12 @@ test('shows title matches while searching, then keeps them first in the full res
   await Promise.resolve();
   expect(calls[0]).toMatchObject({ query: 'term', limit: 30 });
   expect(calls[1]).toMatchObject({ query: 'term', limit: 30, titles: true });
-  calls[1]!.complete(result('title'));
+  calls[1].complete(result('title'));
   await Bun.sleep(0);
   expect(states.at(-1)).toMatchObject({ searching: true, titleCount: 1 });
   expect(states.at(-1)?.result?.sessions.map(({ id }) => id)).toEqual(['title']);
 
-  calls[0]!.complete(result('message', 'title'));
+  calls[0].complete(result('message', 'title'));
   await pending;
   expect(states.at(-1)).toMatchObject({ searching: false, titleCount: 1 });
   expect(states.at(-1)?.result?.sessions.map(({ id }) => id)).toEqual(['title', 'message']);
@@ -69,15 +69,15 @@ test('cancels both search requests and ignores late responses', async () => {
   const fresh = search.run('new');
   await Promise.resolve();
   expect(calls.slice(0, 2).map(({ signal }) => signal.aborted)).toEqual([true, true]);
-  calls[1]!.complete(result('old title'));
-  calls[0]!.complete(result('old message'));
+  calls[1].complete(result('old title'));
+  calls[0].complete(result('old message'));
   await stale;
   expect(states.at(-1)).toEqual({ query: 'new', titleCount: 0, searching: true });
 
   search.cancel();
   expect(calls.slice(2).map(({ signal }) => signal.aborted)).toEqual([true, true]);
-  calls[2]!.fail(new Error('aborted'));
-  calls[3]!.complete(result('new title'));
+  calls[2].fail(new Error('aborted'));
+  calls[3].complete(result('new title'));
   await fresh;
   expect(states).toHaveLength(2);
 });
@@ -86,9 +86,9 @@ test('shows the RPC error without dropping available title matches', async () =>
   const { search, states, calls } = setup();
   const pending = search.run('term');
   await Promise.resolve();
-  calls[1]!.complete(result('title'));
+  calls[1].complete(result('title'));
   await Bun.sleep(0);
-  calls[0]!.fail({ type: 'rpc.internal', message: 'Search database unavailable' });
+  calls[0].fail({ type: 'rpc.internal', message: 'Search database unavailable' });
   await pending;
   expect(states.at(-1)).toMatchObject({
     searching: false,

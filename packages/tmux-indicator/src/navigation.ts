@@ -1,6 +1,6 @@
 import { once } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
-import { createServer, type ServerResponse } from 'node:http';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -26,7 +26,7 @@ export async function createNavigation(
 ) {
   const folder = mkdtempSync(join(tmpdir(), 'oc-tmux-'));
   const socket = join(folder, 's');
-  const server = createServer(async (request, response) => {
+  const handleRequest = async (request: IncomingMessage, response: ServerResponse) => {
     response.setHeader('Content-Type', 'application/json');
     const url = request.url ?? '';
 
@@ -48,11 +48,13 @@ export async function createNavigation(
         sendJson(response, 405, false);
         return;
       }
+
       const rawID = url.slice('/open/'.length);
       if (!SESSION_ID_PATTERN.test(rawID)) {
         sendJson(response, 400, false);
         return;
       }
+
       try {
         if (options?.open) {
           const outcome = await options.open(rawID);
@@ -68,11 +70,13 @@ export async function createNavigation(
               return;
           }
         }
+
         const selected = (await select(rawID)) === true;
         sendJson(response, selected ? 200 : 502, selected);
       } catch {
         sendJson(response, 502, false);
       }
+
       return;
     }
 
@@ -81,12 +85,17 @@ export async function createNavigation(
       sendJson(response, 404, false);
       return;
     }
+
     try {
       const selected = (await select(sessionID)) === true;
       sendJson(response, selected ? 200 : 502, selected);
     } catch {
       sendJson(response, 502, false);
     }
+  };
+
+  const server = createServer((request, response) => {
+    void handleRequest(request, response);
   });
   const cleanup = () => rmSync(folder, { recursive: true, force: true });
   try {
@@ -96,6 +105,7 @@ export async function createNavigation(
     cleanup();
     throw error;
   }
+
   server.unref();
   process.once('exit', cleanup);
   return {

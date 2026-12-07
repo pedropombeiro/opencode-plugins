@@ -22,13 +22,7 @@ import {
   isJobFailure,
   sameUpdate,
 } from './job-investigation';
-import {
-  freshPresence,
-  linkedOwner,
-  placeholderMessageID,
-  presenceKey,
-  type DirectorySession,
-} from './linked-session';
+import { freshPresence, linkedOwner, placeholderMessageID, presenceKey } from './linked-session';
 import { createLocalEnvironment, localRunnerOf as runnerOf } from './local-automation-environment';
 import type { AutomationRule } from './options';
 import {
@@ -167,13 +161,11 @@ export async function findAssociatedRootSessions(
       if (env.missingSession(error)) continue;
       throw error;
     }
-    if (
-      !session.parentID &&
-      session.time.archived === undefined &&
-      !linkedOwner(session as DirectorySession)
-    )
+
+    if (!session.parentID && session.time.archived === undefined && !linkedOwner(session))
       ids.add(sessionID);
   }
+
   return [...ids];
 }
 
@@ -197,12 +189,14 @@ export async function transcriptOutcome(
     const idle = (await ctx.session.get({ sessionID })).time.idle;
     return idle === undefined || idle < input.time.created ? 'running' : 'unknown';
   };
+
   const index = messages.findIndex((message) => message.id === claim.messageID);
   if (index >= 0) {
     for (const message of messages.slice(index + 1)) {
       if (isTurnInput(message)) return steered(message);
       if (message.type === 'idle') return message.outcome === 'succeeded' ? 'completed' : 'failed';
     }
+
     const session = await ctx.session.get({ sessionID });
     if (
       session.time.idle !== undefined &&
@@ -210,10 +204,13 @@ export async function transcriptOutcome(
       session.outcome
     )
       return session.outcome === 'succeeded' ? 'completed' : 'failed';
+
     return 'running';
   }
+
   const startedAt = attempt?.startedAt;
   if (startedAt === undefined) return 'pending';
+
   // Input during the attempt's turn makes it uncertain. Input after its
   // recorded end starts a later turn.
   const ended = attempt!.ended;
@@ -225,9 +222,11 @@ export async function transcriptOutcome(
   );
   if (input) return ended ? 'unknown' : steered(input);
   if (ended) return ended.outcome === 'succeeded' ? 'completed' : 'failed';
+
   const session = await ctx.session.get({ sessionID });
   // Not idle since the attempt started, so its turn is still going.
   if (session.time.idle === undefined || session.time.idle < startedAt) return 'running';
+
   // The turn ended, but its end isn't recorded yet, or was missed.
   return 'pending';
 }
@@ -246,6 +245,7 @@ export function createAutomationHost(
     if (env.closing()) throw new Error('The plugin stopped');
     return claims.records.save(record, expected);
   };
+
   const associations = (url: string) => findAssociatedRootSessions(ctx, env, url);
   const exists = async (sessionID: string) => {
     try {
@@ -253,9 +253,11 @@ export function createAutomationHost(
       return true;
     } catch (error) {
       if (env.missingSession(error)) return false;
+
       throw error;
     }
   };
+
   const findings = (
     item: FeedbackItem,
     reviewers: readonly string[] | undefined,
@@ -273,11 +275,13 @@ export function createAutomationHost(
     agent?: string;
   }): Promise<ModelRef | undefined> => {
     if (session.model) return session.model;
+
     const agent = session.agent
       ? (await ctx.agent.get({ agentID: session.agent })).data.model
       : undefined;
     return agent ?? (await ctx.model.default()).data ?? undefined;
   };
+
   const model = async (sessionID: string) => {
     const found = await modelOf(await ctx.session.get({ sessionID }));
     return found ? modelKey(found) : undefined;
@@ -290,6 +294,7 @@ export function createAutomationHost(
   ) {
     const ref = parseUrl(record.item.url);
     if (!ref) return;
+
     for (const project of record.downstreamProjects ?? []) {
       const allowed = investigationModels(configured, downstreamRef(ref, project));
       if (allowed && !allowed.includes(requested))
@@ -327,11 +332,13 @@ export function createAutomationHost(
       if (!environmentExecution(rules, policy.ref, item)) throw new Ineligible(mismatch);
       placement = 'environment';
     }
+
     // An investigation changes nothing, so a read-only agent may run it.
     if (session.agent === 'plan' && !isJobFailure(item))
       throw new Ineligible('Switch the owning session to a coding agent before acting on feedback');
     return { placement, rules };
   }
+
   const validate = (item: FeedbackItem, automatic: boolean) =>
     validateWith(item, automatic, env.rules);
 
@@ -357,6 +364,7 @@ export function createAutomationHost(
       if (env.missingSession(error)) throw canceled();
       throw error;
     }
+
     if (owner.time.archived !== undefined || owner.location.directory !== ownerDirectory)
       throw canceled();
     const stored = (await ctx.storage.get(`sessions/${item.sessionID}`)) as
@@ -406,6 +414,7 @@ export function createAutomationHost(
         },
         admit: async () => {},
       };
+
     if (execution.stage !== 'submitting') throw new Error('Review automation is no longer running');
     return environmentProvider(environments, record).startContext(record as LinkedRecord);
   }
@@ -460,6 +469,7 @@ export function createAutomationHost(
       const action = job ? 'investigating failed jobs for' : 'preparing review fixes for';
       return `Forgekeeper: ${action} ${label}`;
     }
+
     const kind = job ? 'failed-job investigation' : 'review preparation';
     return `Forgekeeper: ${kind} ${state} for ${label}`;
   }
@@ -479,11 +489,14 @@ export function createAutomationHost(
         ...details,
       ];
     }
+
     const suffix = reason ? ` ${reason}` : '';
     return [`Forgekeeper's linked session for ${url} ended: ${state}.${suffix}`, ...details];
   }
+
   async function notify(record: AutomationRecord, phase: 'started' | 'ended') {
     if (!record.execution) return;
+
     const provider = environmentProvider(environments, record);
     const owner = await ctx.session
       .get({ sessionID: record.item.sessionID })
@@ -505,6 +518,7 @@ export function createAutomationHost(
       const description = linkedNotifyDescription(phase, job, label, record.state);
       await env.relay(record.item.sessionID, description, lines.join('\n\n'), true);
     }
+
     if (phase === 'ended' && record.state === 'completed' && provider.archive) {
       const archived = await provider.archive(record).catch(() => undefined);
       if (typeof archived === 'string') {
@@ -558,11 +572,13 @@ export function createAutomationHost(
     ((ms: number) =>
       new Promise<void>((resolve) => {
         if (env.signal.aborted) return resolve();
+
         const finish = () => {
           clearTimeout(timer);
           env.signal.removeEventListener('abort', finish);
           resolve();
         };
+
         const timer = setTimeout(finish, ms);
         timer.unref?.();
         env.signal.addEventListener('abort', finish, { once: true });
@@ -602,6 +618,7 @@ export function createAutomationHost(
         const provider = environmentProvider(environments, record);
         await provider.finalize?.(record).catch(() => {});
       }
+
       return claims.records.finish(record, expected);
     },
     async status(item, record) {
@@ -616,6 +633,7 @@ export function createAutomationHost(
       // A failed-job batch's status goes to the update that replaced its own.
       const current = (await env.inbox.list()).items.find((entry) => sameUpdate(entry, item));
       if (!current || sameStatus(current.automation, status)) return;
+
       await env.inbox.automation(current.id, status);
     },
     inbox: env.inbox.list,
@@ -629,6 +647,7 @@ export function createAutomationHost(
       const failures = await readFailures(deps, directory, item);
       const ref = parseUrl(item.url);
       if (ref?.forge !== 'gitlab') return failures;
+
       let selected: Promise<string | undefined> | undefined;
       return {
         ...failures,
@@ -641,6 +660,7 @@ export function createAutomationHost(
           async (project) => {
             const allowed = investigationModels(env.rules, downstreamRef(ref, project));
             if (!allowed) return true;
+
             const requested = await (selected ??= model(item.sessionID).catch(() => undefined));
             return requested !== undefined && allowed.includes(requested);
           },
@@ -744,6 +764,7 @@ export function createAutomationHost(
             await sleep(RECHECK_INTERVAL);
             continue;
           }
+
           const configured = await start.rules();
           if (!ref || (!current.manual && !investigatesJobs(configured, ref)))
             throw new Error('The failed-job automation rule is no longer enabled');
@@ -766,12 +787,15 @@ export function createAutomationHost(
           }
         }
       }
+
       if (isApproval(record.item)) {
         return authorizeApprovalStart(approvalTurnHost, start, record, ref, requested);
       }
+
       if (isMergeBlocked(record.item)) {
         return authorizeUnblockStart(approvalTurnHost, start, record, ref);
       }
+
       const configured = await start.rules();
       if (!ref || (!record.manual && automationReviewers(configured, ref).length === 0))
         throw new Error('The review automation rule is no longer enabled');
@@ -838,8 +862,10 @@ export function createAutomationHost(
           if (record.execution?.ownerDirectory === directory) records.push(record);
           continue;
         }
+
         if (session.location.directory === directory) records.push(record);
       }
+
       return records;
     },
 
@@ -852,7 +878,9 @@ export function createAutomationHost(
     // Inspects leftover Forgekeeper worktrees across providers for `/forge-cleanup`.
     async inspectWorktrees() {
       const results = await Promise.all(
-        environments.providers.map((provider) => provider.inspectWorktrees?.() ?? []),
+        environments.providers.map((provider) =>
+          Promise.resolve(provider.inspectWorktrees?.() ?? []),
+        ),
       );
       return results.flat();
     },
@@ -863,7 +891,7 @@ export function createAutomationHost(
       const archivedSessions: string[] = [];
       const needsClientArchive: string[] = [];
       const sessionDirectories: Record<string, string> = {};
-      const failed: Array<{ directory: string; reason: string }> = [];
+      const failed: { directory: string; reason: string }[] = [];
       for (const provider of environments.providers) {
         if (!provider.removeWorktrees) continue;
         const result = await provider.removeWorktrees(directories);
@@ -873,6 +901,7 @@ export function createAutomationHost(
         if (result.sessionDirectories) Object.assign(sessionDirectories, result.sessionDirectories);
         failed.push(...result.failed);
       }
+
       return {
         removed,
         archivedSessions,
@@ -895,6 +924,7 @@ export function createAutomationHost(
       current?: AutomationRecord,
     ) {
       if (!Array.isArray(event.messages)) return;
+
       const linkedTask = (record: AutomationRecord | undefined) =>
         record?.execution?.stage === 'submitting' &&
         record.startedAt !== undefined &&
@@ -913,24 +943,25 @@ export function createAutomationHost(
         const fromMetadata = message.metadata?.messageID;
         if (typeof fromMetadata === 'string' && preparationBatch(fromMetadata)) return fromMetadata;
         if (typeof message.id === 'string' && preparationBatch(message.id)) return message.id;
+
         return undefined;
       };
-      const textOf = (parts: Array<{ text?: unknown }>) =>
+
+      const textOf = (parts: { text?: unknown }[]) =>
         parts.map((part) => (typeof part?.text === 'string' ? part.text : '')).join('\n');
       let restored = false;
       const injected = new Set<string>();
       // User messages without a prompt's message ID, such as a text
       // compaction's checkpoint, which keeps recent prompts only as text.
-      const unmatched: Array<{ parts: Array<{ type?: unknown; text?: unknown }>; text: string }> =
-        [];
-      for (const message of event.messages as Array<{
+      const unmatched: { parts: { type?: unknown; text?: unknown }[]; text: string }[] = [];
+      for (const message of event.messages as {
         id?: unknown;
         role?: unknown;
         content?: unknown;
         metadata?: Record<string, unknown>;
-      }>) {
+      }[]) {
         if (message?.role !== 'user' || !Array.isArray(message.content)) continue;
-        const text = textOf(message.content as Array<{ text?: unknown }>);
+        const text = textOf(message.content as { text?: unknown }[]);
         const placeholderID = placeholderMessageID(text);
         if (placeholderID) {
           const batch = preparationBatch(placeholderID);
@@ -942,13 +973,15 @@ export function createAutomationHost(
           if (record!.messageID === current?.messageID) restored = true;
           continue;
         }
-        const parts = message.content as Array<{ type?: unknown; text?: unknown }>;
+
+        const parts = message.content as { type?: unknown; text?: unknown }[];
         const messageID = directMessageID(message);
         const batch = messageID && preparationBatch(messageID);
         if (!batch) {
           unmatched.push({ parts, text });
           continue;
         }
+
         const record = messageID === current?.messageID ? current : await read(batch);
         const payload = record?.messageID === messageID ? directPayload(record) : undefined;
         if (!payload) continue;
@@ -956,6 +989,7 @@ export function createAutomationHost(
         injected.add(messageID);
         if (record!.messageID === current?.messageID) restored = true;
       }
+
       // Finds each started attempt's prompt by its visible text, and adds
       // its payload after the message that holds it, once per request.
       const retained = unmatched.length
@@ -978,6 +1012,7 @@ export function createAutomationHost(
           if (record.messageID === current?.messageID) restored = true;
         }
       }
+
       const prompt = linkedTask(current) ?? directPayload(current);
       if (prompt && !restored)
         event.messages.unshift({

@@ -67,6 +67,7 @@ export interface SearchState {
 export function stateTitle(state: SearchState) {
   const title = searchTitle(state);
   if (!state.searching) return title;
+
   const spinner =
     state.frame === undefined ? '⋯' : SPINNER_FRAMES[state.frame % SPINNER_FRAMES.length];
   return `${spinner} ${title}`;
@@ -78,6 +79,7 @@ function searchTitle(state: SearchState) {
   if (result?.sessions.length) return dialogTitle(result, state.searching);
   if (state.searching) return `Searching sessions for "${query}"…`;
   if (state.failed) return `Session search failed for "${query}"`;
+
   return result ? noMatches(result) : `No sessions matched "${query}".`;
 }
 
@@ -146,6 +148,7 @@ export function toOptions(
       ...toOptions(sessions.slice(kept), 0, formatPath),
     ];
   }
+
   const current = sessions.filter((session) => session.same_project === true);
   const other = sessions.filter((session) => session.same_project !== true);
   return [...current, ...other].map((session) => {
@@ -153,6 +156,7 @@ export function toOptions(
     if (session.same_project !== true && session.directory) {
       details.push(formatDirectory(session.directory, formatPath));
     }
+
     if (session.archived) details.push('archived');
     const excerpt = session.matches[0]?.excerpt;
     if (excerpt) details.push(clip(excerpt));
@@ -170,6 +174,7 @@ type Searchable = { title: string; category?: string };
 export function filterOptions<T extends Searchable>(query: string, options: readonly T[]): T[] {
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (!terms.length) return [...options];
+
   return options.filter((option) => {
     const text = `${option.title} ${option.category ?? ''}`.toLowerCase();
     return terms.every((term) => text.includes(term));
@@ -196,6 +201,7 @@ export function openSession(
       message: location ? `${location}\n\n${reopen}` : reopen,
     };
   }
+
   if (ui.tabs.enabled() && !session.parent_id) ui.tabs.focus(session.id);
   else ui.router.navigate({ type: 'session', sessionID: session.id });
 }
@@ -224,6 +230,7 @@ export async function summarize(
   if (route.type !== 'session' || !route.sessionID) {
     return { message: 'Open a session to summarize a search result in it', variant: 'warning' };
   }
+
   try {
     await prompt({
       sessionID: route.sessionID,

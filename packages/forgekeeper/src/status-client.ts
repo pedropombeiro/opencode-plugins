@@ -75,6 +75,7 @@ export function createStatusClient(options: StatusClientOptions) {
       const id = placeID({ directory, key });
       snapshots.set(id, { ...(snapshots.get(id) ?? {}), loading: false, error: failure });
     }
+
     options.onChange();
   }
 
@@ -95,6 +96,7 @@ export function createStatusClient(options: StatusClientOptions) {
 
   async function renew(directory: string) {
     if (disposed) return;
+
     const timer = retries.get(directory);
     if (timer !== undefined) clearTimer(timer);
     retries.delete(directory);
@@ -106,15 +108,18 @@ export function createStatusClient(options: StatusClientOptions) {
         ...(visible?.directory === directory ? { visible: visible.key } : {}),
       });
       if (disposed) return;
+
       failures.delete(directory);
       enabled.set(directory, result.enabled);
       if (result.forge) forges.set(directory, result.forge);
       for (const [key, snapshot] of Object.entries(result.statuses)) {
         if (isShown({ directory, key })) apply({ directory, key }, snapshot);
       }
+
       options.onChange();
     } catch (error) {
       if (disposed) return;
+
       unavailable(directory, error);
       retryLater(directory);
     }
@@ -125,6 +130,7 @@ export function createStatusClient(options: StatusClientOptions) {
   const due = new Set<string>();
   function renewSoon(directory: string) {
     if (due.has(directory)) return;
+
     due.add(directory);
     defer(() => {
       due.delete(directory);
@@ -149,6 +155,7 @@ export function createStatusClient(options: StatusClientOptions) {
           renewSoon(directory);
         }
       }
+
       const keys = shown.get(place.directory) ?? new Set<string>();
       shown.set(place.directory, keys);
       keys.add(place.key);
@@ -166,12 +173,14 @@ export function createStatusClient(options: StatusClientOptions) {
       try {
         const result = await options.refresh(place.directory, place.key);
         if (disposed) return;
+
         enabled.set(place.directory, result.enabled);
         if (result.forge) forges.set(place.directory, result.forge);
         apply(place, result.snapshot);
         options.onChange();
       } catch (error) {
         if (disposed) return;
+
         unavailable(place.directory, error);
       }
     },
@@ -182,6 +191,7 @@ export function createStatusClient(options: StatusClientOptions) {
     // A `status` event from a directory's server.
     receive(directory: string, key: string, snapshot: Snapshot) {
       if (!isShown({ directory, key })) return;
+
       apply({ directory, key }, snapshot);
       options.onChange();
     },

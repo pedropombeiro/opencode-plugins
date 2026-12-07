@@ -33,13 +33,7 @@ import { FETCH_INTERVAL } from './human-review-watch';
 import { belongsToTargets, issueKeyOf, relatedTargets } from './issue-notifications';
 import { investigatesJobs, isJobFailure } from './job-investigation';
 import { createLifecycleNotifications } from './lifecycle-notifications';
-import {
-  linkedOwner,
-  PRESENCE_INTERVAL,
-  presenceKey,
-  type DirectorySession,
-  type Presence,
-} from './linked-session';
+import { linkedOwner, PRESENCE_INTERVAL, presenceKey, type Presence } from './linked-session';
 import { locate } from './locate';
 import type { MonitoringStatus } from './monitoring-status';
 import type { StatusOptions } from './options';
@@ -157,6 +151,7 @@ export async function setupStatus(
     ttl: (snapshot) => (snapshot?.complete ? FETCH_INTERVAL : 0),
     classify: (snapshot) => {
       if (!snapshot) return 'unavailable';
+
       return snapshot.complete ? 'usable' : 'incomplete';
     },
   });
@@ -165,6 +160,7 @@ export async function setupStatus(
     ttl: (history) => (history?.complete ? REQUEST_INTERVAL : 0),
     classify: (history) => {
       if (!history) return 'unavailable';
+
       return history.complete ? 'usable' : 'incomplete';
     },
   });
@@ -188,6 +184,7 @@ export async function setupStatus(
         ? deps.forges.forHost(ref.host, directory)
         : undefined;
     if (!forge?.issue) return Promise.resolve(undefined);
+
     return issueCache.get(requestKey(ref), () => forge.issue!(ref));
   };
 
@@ -212,6 +209,7 @@ export async function setupStatus(
       const found =
         lookup?.kind === 'found' ? lookup.requests.find((entry) => entry.url === url) : undefined;
       if (found) return found;
+
       const ref = parseUrl(url);
       return ref ? statusCache.peek(requestKey(ref)) : undefined;
     },
@@ -233,6 +231,7 @@ export async function setupStatus(
     });
   const notifyFeedbackChanged = (state: InboxState, inboxChanged = false) => {
     if (closing || !host.feedbackChanged) return;
+
     const decorated = decorateInbox(state);
     let changed = false;
     const signatures = new Map<string, string>();
@@ -247,7 +246,9 @@ export async function setupStatus(
         changed = true;
       }
     }
+
     if (!inboxChanged && !changed) return;
+
     lastNotified.clear();
     for (const [id, signature] of signatures) lastNotified.set(id, signature);
     host.feedbackChanged();
@@ -259,16 +260,19 @@ export async function setupStatus(
       if (isApproval(item)) {
         if (item.automation) return item.automation.state !== 'skipped';
         if (!mayAutomateApproval(item)) return false;
+
         const checked = await revalidateApproval(item, {
           checkWatch: true,
           shareBatch: true,
           stashForNotify: true,
         });
         if (checked.state !== 'valid') return true;
+
         const selected = await automation.selectAutomatic(checked.item);
         if (!selected) approvalRevalidator.stashFreshSelection(item, checked.fresh);
         return selected;
       }
+
       return automation.selectAutomatic(item);
     },
     read: async () =>
@@ -293,6 +297,7 @@ export async function setupStatus(
                 shareBatch: true,
               });
               if (checked.state === 'stale' || checked.state === 'unwatched') return;
+
               if (checked.state === 'defer')
                 throw new Error('Approval status is incomplete; will retry');
               if (
@@ -300,8 +305,10 @@ export async function setupStatus(
                 (await summaries.deliver(checked.item)) === 'passive'
               )
                 return 'passive';
+
               return;
             }
+
             if ((await summaries.deliver(item)) === 'passive') return 'passive';
           },
           enabled: (item) =>
@@ -339,13 +346,16 @@ export async function setupStatus(
       session = await ctx.session.get({ sessionID: item.sessionID });
     } catch (error) {
       if (missingSession(error)) return false;
+
       throw error;
     }
+
     if (!session || session.time?.archived !== undefined) return false;
     if (session.location.directory !== directory) return false;
     // A linked session runs turns for its owner, which gets the updates.
-    if (linkedOwner(session as DirectorySession)) return false;
+    if (linkedOwner(session)) return false;
     if (settled(item)) return false;
+
     const targets = (await host.state(item.sessionID)).targets;
     if (closing) throw new Error('The plugin stopped');
     return includesRequest(targets, item.url);
@@ -366,6 +376,7 @@ export async function setupStatus(
   // snapshot doesn't list, such as one outside its window, isn't resolved.
   function clearResolved(url: string, snapshot: FeedbackSnapshot | undefined) {
     if (closing || !snapshot?.complete) return;
+
     void inbox
       .prune(resolvedFeedback(url, snapshot))
       .then((state) => notifyFeedbackChanged(state))
@@ -380,6 +391,7 @@ export async function setupStatus(
   function clearStale(sessionID: string, snapshot: Snapshot) {
     if (closing || sessionID === HOME || foreign.has(sessionID)) return;
     if (snapshot.loading || snapshot.fetchedAt === undefined || !snapshot.lookup) return;
+
     const closed = closedFeedback(snapshot.lookup);
     void inbox
       .prune(
@@ -397,6 +409,7 @@ export async function setupStatus(
   let writes = Promise.resolve();
   const write = (task: () => Promise<void>) => {
     if (closed) return;
+
     writes = writes
       .then(task)
       .catch((error) => reportOnce('storage', 'Could not store review state', error));
@@ -408,6 +421,7 @@ export async function setupStatus(
   // as deliveries that cleanup stopped, don't.
   const notice = (value: Notice) => {
     if (closed || (closing && value.variant === 'error')) return;
+
     host.notice(value);
   };
 
@@ -416,6 +430,7 @@ export async function setupStatus(
 
   function markForeign(sessionID: string) {
     if (foreign.has(sessionID)) return;
+
     foreign.add(sessionID);
     reviews.forget(sessionID);
     invalidate(sessionID);
@@ -425,6 +440,7 @@ export async function setupStatus(
   const reported = new Set<string>();
   const reportOnce = (kind: string, prefix: string, error: unknown) => {
     if (reported.has(kind)) return;
+
     reported.add(kind);
     const reason = error instanceof Error ? error.message : String(error);
     notice({ message: `${prefix}: ${reason}`, variant: 'error' });
@@ -476,7 +492,9 @@ export async function setupStatus(
       markForeign(sessionID);
       return [];
     }
+
     if (session.time?.archived !== undefined) return [];
+
     if ((await inbox.list()).paused) throw new Error('Feedback monitoring is paused');
     if (closing) throw new Error('The plugin stopped');
     return requests.filter((request) => isTarget(sessionID, request.url));
@@ -493,6 +511,7 @@ export async function setupStatus(
       )
     )
       return;
+
     const reason = error instanceof Error ? error.message : String(error);
     notice({
       sessionID,
@@ -542,16 +561,19 @@ export async function setupStatus(
     directory,
     changed(url) {
       if (closing || feedbackEvents.has(url)) return;
+
       feedbackEvents.set(
         url,
         setTimeout(() => {
           feedbackEvents.delete(url);
           if (closing) return;
+
           const ref = parseUrl(url);
           if (ref) {
             feedbackCache.invalidate(requestKey(ref));
             requestCache.invalidate(requestKey(ref));
           }
+
           service.checkFeedback(url, reviews.invalidate);
         }, 1000),
       );
@@ -565,9 +587,12 @@ export async function setupStatus(
       session = await ctx.session.get({ sessionID });
     } catch (error) {
       if (missingSession(error)) return undefined;
+
       throw error;
     }
+
     if (!session || session.time?.archived !== undefined) return undefined;
+
     if (session.location.directory !== directory)
       throw new Error('The session moved to another checkout');
     if ((await inbox.list()).paused) throw new Error('Feedback monitoring is paused');
@@ -582,6 +607,7 @@ export async function setupStatus(
 
   const pruneDeletedSessions = async (sessionIDs: readonly string[]) => {
     if (!sessionIDs.length) return;
+
     const deleted = new Set(sessionIDs);
     await inbox.prune((item) => deleted.has(item.sessionID));
   };
@@ -604,6 +630,7 @@ export async function setupStatus(
       viewerID: viewerIDFor,
       fetch: async (request) => {
         if (closing) return undefined;
+
         const ref = parseUrl(request.url);
         return ref
           ? feedbackCache.get(requestKey(ref), () => readFeedback(request, directory))
@@ -611,6 +638,7 @@ export async function setupStatus(
       },
       reviewRequests: async (request) => {
         if (closing) return undefined;
+
         const ref = parseUrl(request.url);
         const history = await (ref
           ? requestCache.get(requestKey(ref), () => readRequests(request, directory))
@@ -621,6 +649,7 @@ export async function setupStatus(
             .then((state) => notifyFeedbackChanged(state))
             .catch(() => {});
         }
+
         return history;
       },
       hasReviewFeedback: async (url) =>
@@ -668,6 +697,7 @@ export async function setupStatus(
       ),
     prune: async (ids) => {
       if (!ids.size) return;
+
       await inbox.prune((item) => ids.has(item.id));
     },
     notice,
@@ -683,26 +713,30 @@ export async function setupStatus(
   let recheckingIssues = false;
   const recheckOutdatedIssues = async () => {
     if (closing || recheckingIssues || !lifecycle.reconcileIssues) return;
+
     recheckingIssues = true;
     try {
       const state = await inbox.list();
       if (closing || state.paused) return;
+
       const outdated = state.items.filter((item) => item.kind === 'issue-outdated');
       if (!outdated.length) {
         issueRecheckBackoff.clear();
         return;
       }
+
       const bySession = new Map<string, FeedbackItem[]>();
       for (const item of outdated) {
         const list = bySession.get(item.sessionID) ?? [];
         list.push(item);
         bySession.set(item.sessionID, list);
       }
+
       const byIssue = new Map<
         string,
         {
           issueRef: ReviewRef;
-          entries: Array<{ sessionID: string; requests: ReviewRequest[]; items: FeedbackItem[] }>;
+          entries: { sessionID: string; requests: ReviewRequest[]; items: FeedbackItem[] }[];
         }
       >();
       for (const [sessionID, items] of bySession) {
@@ -717,13 +751,15 @@ export async function setupStatus(
           list.push(item);
           byIssueKey.set(key, list);
         }
+
         const lookup = service.get(sessionID).lookup;
         for (const [issueKey, groupItems] of byIssueKey) {
           const group = groups.get(issueKey);
           if (!group || !groupItems.some((item) => belongsToTargets(item.url, group.targets))) {
             continue;
           }
-          let requests: Array<ReviewRequest | undefined> =
+
+          let requests: (ReviewRequest | undefined)[] =
             lookup?.kind === 'found'
               ? group.targets.map((ref) =>
                   lookup.requests.find((request) => belongsToTargets(request.url, [ref])),
@@ -740,6 +776,7 @@ export async function setupStatus(
                     ? deps.forges.forHost(ref.host, directory)
                     : undefined;
                 if (!forge) return Promise.resolve(undefined);
+
                 return statusCache
                   .get(requestKey(ref), () =>
                     forge.findByNumber([{ host: ref.host, path: ref.project }], ref.iid),
@@ -748,6 +785,7 @@ export async function setupStatus(
               }),
             );
           }
+
           if (
             !requests.length ||
             !requests.every(
@@ -757,6 +795,7 @@ export async function setupStatus(
           ) {
             continue;
           }
+
           const cacheKey = requestKey(group.issue);
           const bucket = byIssue.get(cacheKey) ?? { issueRef: group.issue, entries: [] };
           const items = groupItems.filter((item) => belongsToTargets(item.url, group.targets));
@@ -764,9 +803,11 @@ export async function setupStatus(
           byIssue.set(cacheKey, bucket);
         }
       }
+
       for (const key of [...issueRecheckBackoff.keys()]) {
         if (!byIssue.has(key)) issueRecheckBackoff.delete(key);
       }
+
       const now = deps.now ?? Date.now;
       for (const [cacheKey, bucket] of byIssue) {
         if (closing) break;
@@ -793,6 +834,7 @@ export async function setupStatus(
             issueRecheckBackoff.set(cacheKey, { failures, nextAt: now() + delay });
           }
         }
+
         const issue = issueCache.peek(cacheKey);
         const { fetchedAt } = issueCache.inspect(cacheKey);
         if (!issue || fetchedAt === undefined) continue;
@@ -823,6 +865,7 @@ export async function setupStatus(
         .list()
         .then((state) => {
           if (closing || state.paused) return;
+
           return Promise.all([retryLifecycle(), retryApprovals(), recheckOutdatedIssues()]).then(
             () => {},
           );
@@ -839,6 +882,7 @@ export async function setupStatus(
     },
     remove: async (sessionID) => {
       if (closed) return;
+
       await ctx.storage.remove(cleanupWatchKey(sessionID));
     },
     scan: scanStorage,
@@ -863,17 +907,21 @@ export async function setupStatus(
   const service = createStatusService({
     async load(key, previous) {
       if (key === HOME) return { kind: 'none', reason: 'No session is open' };
+
       const session = await ctx.session.get({ sessionID: key });
       if (session.time?.archived !== undefined)
         return { kind: 'none', reason: 'The session is archived' };
-      if (linkedOwner(session as DirectorySession))
+
+      if (linkedOwner(session))
         return { kind: 'none', reason: 'The session runs a Forgekeeper task for another session' };
+
       if (session.location.directory !== directory) {
         // Not `markForeign`: invalidating would discard this very lookup.
         foreign.add(key);
         reviews.forget(key);
         return { kind: 'none', reason: 'The session moved to another checkout' };
       }
+
       foreign.delete(key);
       const state = await host.state(key);
       const located = await locate(deps.forges, {
@@ -897,6 +945,7 @@ export async function setupStatus(
           }
         }
       }
+
       const resolved = await resolveLookupCleanupReady(located, state.targets, loadIssue);
       pendingCleanupMeta.set(resolved.lookup, {
         targetKey: resolved.targetKey,
@@ -912,8 +961,10 @@ export async function setupStatus(
     },
     onLookup: (sessionID, lookup) => {
       if (closing || foreign.has(sessionID)) return;
+
       const meta = pendingCleanupMeta.get(lookup);
       if (!meta) return;
+
       return tracked(
         cleanupWatch
           .observe(sessionID, meta.targetKey, meta.complete, lookup.cleanupReady)
@@ -971,6 +1022,7 @@ export async function setupStatus(
   let restoring = false;
   const restoreAutomation = async () => {
     if (restored || restoring || closing) return;
+
     restoring = true;
     try {
       const records = await automationHost.restorable();
@@ -982,11 +1034,13 @@ export async function setupStatus(
       restoring = false;
     }
   };
+
   void tracked(restoreAutomation());
   void inbox
     .list()
     .then(async (state) => {
       if (closing) return;
+
       service.pauseFeedback(state.paused);
       await notifyPending();
       // Events found before a reload or a failure, such as a merge, which
@@ -1002,6 +1056,7 @@ export async function setupStatus(
   const instance = crypto.randomUUID();
   const announce = () => {
     if (closing) return;
+
     const presence: Presence = {
       at: (deps.now ?? Date.now)(),
       instance,
@@ -1009,17 +1064,20 @@ export async function setupStatus(
     };
     void ctx.storage.set(presenceKey(directory), presence as never).catch(() => {});
   };
+
   announce();
   const presenceTimer = setInterval(announce, PRESENCE_INTERVAL);
   // Removes the worktrees Forgekeeper created once their PRs/MRs are over.
   const sweep = () => {
     if (closing) return;
+
     void tracked(
       automationHost
         .sweep()
         .catch((error) => reportOnce('worktree-cleanup', 'Could not clean up worktrees', error)),
     );
   };
+
   sweep();
   const discoveryTimer = setInterval(() => {
     void discovery.refresh();
@@ -1027,6 +1085,7 @@ export async function setupStatus(
   }, DISCOVERY_INTERVAL);
   const notificationTimer = setInterval(() => {
     if (closing) return;
+
     if (!restored) void tracked(restoreAutomation());
     void notifyPending();
     void retryEvents();
@@ -1096,6 +1155,7 @@ export async function setupStatus(
         await automationHost.substitutePrompt(event).catch(() => {});
         return false;
       }
+
       const model = modelKey(event.model);
       let started = record;
       if (record.startedAt === undefined) {
@@ -1109,6 +1169,7 @@ export async function setupStatus(
       } else {
         await automationHost.authorizeContinuation(record, model);
       }
+
       event.system.push({ type: 'text', text: automationHost.instructions(started) });
       if (isApproval(started.item)) {
         if (event.tools) {
@@ -1126,11 +1187,13 @@ export async function setupStatus(
         if (event.tools) {
           for (const name of APPROVAL_TOOLS) delete event.tools[name];
         }
+
         if (started.execution && event.tools) {
           delete event.tools.question;
           delete event.tools.set_session_target;
         }
       }
+
       // The turn can't go on without its task data.
       await automationHost.substitutePrompt(event, started);
       return true;
@@ -1184,6 +1247,7 @@ export async function setupStatus(
               throw new Error('Current approval status is incomplete; try again later');
             if (checked.state === 'valid') current = checked.item;
           }
+
           if (!(await summaries.deliver(current, true)))
             throw new Error(
               `The update's session no longer targets this ${requestNoun(parseReference(current.url)?.ref.forge)} here`,
@@ -1234,6 +1298,7 @@ export async function setupStatus(
         targets: targets.flatMap((target) => {
           const ref = parseUrl(target.url);
           if (!ref) return [];
+
           const request = requests.find((request) => request.url === target.url);
           const key = requestKey(ref);
           return [
@@ -1262,10 +1327,12 @@ export async function setupStatus(
           issueCache.invalidate(requestKey(parsed.ref));
           continue;
         }
+
         statusCache.invalidate(requestKey(parsed.ref));
         feedbackCache.invalidate(requestKey(parsed.ref));
         requestCache.invalidate(requestKey(parsed.ref));
       }
+
       return service.refresh(sessionID);
     },
     cleanupCandidates: (options?: {
@@ -1323,6 +1390,7 @@ export async function setupStatus(
           return { ...result, sweptWorktrees };
         }
       }
+
       return result;
     },
     cleanupWorktrees: async (
@@ -1346,9 +1414,11 @@ export async function setupStatus(
             set = new Set();
             foreignSessions.set(sessionDirectory, set);
           }
+
           set.add(sessionID);
         }
       }
+
       if (foreignSessions.size > 0) {
         await Promise.all(
           [...foreignSessions.entries()].map(([foreignDirectory, sessionIDs]) =>
@@ -1362,12 +1432,15 @@ export async function setupStatus(
           ),
         );
       }
+
       if (publicResult.archivedSessions.length > 0) {
         host.sessionsCleanedUp?.(publicResult.archivedSessions);
       }
+
       if (!options?.allowClientArchive && publicResult.needsClientArchive?.length) {
         host.sessionsCleanedUp?.(publicResult.needsClientArchive, { archive: true });
       }
+
       return publicResult;
     },
     // Discards lookups of the old targets and looks the session up again.
@@ -1401,6 +1474,7 @@ export async function setupStatus(
         if (parsed.issue) issueCache.invalidate(requestKey(parsed.ref));
         else statusCache.invalidate(requestKey(parsed.ref));
       }
+
       service.invalidate(sessionID);
       // Updates for dropped targets go now, even for a session that nothing
       // polls, whose lookups would never report the change.
@@ -1428,11 +1502,13 @@ export async function setupStatus(
           for (const request of lookup.requests) reviews.invalidate(key, request);
         service.notify(key);
       }
+
       void discovery.refresh(sessionID);
     },
     // Records how a session's turn ended for its running review attempts.
     executionEnded(sessionID: string, outcome: 'succeeded' | 'failed', at: number) {
       if (closing) return;
+
       void tracked(
         automation
           .turnEnded(sessionID, outcome, at)

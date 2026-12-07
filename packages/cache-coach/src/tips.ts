@@ -26,11 +26,13 @@ export function modelSwitchTip(input: {
 }): Tip | undefined {
   const { tokens, from, to } = input;
   if (tokens < input.minTokens) return undefined;
+
   const size = `~${formatTokens(tokens)} tokens`;
   const move = to.price && usd(tokens, to.price.write);
   if (input.warm) {
     const stay = from.price && usd(tokens, from.price.read);
     if (move !== undefined && stay !== undefined && move - stay < input.minCost) return undefined;
+
     const costs =
       move !== undefined && stay !== undefined
         ? ` (${aboutUsd(move)}). Staying on ${from.name} reads them from its cache (${aboutUsd(stay)})`
@@ -42,14 +44,17 @@ export function modelSwitchTip(input: {
       message: `Your next message on ${to.name} writes ${size} to a new cache${costs}. To compact, switch back, compact, and then switch.`,
     };
   }
+
   const stay = from.price && usd(tokens, from.price.write);
   if (stay === undefined) return undefined;
+
   const cheaper =
     input.compaction ??
     (move !== undefined && stay - move >= input.minCost
       ? { name: to.name, cost: move }
       : undefined);
   if (!cheaper) return undefined;
+
   const costs = `${move === undefined ? '' : `${aboutUsd(move)} on ${to.name}, `}${aboutUsd(stay)} on ${from.name}`;
   return {
     key: 'model-switch-cold',
@@ -65,6 +70,7 @@ export function automaticCompactionTip(
   ratio: number,
 ): Tip | undefined {
   if (tokens < threshold * ratio) return undefined;
+
   const remaining = threshold - tokens;
   const estimate =
     remaining > 0
@@ -87,6 +93,7 @@ export function contextCeilingTip(input: {
 }): Tip | undefined {
   const { tokens, ceiling, price } = input;
   if (ceiling.tokens <= 0 || tokens < ceiling.tokens * input.ratio) return undefined;
+
   const costs = price
     ? ` reads the context from the cache for ${aboutUsd(usd(tokens, price.read))}. After the cache expires, the same compaction pays ${aboutUsd(usd(tokens, price.write))} to write it again.`
     : ' reads the context from the cache instead of writing it again.';
@@ -110,6 +117,7 @@ export function largeOutputTip(input: {
 }): Tip | undefined {
   const { tool, tokens, price } = input;
   if (tokens < input.threshold) return undefined;
+
   const cost = price
     ? `, adding ${aboutUsd(usd(tokens, price.read))} to each request as cache reads`
     : '';
@@ -135,8 +143,10 @@ export function warmingTip(input: {
   const { gap, written, price } = input;
   if (gap <= input.ttl || gap >= input.warming.duration) return undefined;
   if (input.prompt < input.minTokens || written < input.prompt / 2) return undefined;
+
   const rewrite = price && usd(written, price.write);
   if (rewrite !== undefined && rewrite < input.minCost) return undefined;
+
   const minutes = Math.round(gap / 60_000);
   const away = `${minutes} minute${minutes === 1 ? '' : 's'}`;
   const cost = rewrite === undefined ? '' : ` (${aboutUsd(rewrite)})`;
@@ -164,9 +174,11 @@ const patternOf = (record: IncidentRecord) =>
 
 export function healthTip(finding: Finding, model: string): Tip | undefined {
   if (finding.type === 'low') return undefined;
+
   const { record } = finding;
   if (finding.type === 'recovered') {
     if (!finding.notified) return undefined;
+
     return {
       key: `cache-health-recovered:${finding.key}:${record.opened}`,
       title: 'Cache reuse recovered',
@@ -175,6 +187,7 @@ export function healthTip(finding: Finding, model: string): Tip | undefined {
       attention: true,
     };
   }
+
   const earlier =
     finding.baseline === undefined
       ? ''
@@ -208,8 +221,10 @@ export function healthLines(status: Status, summary: Summary): string[] {
       break;
     }
   }
+
   const { last } = summary;
   if (!last) return lines;
+
   const count = (value: number) => `${value} ${value === 1 ? 'incident' : 'incidents'}`;
   if (summary.incidents) {
     const ongoing = summary.open ? `, ${summary.open} ongoing` : '';
@@ -217,6 +232,7 @@ export function healthLines(status: Status, summary: Summary): string[] {
       `Cache misses this session: ${count(summary.incidents)}${ongoing}. In total, ${missed(summary.lost, summary.extra)}.`,
     );
   }
+
   const assumed = last.assumed ? ', assumed' : '';
   lines.push(
     `Last incident on ${last.key}: ${last.requests} requests, ${last.open ? 'ongoing' : 'ended'}${assumed}. In most of the missed requests, ${patternOf(last)}.`,

@@ -106,6 +106,7 @@ const plural = (count: number, one: string, many: string) => `${count} ${count =
 export function repliesLine(context: AuthorReplies, again: boolean): string | undefined {
   const total = context.replies.length + context.more;
   if (!total) return undefined;
+
   const parts = [
     ...(context.participated ? [`${context.participated} in threads you took part in`] : []),
     ...(context.resolved ? [`${context.resolved} in resolved threads`] : []),
@@ -150,6 +151,7 @@ export function createReviewRequestWatcher(options: RequestWatcherOptions) {
   const merged = (key: string, stored: RequestRecord | undefined) => {
     const mine = local.get(key);
     if (!stored || !mine) return mine ?? stored;
+
     const processed = Math.max(stored.processed ?? 0, mine.processed ?? 0);
     return {
       baseline: Math.max(stored.baseline, mine.baseline),
@@ -170,6 +172,7 @@ export function createReviewRequestWatcher(options: RequestWatcherOptions) {
     const at = now();
     if (!previous) return remember(key, { baseline: history.newest, announced: [], seenAt: at });
     if (at < (retryAt.get(key) ?? 0)) return;
+
     const announced = new Set(previous.announced);
     const after = Math.max(previous.baseline, previous.processed ?? 0);
     // Requests the viewer made themselves, such as adding themselves as a
@@ -182,6 +185,7 @@ export function createReviewRequestWatcher(options: RequestWatcherOptions) {
       if (at - previous.seenAt > TOUCH_INTERVAL) remember(key, { ...previous, seenAt: at });
       return;
     }
+
     // Requests that piled up, such as while OpenCode wasn't running, make one
     // update, about the newest.
     const event = fresh.at(-1)!;
@@ -228,6 +232,7 @@ export function createReviewRequestWatcher(options: RequestWatcherOptions) {
       const key = feedbackKey(sessionID, request);
       if (inflight.has(key) || !options.current(sessionID, request)) return;
       if (now() - (fetchedAt.get(key) ?? -Infinity) < interval) return;
+
       inflight.add(key);
       try {
         dirty.delete(key);
@@ -237,7 +242,9 @@ export function createReviewRequestWatcher(options: RequestWatcherOptions) {
           fetchedAt.delete(key);
           return;
         }
+
         if (dirty.has(key) || !options.current(sessionID, request)) return;
+
         await observe(sessionID, request, history);
       } catch (error) {
         fetchedAt.delete(key);

@@ -120,7 +120,7 @@ describe('toRequest', () => {
 
 describe('fetchReviewRequests', () => {
   test("reads activity notes across pages and keeps the viewer's requests and outgoing requests in order", async () => {
-    const calls: Array<Record<string, string>> = [];
+    const calls: Record<string, string>[] = [];
     const queries: string[] = [];
     const graphql: GraphQL = async (_host, query, variables) => {
       calls.push(variables);
@@ -139,6 +139,7 @@ describe('fetchReviewRequests', () => {
             'c3',
           );
     };
+
     const history = await fetchReviewRequests(graphql, 'gitlab.com', 'g/p', '1', mr);
     expect(queries[0]).toBe(String(ACTIVITY_QUERY));
     expect(queries[0]).toContain('ONLY_ACTIVITY');
@@ -175,6 +176,7 @@ describe('fetchReviewRequests', () => {
       calls++;
       return page([note(String(1000 - calls), 'added 1 commit')], `c${calls}`);
     };
+
     const history = await fetchReviewRequests(graphql, 'gitlab.com', 'g/p', '1', mr);
     expect(calls).toBe(MAX_ACTIVITY_PAGES);
     expect(history?.complete).toBe(true);

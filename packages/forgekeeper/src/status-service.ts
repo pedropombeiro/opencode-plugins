@@ -77,6 +77,7 @@ export function createStatusService(options: StatusServiceOptions) {
     tasks.add(task);
     void task.finally(() => tasks.delete(task));
   };
+
   const owns = (key: string) => key !== HOME && (options.owns?.(key) ?? true);
   let sweepTimer: unknown;
   let disposed = false;
@@ -124,12 +125,15 @@ export function createStatusService(options: StatusServiceOptions) {
   // Whether a session needs polling even when no CLI shows it.
   function needsWatch(key: string): boolean {
     if (feedbackPaused) return false;
+
     const lookup = store.get(key).lookup;
     if (options.automated) {
       if (targets(key, lookup).some((request) => automatedReview(request)?.state === 'running'))
         return true;
+
       if (owns(key) && options.automated.hasPending(key)) return true;
     }
+
     return watchedForFeedback(key, lookup).length > 0;
   }
 
@@ -148,6 +152,7 @@ export function createStatusService(options: StatusServiceOptions) {
   // Polls the key while it's wanted, and stops otherwise.
   function sync(key: string) {
     if (disposed) return;
+
     const live = liveLeases(key);
     const wanted =
       (discovered.has(key) &&
@@ -162,6 +167,7 @@ export function createStatusService(options: StatusServiceOptions) {
       release();
       holds.delete(key);
     }
+
     options.feedbackTargets?.(
       key,
       wanted && !feedbackPaused ? watchedForFeedback(key, store.get(key).lookup) : [],
@@ -176,6 +182,7 @@ export function createStatusService(options: StatusServiceOptions) {
           .catch(report),
       );
     }
+
     if (!feedbackPaused && owns(key) && options.automated) {
       track(
         options.automated
@@ -184,6 +191,7 @@ export function createStatusService(options: StatusServiceOptions) {
           .finally(() => sync(key)),
       );
     }
+
     const current = targets(key, next);
     const failed = next.kind === 'found' ? (next.failed ?? []) : [];
     const failedRefs = failed
@@ -192,9 +200,11 @@ export function createStatusService(options: StatusServiceOptions) {
     const failedUrls = new Set(failed.map((entry) => entry.url));
     const isFailed = (url: string) => {
       if (failedUrls.has(url)) return true;
+
       const ref = parseUrl(url);
       return !!ref && failedRefs.some((candidate) => sameRef(candidate, ref));
     };
+
     const freshApprovals = failed.length
       ? current.filter((request) => !isFailed(request.url))
       : current;
@@ -204,6 +214,7 @@ export function createStatusService(options: StatusServiceOptions) {
       );
       track(options.lifecycle.observe(key, current, unavailable).catch(report));
     }
+
     if (!feedbackPaused && options.approvals && freshApprovals.length)
       track(options.approvals.observe(key, freshApprovals).catch(report));
     for (const request of feedbackPaused ? [] : watchedForFeedback(key, next)) {
@@ -213,6 +224,7 @@ export function createStatusService(options: StatusServiceOptions) {
           .catch(report),
       );
     }
+
     sync(key);
   }
 
@@ -229,6 +241,7 @@ export function createStatusService(options: StatusServiceOptions) {
 
   function scheduleSweep() {
     if (disposed || sweepTimer !== undefined || leases.size === 0) return;
+
     sweepTimer = setTimer(() => {
       sweepTimer = undefined;
       sweep();
@@ -243,6 +256,7 @@ export function createStatusService(options: StatusServiceOptions) {
       if (clients.size === 0) leases.delete(key);
       changed.push(key);
     }
+
     return changed;
   }
 
@@ -267,6 +281,7 @@ export function createStatusService(options: StatusServiceOptions) {
         leases.set(key, clients);
         clients.set(clientID, { until, visible: key === visible });
       }
+
       for (const key of changed) sync(key);
       scheduleSweep();
       return Object.fromEntries([...listed].map((key) => [key, store.get(key)]));
@@ -290,6 +305,7 @@ export function createStatusService(options: StatusServiceOptions) {
     refresh: (key: string) => store.refresh(key),
     checkFeedback(url: string, invalidate: (sessionID: string, request: ReviewRequest) => void) {
       if (disposed || feedbackPaused) return;
+
       for (const key of holds.keys()) {
         for (const request of watchedForFeedback(key, store.get(key).lookup)) {
           if (request.url !== url) continue;
@@ -309,6 +325,7 @@ export function createStatusService(options: StatusServiceOptions) {
       options.feedbackTargets?.(key, []);
       store.invalidate(key);
       if (disposed || holds.has(key)) return;
+
       if (liveLeases(key).length > 0 || (discovered.has(key) && owns(key))) {
         void store.refresh(key);
       }
@@ -329,6 +346,7 @@ export function createStatusService(options: StatusServiceOptions) {
       holds.clear();
       store.dispose();
       if (wait <= 0 || tasks.size === 0) return;
+
       let timer: unknown;
       await Promise.race([
         Promise.allSettled([...tasks]),

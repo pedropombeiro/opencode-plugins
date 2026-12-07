@@ -38,6 +38,7 @@ export function sharedForge(forges: Iterable<ForgeKind | undefined>): ForgeKind 
   for (const forge of forges) {
     if (forge) unique.add(forge);
   }
+
   return unique.size === 1 ? [...unique][0] : undefined;
 }
 
@@ -46,8 +47,10 @@ export function forgeScope(forges: Iterable<ForgeKind | undefined>): ForgeScope 
   for (const forge of forges) {
     if (forge) unique.add(forge);
   }
+
   if (unique.size === 0) return undefined;
   if (unique.size === 1) return [...unique][0];
+
   return 'mixed';
 }
 
@@ -98,6 +101,7 @@ export function parseUrl(url: string): ReviewRef | undefined {
     const ref = registry[kind].parseUrl(url);
     if (ref) return ref;
   }
+
   return undefined;
 }
 
@@ -106,9 +110,11 @@ export function parseReference(url: string): { ref: ReviewRef; issue: boolean } 
   for (const kind of kinds) {
     const request = registry[kind].parseUrl(url);
     if (request) return { ref: request, issue: false };
+
     const issue = registry[kind].parseIssueUrl(url);
     if (issue) return { ref: issue, issue: true };
   }
+
   return undefined;
 }
 
@@ -117,6 +123,7 @@ export function parseReference(url: string): { ref: ReviewRef; issue: boolean } 
 export function shortReference(url: string): string | undefined {
   const parsed = parseReference(url);
   if (!parsed) return undefined;
+
   const forge = traits(parsed.ref.forge);
   return parsed.issue ? forge.issueReference(parsed.ref.iid) : forge.reference(parsed.ref.iid);
 }
@@ -182,9 +189,11 @@ export class Forges implements ForgeCatalog {
   async detectForge(directory: string): Promise<ForgeKind | undefined> {
     const entries = await resolveRemoteProjects(this.run, directory);
     if (!entries?.length) return undefined;
+
     const origin = entries.find((entry) => entry.remote === 'origin');
     const originForge = origin ? this.kind(origin.project.host) : undefined;
     if (originForge) return originForge;
+
     return sharedForge(entries.map((entry) => this.kind(entry.project.host)));
   }
 }

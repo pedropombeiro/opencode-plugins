@@ -39,8 +39,10 @@ export function parseRemote(url: string): RemoteProject | undefined {
     } catch {
       return undefined;
     }
+
     if (!['ssh:', 'https:', 'http:', 'git+ssh:', 'ssh+git:'].includes(parsed.protocol))
       return undefined;
+
     host = parsed.hostname;
     path = decodeURIComponent(parsed.pathname);
   }
@@ -50,6 +52,7 @@ export function parseRemote(url: string): RemoteProject | undefined {
     .replace(/\/+$/, '')
     .replace(/\.git$/, '');
   if (!host || !path.includes('/')) return undefined;
+
   return { host: host.toLowerCase(), path };
 }
 
@@ -89,6 +92,7 @@ export async function resolveRepository(
     const match = line.match(/^remote\.(.+)\.url\s+(.+)$/);
     if (match) remotes.set(match[1], match[2]);
   }
+
   if (remotes.size === 0) return { kind: 'none', reason: 'No Git remotes' };
 
   const [pushRemote, pushRef, upstreamRemote, upstreamRef] = (refs ?? '').split('\0');
@@ -108,6 +112,7 @@ export async function resolveRepository(
   } else if (remotes.size === 1) {
     sourceRemote = [...remotes.keys()][0];
   }
+
   if (!sourceRemote) return { kind: 'none', reason: 'No remote for the current branch' };
 
   const source = parseRemote(remotes.get(sourceRemote)!);
@@ -155,6 +160,7 @@ export async function listWorktrees(
 ): Promise<WorktreeEntry[] | undefined> {
   const output = await git(run, directory, ['worktree', 'list', '--porcelain']);
   if (output === undefined) return undefined;
+
   const entries: WorktreeEntry[] = [];
   for (const block of output.split(/\n\s*\n/)) {
     let entry: WorktreeEntry | undefined;
@@ -169,10 +175,12 @@ export async function listWorktrees(
             entry.head = value;
             break;
           }
+
           case 'branch': {
             entry.branch = stripHeads(value);
             break;
           }
+
           case 'bare':
           case 'locked':
           case 'prunable': {
@@ -181,8 +189,10 @@ export async function listWorktrees(
           }
         }
     }
+
     if (entry) entries.push(entry);
   }
+
   return entries;
 }
 
@@ -198,6 +208,7 @@ export async function checkoutState(
     git(run, directory, ['symbolic-ref', '--quiet', '--short', 'HEAD']),
   ]);
   if (!top || !head) return undefined;
+
   return { top, head, ...(branch ? { branch } : {}) };
 }
 
@@ -229,6 +240,7 @@ function parsePorcelainZ(stdout: string): { count: number; untracked: string[] }
       i++;
     }
   }
+
   return { count, untracked };
 }
 
@@ -241,6 +253,7 @@ export async function dirtyFileCount(run: Exec, directory: string): Promise<numb
     directory,
   );
   if (status.code !== 0) return undefined;
+
   return parsePorcelainZ(status.stdout).count;
 }
 
@@ -255,6 +268,7 @@ export async function workingTreeDigest(run: Exec, directory: string): Promise<s
   );
   if (status.code !== 0) return undefined;
   if (status.stdout === '') return '';
+
   const [worktreeDiff, cachedDiff] = await Promise.all([
     run('git', ['diff', '--binary', '--no-ext-diff', 'HEAD'], directory),
     run('git', ['diff', '--binary', '--no-ext-diff', '--cached', 'HEAD'], directory),
@@ -268,6 +282,7 @@ export async function workingTreeDigest(run: Exec, directory: string): Promise<s
     hash.update(bytes);
     hash.update('\0');
   };
+
   feed('status', status.stdout);
   feed('diff', worktreeDiff.stdout);
   feed('cached', cachedDiff.stdout);
@@ -291,6 +306,7 @@ export async function workingTreeDigest(run: Exec, directory: string): Promise<s
       return undefined;
     }
   }
+
   return hash.digest('hex');
 }
 
@@ -331,8 +347,9 @@ export async function remoteFor(
       parsed.host === project.host &&
       parsed.path.toLowerCase() === project.path.toLowerCase()
     )
-      names.push(match![1]);
+      names.push(match[1]);
   }
+
   return names.includes('origin') ? 'origin' : names[0];
 }
 
@@ -355,22 +372,24 @@ export type ProjectsLookup =
 export async function resolveRemoteProjects(
   run: Exec,
   directory: string,
-): Promise<Array<{ remote: string; project: RemoteProject }> | undefined> {
+): Promise<{ remote: string; project: RemoteProject }[] | undefined> {
   const remoteConfig = await git(run, directory, ['config', '--get-regexp', '^remote\\..*\\.url$']);
   if (remoteConfig === undefined) return undefined;
 
-  const remotes: Array<[string, string]> = [];
+  const remotes: [string, string][] = [];
   for (const line of remoteConfig.split('\n')) {
     const match = line.match(/^remote\.(.+)\.url\s+(.+)$/);
     if (match) remotes.push([match[1], match[2]]);
   }
+
   remotes.sort(([a], [b]) => Number(b === 'origin') - Number(a === 'origin'));
 
-  const entries: Array<{ remote: string; project: RemoteProject }> = [];
+  const entries: { remote: string; project: RemoteProject }[] = [];
   for (const [remote, url] of remotes) {
     const project = parseRemote(url);
     if (project) entries.push({ remote, project });
   }
+
   return entries;
 }
 
@@ -392,6 +411,7 @@ export async function resolveProjects(
     if (projects.some((known) => known.path.toLowerCase() === project.path.toLowerCase())) continue;
     projects.push(project);
   }
+
   return projects.length > 0
     ? { kind: 'projects', projects }
     : { kind: 'none', reason: 'No matching forge remote' };

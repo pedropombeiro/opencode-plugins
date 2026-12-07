@@ -47,6 +47,7 @@ describe('createLimiter', () => {
       await until(() => gates.has(id));
       gates.get(id)!.resolve();
     }
+
     await done;
     await until(() => running === 0);
     expect(peak).toBe(2);
@@ -73,12 +74,14 @@ describe('limitExec', () => {
       running--;
       return { stdout: '', stderr: '', code: 0 };
     };
+
     const limited = limitExec(run);
     const done = Promise.all(Array.from({ length: 50 }, () => limited('glab', [], '/repo')));
     for (let finished = 0; finished < 50; finished++) {
       await until(() => gates.length > finished);
       gates[finished].resolve();
     }
+
     await done;
     expect(peak).toBe(4);
   });
@@ -93,6 +96,7 @@ describe('limitExec cancellation', () => {
       if (file === 'first') await new Promise<void>((resolve) => (finish = resolve));
       return { stdout: '', stderr: '', code: 0 };
     };
+
     const stopped = new AbortController();
     const limited = limitExec(run, 1, stopped.signal);
     const first = limited('first', [], '/repo');

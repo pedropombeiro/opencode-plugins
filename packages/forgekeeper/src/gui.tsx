@@ -166,14 +166,17 @@ export default Plugin.define({
       version();
       return client()?.snapshot(place) ?? { loading: false };
     };
+
     const enabledFor = (directory: string) => {
       version();
       return client()?.enabled(directory) ?? true;
     };
+
     const forgeFor = (directory: string): ForgeKind | undefined => {
       version();
       return client()?.forge(directory);
     };
+
     const sessionForge = (place: Place): ForgeKind | undefined =>
       snapshotForge(snapshotOf(place), forgeFor(place.directory));
     const inboxOf = (directory: string) => inboxes[directory] ?? EMPTY;
@@ -210,6 +213,7 @@ export default Plugin.define({
     // Commands explain why nothing happens when the checkout has status off.
     const statusOff = (directory: string, forge = forgeFor(directory)) => {
       if (enabledFor(directory)) return false;
+
       ctx.toast.show({
         title: `${requestNoun(forge)} status is off in the plugin's options (status: false)`,
       });
@@ -224,6 +228,7 @@ export default Plugin.define({
 
     function closeCleanedTabs(sessionIDs: readonly string[]) {
       if (!sessionIDs.length) return;
+
       const ids = new Set(sessionIDs);
       for (const tab of ctx.tabs.list()) {
         if (tab.session && ownServer(tab.session) && ids.has(tab.session.id)) {
@@ -289,6 +294,7 @@ export default Plugin.define({
             }
           }
         }
+
         const result: CleanupResult = {
           archived,
           alreadyArchived,
@@ -313,12 +319,14 @@ export default Plugin.define({
                 : `${count} sessions were already archived.`,
           });
         }
+
         if (result.failed.length > 0) {
           ctx.toast.show({
             title: formatCleanupFailures(result.failed),
             variant: 'error',
           });
         }
+
         return result;
       } catch (error) {
         ctx.toast.show({
@@ -349,6 +357,7 @@ export default Plugin.define({
             }
           });
         }
+
         const allArchivedSessions = [...result.archivedSessions, ...clientArchived];
         closeCleanedTabs(allArchivedSessions);
         if (result.removed.length > 0) {
@@ -360,12 +369,14 @@ export default Plugin.define({
                 : `Removed ${count} Forgekeeper worktrees.`,
           });
         }
+
         if (result.failed.length > 0) {
           ctx.toast.show({
             title: formatWorktreeCleanupFailures(result.failed),
             variant: 'error',
           });
         }
+
         return { ...result, archivedSessions: allArchivedSessions };
       } catch (error) {
         ctx.toast.show({
@@ -390,7 +401,9 @@ export default Plugin.define({
         ctx.toast.show({ title: 'Open a project session to run /forge-cleanup.' });
         return;
       }
+
       if (statusOff(targetDir)) return;
+
       ctx.dialogs.open((dialog) => <CleanupDialog directory={targetDir} close={dialog.close} />);
     }
 
@@ -400,8 +413,10 @@ export default Plugin.define({
     });
     function pill(session: MountedSession): ComposerPillView | undefined {
       if (!ownServer(session)) return undefined;
+
       const place = placeOf(session);
       if (!enabledFor(place.directory)) return undefined;
+
       const updates = feedbackFooter(inboxOf(place.directory), session.id);
       return statusPill(
         snapshotOf(place),
@@ -423,10 +438,13 @@ export default Plugin.define({
       render: (input) => {
         const ready = () => {
           if (!ownServer(input.session)) return undefined;
+
           const place = placeOf(input.session);
           if (!enabledFor(place.directory)) return undefined;
+
           return cleanupReadyOf(snapshotOf(place));
         };
+
         return (
           <Show when={ready()}>
             {(value: () => NonNullable<ReturnType<typeof ready>>) => (
@@ -569,10 +587,9 @@ export default Plugin.define({
       const [cleaning, setCleaning] = createSignal(false);
       const found = () => {
         const lookup = snapshot().lookup;
-        return lookup?.kind === 'found'
-          ? (lookup as Extract<Lookup, { kind: 'found' }>)
-          : undefined;
+        return lookup?.kind === 'found' ? lookup : undefined;
       };
+
       return (
         <div class="forgekeeper-panel">
           <header>
@@ -583,14 +600,17 @@ export default Plugin.define({
                   size="small"
                   icon="archive"
                   busy={cleaning()}
-                  onClick={async () => {
-                    if (cleaning()) return;
-                    setCleaning(true);
-                    try {
-                      await runSessionCleanup(place().directory, [props.session.id]);
-                    } finally {
-                      setCleaning(false);
-                    }
+                  onClick={() => {
+                    void (async () => {
+                      if (cleaning()) return;
+
+                      setCleaning(true);
+                      try {
+                        await runSessionCleanup(place().directory, [props.session.id]);
+                      } finally {
+                        setCleaning(false);
+                      }
+                    })();
                   }}
                 >
                   Clean up session
@@ -735,14 +755,16 @@ export default Plugin.define({
               </ui.Button>
               <ui.Button
                 size="small"
-                onClick={async () => {
-                  const confirmed = await ctx.dialogs.confirm({
-                    title: 'Retry feedback work?',
-                    description: 'Retry may repeat earlier changes. Inspect the session first.',
-                    confirm: 'Retry',
-                    danger: true,
-                  });
-                  if (confirmed) await run('actOnFeedback', { retry: true });
+                onClick={() => {
+                  void (async () => {
+                    const confirmed = await ctx.dialogs.confirm({
+                      title: 'Retry feedback work?',
+                      description: 'Retry may repeat earlier changes. Inspect the session first.',
+                      confirm: 'Retry',
+                      danger: true,
+                    });
+                    if (confirmed) await run('actOnFeedback', { retry: true });
+                  })();
                 }}
               >
                 Retry
@@ -779,27 +801,29 @@ export default Plugin.define({
             <Show when={readItems().length > 0}>
               <ui.Button
                 size="small"
-                onClick={async () => {
-                  const snapshot = readItems();
-                  const ids = snapshot.map((item) => item.id);
-                  const activeAutomation = snapshot.filter(
-                    (item) =>
-                      item.automation?.state === 'queued' || item.automation?.state === 'running',
-                  ).length;
-                  const countLabel = `${ids.length} read update${ids.length === 1 ? '' : 's'}`;
-                  const description =
-                    activeAutomation > 0
-                      ? `This removes ${countLabel} from the inbox, including ${activeAutomation} with queued or running automation.`
-                      : `This removes ${countLabel} from the inbox.`;
-                  const confirmed = await ctx.dialogs.confirm({
-                    title: `Acknowledge ${countLabel}?`,
-                    description,
-                    confirm: `Acknowledge read (${ids.length})`,
-                    danger: activeAutomation > 0,
-                  });
-                  if (confirmed) {
-                    await inboxAction(directory(), 'acknowledgeFeedback', { ids });
-                  }
+                onClick={() => {
+                  void (async () => {
+                    const snapshot = readItems();
+                    const ids = snapshot.map((item) => item.id);
+                    const activeAutomation = snapshot.filter(
+                      (item) =>
+                        item.automation?.state === 'queued' || item.automation?.state === 'running',
+                    ).length;
+                    const countLabel = `${ids.length} read update${ids.length === 1 ? '' : 's'}`;
+                    const description =
+                      activeAutomation > 0
+                        ? `This removes ${countLabel} from the inbox, including ${activeAutomation} with queued or running automation.`
+                        : `This removes ${countLabel} from the inbox.`;
+                    const confirmed = await ctx.dialogs.confirm({
+                      title: `Acknowledge ${countLabel}?`,
+                      description,
+                      confirm: `Acknowledge read (${ids.length})`,
+                      danger: activeAutomation > 0,
+                    });
+                    if (confirmed) {
+                      await inboxAction(directory(), 'acknowledgeFeedback', { ids });
+                    }
+                  })();
                 }}
               >
                 {`Acknowledge read (${readItems().length})`}
@@ -889,6 +913,7 @@ export default Plugin.define({
           if (loadController === controller) setLoading(false);
         }
       };
+
       void load();
 
       const candidates = () => scan().candidates;
@@ -915,6 +940,7 @@ export default Plugin.define({
 
       const clean = async (ids: string[], key: string) => {
         if (cleaningID()) return;
+
         const scanID = nextGuiScanID();
         activeScanID = scanID;
         setProgress(undefined);
@@ -938,6 +964,7 @@ export default Plugin.define({
         key: string,
       ) => {
         if (cleaningID()) return;
+
         setConfirmWorktrees(undefined);
         setCleaningID(key);
         try {
@@ -965,10 +992,12 @@ export default Plugin.define({
       ) => {
         const removable = targets.filter((item) => item.removable);
         if (removable.length === 0) return;
+
         if (removable.some(worktreeNeedsForceConfirm)) {
           setConfirmWorktrees(removable);
           return;
         }
+
         void executeWorktreeCleanup(removable, key);
       };
 
@@ -978,9 +1007,11 @@ export default Plugin.define({
 
       const fallbackMessage = () => {
         if (loading()) return formatCleanupProgress(progress(), 'scan', forge());
+
         if (scan().enabled) {
           return `No sessions with all ${plural()} merged or tracked issues closed, and no leftover Forgekeeper worktrees.`;
         }
+
         return `${noun()} status is off. Enable options.status in opencode.json to use this command.`;
       };
 
@@ -990,6 +1021,7 @@ export default Plugin.define({
           if (openTabIDs().has(candidate.sessionID)) parts.push('open tab');
           return parts.join(' · ');
         };
+
         return (
           <div class="fk-cleanup-row">
             <div class="fk-cleanup-main">
@@ -998,6 +1030,7 @@ export default Plugin.define({
                 onClick={() => {
                   const server = builtinServer()?.id;
                   if (!server) return;
+
                   props.close();
                   ctx.tabs.open({ server, id: candidate.sessionID }, { focus: true });
                 }}
@@ -1180,9 +1213,11 @@ export default Plugin.define({
     };
     const statusTabFor = (session: MountedSession): PanelTab => {
       if (!ownServer(session)) return statusTabs.mixed;
+
       const forge = sessionForge(placeOf(session));
       return forge ? statusTabs[forge] : statusTabs.mixed;
     };
+
     const feedbackTab = tab(FEEDBACK_TAB, 'Review updates');
     ctx.add(Panel, {
       id: STATUS_TAB,
@@ -1214,8 +1249,10 @@ export default Plugin.define({
       run: () => {
         const session = current();
         if (!session) return;
+
         const place = placeOf(session);
         if (statusOff(place.directory, sessionForge(place))) return;
+
         void client()?.refresh(place);
         open(STATUS_TAB, session);
       },
@@ -1229,6 +1266,7 @@ export default Plugin.define({
       run: () => {
         const session = current();
         if (!session) return;
+
         void reload(directoryOf(session));
         open(FEEDBACK_TAB, session);
       },
@@ -1243,17 +1281,21 @@ export default Plugin.define({
       run: async () => {
         const session = current();
         if (!session) return;
+
         const place = placeOf(session);
         if (statusOff(place.directory, sessionForge(place))) return;
+
         let requests = requestsOf(place);
         if (requests.length === 0) {
           await client()?.refresh(place);
           requests = requestsOf(place);
         }
+
         if (requests.length === 0) {
           ctx.toast.show({ title: `No ${requestNoun(sessionForge(place))} for this session` });
           return;
         }
+
         const forge = forgeScope(requests.map((request) => request.forge));
         const url =
           requests.length === 1

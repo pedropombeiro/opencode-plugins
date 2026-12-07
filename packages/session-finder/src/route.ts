@@ -28,6 +28,7 @@ export interface SessionUI {
 
 export function openRequested(ui: SessionUI, request: OpenRequest): OpenAction | undefined {
   if (!showsSource(ui.router.current(), request)) return;
+
   const tabsEnabled = ui.tabs.enabled();
   const action = openAction(tabsEnabled, request);
   if (action === 'tab') ui.tabs.focus(request.sessionID);
@@ -45,5 +46,6 @@ export function openRequested(ui: SessionUI, request: OpenRequest): OpenAction |
   ) {
     ui.tabs.close(sourceRootID);
   }
+
   return action;
 }

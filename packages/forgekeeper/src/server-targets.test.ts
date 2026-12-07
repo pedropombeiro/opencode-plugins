@@ -278,6 +278,7 @@ describe('session targets', () => {
       await lookupWaiting;
       return baseRequestStates(project, iids);
     };
+
     const app = await harness({ status: forge, pluginOptions: quiet });
     await app.set({ target: mr });
     expect(app.sessions.get('one')?.title).toBe('[🟡 !456] Review changes');
@@ -768,6 +769,7 @@ describe('session targets', () => {
       expect(await app.toolCall()).toContain('Tools are disabled');
       expect(await app.permission()).toBe('deny');
     }
+
     const capped = await app.request(
       'one',
       false,
@@ -1272,7 +1274,7 @@ describe('state shared across instances and reloads', () => {
         bot: false,
         authorID: 'someone',
         username: 'alice',
-      } as ReviewComment,
+      },
     ];
     reader.gate = new Promise<void>((resolve) => (open = resolve));
     await app.refresh();

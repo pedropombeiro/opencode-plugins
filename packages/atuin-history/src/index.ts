@@ -1,8 +1,14 @@
 import { hostname } from 'node:os';
 import type { Plugin } from '@opencode/plugin';
 import { exec } from '../../_shared/src/index.ts';
-import type { ShellInput, ShellMetadata } from './history.ts';
-import { AUTHOR, exitCode, isRunning, startArgs } from './history.ts';
+import {
+  type ShellInput,
+  type ShellMetadata,
+  AUTHOR,
+  exitCode,
+  isRunning,
+  startArgs,
+} from './history.ts';
 
 const SHELL_TOOL = 'shell';
 
@@ -31,6 +37,7 @@ export default {
 
     await ctx.tool.hook('execute.after', async (event) => {
       if (event.tool !== SHELL_TOOL) return;
+
       const start = started.get(event.id);
       started.delete(event.id);
       if (event.status !== 'completed') return;

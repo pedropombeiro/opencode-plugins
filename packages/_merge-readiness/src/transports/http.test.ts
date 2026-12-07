@@ -68,9 +68,9 @@ describe('origin-bound HTTP GraphQL transports', () => {
       origin: 'https://gitlab.com',
       token: 'glpat-test',
       fetch: (async (url: string | URL | Request, init?: RequestInit) => {
-        seenUrl = String(url);
+        seenUrl = url instanceof Request ? url.url : url.toString();
         seenHeaders = init?.headers as Record<string, string>;
-        seenBody = String(init?.body ?? '');
+        seenBody = typeof init?.body === 'string' ? init.body : '';
         return new Response(JSON.stringify({ data: { currentUser: { id: 'u1' } } }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
@@ -96,7 +96,7 @@ describe('origin-bound HTTP GraphQL transports', () => {
       origin: 'https://api.github.com',
       token: 'ghp-test',
       fetch: (async (url: string | URL | Request) => {
-        seenUrl = String(url);
+        seenUrl = url instanceof Request ? url.url : url.toString();
         return new Response(
           JSON.stringify({
             data: { repository: { pullRequest: null } },

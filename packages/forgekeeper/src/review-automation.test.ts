@@ -192,6 +192,7 @@ describe('review automation', () => {
       if (!won) await late.promise;
       return won;
     };
+
     const queued = await f.seed('queued');
     const first = createReviewAutomation(f.host);
     const second = createReviewAutomation(f.host);
@@ -437,6 +438,7 @@ describe('review automation', () => {
           saving.resolve();
           await release.promise;
         }
+
         return save(record, expected);
       },
     });
@@ -588,7 +590,7 @@ describe('review automation', () => {
       { ...rule, reviewers: ['bot'] },
       { ...rule, projects: ['team/elsewhere'], reviewers: ['bot'], allowedModels: ['x/y'] },
     ];
-    const by = (...reviewers: Array<string | undefined>) =>
+    const by = (...reviewers: (string | undefined)[]) =>
       reviewers.map((reviewer) => ({ ...finding, reviewer }));
     expect(allowedModelsFor(rules, ref, by('gitlabduo'))).toEqual([
       'gitlab/strong',
@@ -632,7 +634,7 @@ describe('review automation', () => {
   });
 
   test("manual action reads everyone's findings and honors restricted reviewers' models", async () => {
-    const reads: Array<[string[] | undefined, readonly string[] | undefined]> = [];
+    const reads: [string[] | undefined, readonly string[] | undefined][] = [];
     const f = fixture({
       rules: [
         { ...rule, allowedModels: ['gitlab/strong'] },
@@ -691,7 +693,7 @@ describe('review automation', () => {
   test("reads findings from the reviewers of the rules that cover the PR/MR's author", async () => {
     const listing = { ...rule, authors: ['service-bot'] };
     const other = { ...rule, reviewers: ['alice'], allowedModels: ['gitlab/other'] };
-    const read: Array<string[] | undefined> = [];
+    const read: (string[] | undefined)[] = [];
     const f = fixture({
       rules: [listing, other],
       validate: async (_item, automatic) => ({

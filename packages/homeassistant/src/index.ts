@@ -132,6 +132,7 @@ function resolveWebhookUrls(config: Config, state: AgentState): string[] {
   const entry = config.webhookUrls?.[state] ?? config.webhookUrls?.default;
   if (entry) return (Array.isArray(entry) ? entry : [entry]).filter(Boolean);
   if (config.webhookUrl) return [config.webhookUrl];
+
   return [];
 }
 
@@ -146,6 +147,7 @@ function sendWebhook(urls: string[], payload: WebhookPayload): Promise<WebhookFa
           signal: AbortSignal.timeout(WEBHOOK_TIMEOUT_MS),
         });
         if (!resp.ok) return { url, reason: `HTTP ${resp.status}` };
+
         return undefined;
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
@@ -166,6 +168,7 @@ function sleep(ms: number): Promise<void> {
 function describeForeignState(state: string): string {
   const segments = state.split(':');
   if (segments[0] === 'question') return `kind=question, requestID=${segments[1] ?? '(empty)'}`;
+
   return `kind=permission, id=${segments[0] ?? '(empty)'}`;
 }
 
@@ -174,16 +177,21 @@ function parseResponse(state: string, requestId: string): PollResult | undefined
 
   if (segments[0] === 'question') {
     if (segments.length !== 3 || segments[1] !== requestId) return undefined;
+
     const optionIndex = Number(segments[2]);
     if (!Number.isInteger(optionIndex) || optionIndex < 0) return { kind: 'invalid' };
+
     return { kind: 'question', optionIndex };
   }
 
   if (segments.length !== 2 || segments[0] !== requestId) return undefined;
+
   const response = segments[1];
   if (response === 'allow' || response === 'always')
     return { kind: 'permission', response: 'allow' };
+
   if (response === 'deny') return { kind: 'permission', response: 'deny' };
+
   return undefined;
 }
 
@@ -198,6 +206,7 @@ async function fetchHaEntity(
       signal: AbortSignal.timeout(5000),
     });
     if (!resp.ok) return { failure: describeHaHttpFailure(resp.status, entityId) };
+
     return { entity: (await resp.json()) as HaEntityState };
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
@@ -209,9 +218,11 @@ function describeHaHttpFailure(status: number, entityId: string): string {
   if (status === 401 || status === 403) {
     return `HTTP ${status}, the long-lived token was rejected by Home Assistant`;
   }
+
   if (status === 404) {
     return `HTTP 404, entity ${entityId} does not exist (create the input_text helper in Home Assistant)`;
   }
+
   return `HTTP ${status}`;
 }
 
@@ -232,6 +243,7 @@ async function setHaEntity(
       signal: AbortSignal.timeout(5000),
     });
     if (!resp.ok) return describeHaHttpFailure(resp.status, entityId);
+
     return undefined;
   } catch (error) {
     return error instanceof Error ? error.message : String(error);
@@ -251,6 +263,7 @@ export function createHomeAssistant(deps: HomeAssistantDeps) {
 
   function elapsedSince(sessionId?: string): number | undefined {
     if (!sessionId) return undefined;
+
     const session = sessions.get(sessionId);
     return session ? Date.now() - session.start : undefined;
   }
@@ -261,6 +274,7 @@ export function createHomeAssistant(deps: HomeAssistantDeps) {
       session.lastActivity = now;
       return false;
     }
+
     sessions.set(sessionId, { start: now, lastActivity: now });
     return true;
   }
@@ -278,8 +292,10 @@ export function createHomeAssistant(deps: HomeAssistantDeps) {
           undefined,
         );
       }
+
       return Promise.resolve();
     }
+
     const payload: WebhookPayload = { state, hostname: host, project, sessionId };
     if (extra?.durationMs !== undefined) payload.durationMs = extra.durationMs;
     if (extra?.waiting) payload.waiting = extra.waiting;
@@ -311,15 +327,16 @@ export function createHomeAssistant(deps: HomeAssistantDeps) {
       if (now - session.lastActivity >= STALE_SESSION_TIMEOUT_MS) {
         const durationMs = now - session.start;
         sessions.delete(sessionId);
-        send('idle', sessionId, { durationMs });
+        void send('idle', sessionId, { durationMs });
       }
     }
   }
 
   function unsetTokenVars(): string[] {
     if (!config.haToken) return [];
+
     return [...config.haToken.matchAll(/\$\{([^}]+)}/g)]
-      .map((match) => match[1] as string)
+      .map((match) => match[1])
       .filter((name) => !process.env[name]);
   }
 
@@ -336,13 +353,16 @@ export function createHomeAssistant(deps: HomeAssistantDeps) {
 
     const unset = unsetTokenVars();
     if (unset.length > 0) return describeUnsetTokenVars(unset);
+
     return 'haToken resolved to an empty value';
   }
 
   function resolveHaConfig(): { apiUrl: string; token: string; entity: string } | undefined {
     if (!config.haApiUrl || !config.haToken) return undefined;
+
     const token = resolveEnvVars(config.haToken);
     if (!token) return undefined;
+
     return {
       apiUrl: config.haApiUrl.replace(/\/+$/, ''),
       token,
@@ -415,11 +435,13 @@ export function createHomeAssistant(deps: HomeAssistantDeps) {
             await clearEntity(ha, requestId);
             return result;
           }
+
           if (result) {
             await trace(`${requestId}: matched ${result.kind} response after ${polls} polls`);
             await clearEntity(ha, requestId);
             return result;
           }
+
           mismatches += 1;
           if (mismatches === 1) {
             await trace(
@@ -427,6 +449,7 @@ export function createHomeAssistant(deps: HomeAssistantDeps) {
             );
           }
         }
+
         await sleep(POLL_INTERVAL_MS);
       }
     } finally {
@@ -443,14 +466,24 @@ export function createHomeAssistant(deps: HomeAssistantDeps) {
   function describeError(error: unknown): string | undefined {
     if (error === undefined || error === null) return undefined;
     if (error instanceof Error) return error.message;
-    if (typeof error === 'object') {
-      try {
-        return JSON.stringify(error);
-      } catch {
-        return '[unserializable error]';
-      }
+
+    switch (typeof error) {
+      case 'string':
+        return error;
+      case 'number':
+      case 'boolean':
+      case 'bigint':
+      case 'symbol':
+        return String(error);
+      case 'function':
+        return error.toString();
+      case 'object':
+        try {
+          return JSON.stringify(error);
+        } catch {
+          return '[unserializable error]';
+        }
     }
-    return String(error);
   }
 
   async function log(level: LogLevel, message: string): Promise<void> {
@@ -491,6 +524,7 @@ export function createHomeAssistant(deps: HomeAssistantDeps) {
       if (result.kind === 'permission') {
         await report(`${formID}: expected a question response but got a permission one`, undefined);
       }
+
       return;
     }
 
@@ -502,6 +536,7 @@ export function createHomeAssistant(deps: HomeAssistantDeps) {
       );
       return;
     }
+
     await trace(`${formID}: option index ${result.optionIndex} resolved to a value`);
 
     const answer = { [field.key]: field.type === 'multiselect' ? [option.value] : option.value };
@@ -525,6 +560,7 @@ export function createHomeAssistant(deps: HomeAssistantDeps) {
   async function answerPermission(sessionID: string, requestID: string): Promise<void> {
     const result = await pollForResponse(requestID);
     if (result.kind !== 'permission') return;
+
     try {
       await deps.replyPermission(
         sessionID,
@@ -560,6 +596,7 @@ export function createHomeAssistant(deps: HomeAssistantDeps) {
       });
 
       if (!waiting.id) return;
+
       const answer =
         waiting.reason === 'question'
           ? answerQuestion(sessionID, waiting.id)
@@ -568,17 +605,20 @@ export function createHomeAssistant(deps: HomeAssistantDeps) {
     },
     onBusy: async (sessionID) => {
       if (!sessions.has(sessionID)) return;
+
       recordActivity(sessionID);
       await send('busy', sessionID, { durationMs: elapsedSince(sessionID) });
     },
     onIdle: async (sessionID) => {
       if (!sessions.has(sessionID)) return;
+
       const durationMs = elapsedSince(sessionID);
       sessions.delete(sessionID);
       await send('idle', sessionID, { durationMs });
     },
     onError: async (sessionID) => {
       if (!sessions.has(sessionID)) return;
+
       const durationMs = elapsedSince(sessionID);
       sessions.delete(sessionID);
       await send('error', sessionID, { durationMs });
@@ -611,6 +651,7 @@ export function createHomeAssistant(deps: HomeAssistantDeps) {
       sessions.delete(sessionId);
       void send('idle', sessionId, { durationMs: Date.now() - session.start });
     }
+
     await Promise.race([
       Promise.all([...inflightWebhooks.values()]),
       sleep(WEBHOOK_DRAIN_TIMEOUT_MS),
@@ -626,6 +667,7 @@ function expandHome(path: string): string {
 
 export function createDebugLog(config: Config): HomeAssistantDeps['log'] {
   if (!config.debug) return () => {};
+
   const path = expandHome(config.debugLogPath ?? DEFAULT_DEBUG_LOG_PATH);
   let ready: Promise<unknown> | undefined;
   return async (level, message) => {

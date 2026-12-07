@@ -13,6 +13,7 @@ import type { EventPolicy, ExecutionMode } from './options';
 
 export function stricter(a: EventPolicy | undefined, b: EventPolicy): EventPolicy {
   if (!a) return { mode: 'notify', actions: [] };
+
   const order: ExecutionMode[] = ['notify', 'prepare'];
   const rank = (policy: EventPolicy) => Math.max(0, order.indexOf(policy.mode));
   const mode = order[Math.min(rank(a), rank(b))];
@@ -42,22 +43,29 @@ export async function proposeRetargets(options: RetargetOptions) {
   async function line(child: LifecycleRecord): Promise<string> {
     if (policy.mode !== 'prepare' || !policy.actions.includes('retarget'))
       return `${child.reference} builds on ${parent.reference}: it targets ${from ?? 'its source branch'}.`;
+
     // A fork's branch can't stand in for the target project's branch.
     if (!from || !parent.sourceProject || parent.sourceProject !== parent.targetProject)
       return `${child.reference} builds on ${parent.reference}, which came from another project, so its new target is unclear.`;
+
     let current: ReviewRequest | undefined;
     try {
       current = await options.fetch(child.url);
     } catch (error) {
       return `Could not read ${child.reference}: ${reason(error)}.`;
     }
+
     if (!current || current.state !== 'opened')
       return `${child.reference} is no longer open, so it keeps its target.`;
+
     if (current.targetProject !== parent.targetProject)
       return `${child.reference} targets another project now, so it keeps its target.`;
+
     if (current.targetBranch === to) return `${child.reference} already targets ${to}.`;
+
     if (current.targetBranch !== from)
       return `${child.reference} now targets ${current.targetBranch}, not ${from}, so it keeps its target.`;
+
     return `Proposed: retarget ${child.reference} from ${from} to ${to}.`;
   }
 

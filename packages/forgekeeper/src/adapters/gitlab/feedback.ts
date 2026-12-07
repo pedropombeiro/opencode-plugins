@@ -78,6 +78,7 @@ export function toComment(node: NoteNode): ReviewComment | undefined {
   const id = noteNumber(node.id);
   if (node.system || !node.author || !Number.isFinite(editedAt) || !/^\d+$/.test(id))
     return undefined;
+
   const resolvable =
     node.discussion?.resolvable === undefined
       ? Boolean(node.discussion?.id)
@@ -147,14 +148,18 @@ export async function fetchComments(
       workflowFields = false;
       data = await graphql(host, COMMENTS_QUERY, variables);
     }
+
     viewerID ??= data.currentUser?.id ?? undefined;
     const connection = data.project?.mergeRequest?.notes;
     if (!connection) return page === 0 ? undefined : snapshot(false);
+
     pages.push(connection.nodes.flatMap((node) => toComment(node) ?? []));
     if (!connection.pageInfo.hasPreviousPage) return snapshot(true);
+
     before = connection.pageInfo.startCursor ?? undefined;
     if (!before) return snapshot(false);
   }
+
   // A full window is complete: anything older is outside what the plugin watches.
   return snapshot(true);
 }
@@ -174,7 +179,7 @@ interface DetailNode {
   discussion?: {
     resolved?: boolean;
     notes?: {
-      nodes: Array<{ id: string; body: string; author: { username: string } | null }>;
+      nodes: { id: string; body: string; author: { username: string } | null }[];
     } | null;
   } | null;
 }
@@ -183,7 +188,7 @@ type BlobData = Record<
   string,
   {
     repository?: {
-      blobs?: { nodes: Array<{ path: string; rawTextBlob: string | null }> } | null;
+      blobs?: { nodes: { path: string; rawTextBlob: string | null }[] } | null;
     } | null;
   } | null
 >;
@@ -198,10 +203,13 @@ const SHA = /^[0-9a-f]{40}$/;
 function codeAt(position: DetailNode['position']) {
   const refs = position?.diffRefs;
   if (!refs) return undefined;
+
   if (position.newLine && position.newPath)
     return { sha: refs.headSha, path: position.newPath, line: position.newLine };
+
   if (position.oldLine && position.oldPath)
     return { sha: refs.baseSha, path: position.oldPath, line: position.oldLine };
+
   return undefined;
 }
 
@@ -234,6 +242,7 @@ export async function fetchDetails(
     );
     for (const node of Object.values(data)) if (node?.author && node.url) nodes.push(node);
   }
+
   // Code is optional context, so the comments are summarized without it if
   // the files can't be read.
   const files = await readFiles(graphql, host, project, nodes).catch(
@@ -281,8 +290,10 @@ async function readFiles(
     if (!paths.has(at.path)) count++;
     wanted.set(at.sha, paths.add(at.path));
   }
+
   const files = new Map<string, string>();
   if (!wanted.size) return files;
+
   const shas = [...wanted.keys()];
   const fields = shas
     .map(

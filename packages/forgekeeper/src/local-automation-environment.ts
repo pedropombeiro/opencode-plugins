@@ -1,12 +1,17 @@
 import type { Plugin } from '@opencode/plugin';
-import type {
-  AutomationEnvironmentProvider,
-  ExecutionSource,
-  StartContext,
+import {
+  type AutomationEnvironmentProvider,
+  type ExecutionSource,
+  type StartContext,
+  EnvironmentUncertain,
+  PromptRefused,
 } from './automation-environment';
-import { EnvironmentUncertain, PromptRefused } from './automation-environment';
-import type { AutomationRecord, ExecutionOutcome, LinkedRecord } from './review-automation';
-import { Ineligible } from './review-automation';
+import {
+  type AutomationRecord,
+  type ExecutionOutcome,
+  type LinkedRecord,
+  Ineligible,
+} from './review-automation';
 import { isJobFailure } from './job-investigation';
 import { linkedMetadata, linkedPlaceholder, type DirectorySession } from './linked-session';
 import { isTurnInput } from './review-summary';
@@ -44,6 +49,7 @@ type TranscriptMessage = Awaited<ReturnType<Plugin.Context['session']['context']
 export function formatUncommittedChanges(status: string | undefined): string {
   const trimmed = status?.trim();
   if (!trimmed) return 'Uncommitted changes: None';
+
   return trimmed.includes('\n')
     ? `Uncommitted changes:\n${trimmed}`
     : `Uncommitted changes: ${trimmed}`;
@@ -68,6 +74,7 @@ export function extractTurnReport(
   } else {
     return undefined;
   }
+
   let report: string | undefined;
   for (const message of slice) {
     if (isTurnInput(message) || message.type === 'idle') break;
@@ -82,13 +89,16 @@ export function extractTurnReport(
       .join('\n\n');
     if (text) report = text;
   }
+
   if (!report) return undefined;
   if (report.length <= MAX_LINKED_REPORT) return report;
+
   return `${report.slice(0, MAX_LINKED_REPORT - LINKED_REPORT_TRUNCATED.length)}${LINKED_REPORT_TRUNCATED}`;
 }
 
 export const localRunnerOf = (record: Pick<AutomationRecord, 'item' | 'execution'>) => {
   if (!record.execution) return record.item.sessionID;
+
   return record.execution.provider === 'local-worktree' &&
     typeof record.execution.state.sessionID === 'string'
     ? record.execution.state.sessionID
@@ -181,15 +191,17 @@ export function createLocalEnvironment(input: {
       limit: 200,
     });
     for (;;) {
-      for (const session of page.data as unknown as Array<
-        DirectorySession & { location: { directory: string } }
-      >)
+      for (const session of page.data as unknown as (DirectorySession & {
+        location: { directory: string };
+      })[])
         if (inCheckout(session.location.directory, path, checkouts))
           found.push({ ...session, directory: session.location.directory });
       if (!page.cursor.next) return found;
-      page = await ctx.session.list({ cursor: page.cursor.next, limit: 200 } as never);
+
+      page = await ctx.session.list({ cursor: page.cursor.next, limit: 200 });
     }
   };
+
   const worktrees = (): WorktreeDependencies => ({
     ...deps,
     ownerDirectory: directory,
@@ -212,6 +224,7 @@ export function createLocalEnvironment(input: {
     );
     if (refusal) throw new Error(refusal);
   };
+
   const recover = async (record: AutomationRecord) => {
     const execution = localExecution(record);
     const pending = (await deps.claims.worktrees.list()).some(
@@ -234,6 +247,7 @@ export function createLocalEnvironment(input: {
         );
     }
   };
+
   return {
     id: 'local-worktree',
     version: 1,
@@ -310,6 +324,7 @@ export function createLocalEnvironment(input: {
         await ctx.session.update({ sessionID, metadata: metadata(sessionID) });
         return update({ state: { ...state, sessionID, sessionCreating: false } });
       }
+
       stored = await update({ state: { ...state, sessionCreating: true } });
       const session = await ctx.session
         .create({
@@ -379,6 +394,7 @@ export function createLocalEnvironment(input: {
         await recover(record);
         return 'pending';
       }
+
       prepared(record);
       return input.outcome(record);
     },
@@ -417,6 +433,7 @@ export function createLocalEnvironment(input: {
     async describe(record, phase) {
       const execution = localExecution(record);
       if (!execution.directory || !execution.sessionID) return [];
+
       const push = execution.detached
         ? input.pushNotice(execution.sourceBranch!, execution.remote)
         : `The worktree is on ${execution.sourceBranch}.`;
@@ -450,8 +467,10 @@ export function createLocalEnvironment(input: {
     },
     async finalize(record) {
       if (record.startedAt === undefined) return;
+
       const execution = localExecution(record);
       if (!execution.directory) return;
+
       await recordWorktreeTurnEnd(worktrees(), execution.directory, attemptKey(record)).catch(
         () => {},
       );
@@ -459,31 +478,37 @@ export function createLocalEnvironment(input: {
     async archive(record) {
       const sessionID = localExecution(record).sessionID;
       if (!sessionID) return undefined;
+
       const updated = (await ctx.session.update({ sessionID, archived: true })) as
         { time?: { archived?: number } } | undefined;
       if (updated?.time?.archived !== undefined) {
         return { sessionID };
       }
+
       const verified = await ctx.session.get({ sessionID }).catch(() => undefined);
       if (verified?.time?.archived !== undefined) {
         return { sessionID };
       }
+
       return { sessionID, needsClientArchive: true };
     },
     async sweep() {
       if (input.closing() || !(ctx.location as { project?: { id?: string } }).project?.id)
         return [];
+
       return sweepWorktrees(sweepDeps());
     },
     async inspectWorktrees() {
       if (input.closing() || !(ctx.location as { project?: { id?: string } }).project?.id)
         return [];
+
       return inspectWorktrees(sweepDeps());
     },
     async removeWorktrees(directories) {
       if (input.closing() || !(ctx.location as { project?: { id?: string } }).project?.id) {
         return { removed: [], archivedSessions: [], failed: [] };
       }
+
       return removeWorktrees(sweepDeps(), directories);
     },
   };
@@ -499,8 +524,10 @@ export function createLocalEnvironment(input: {
         const updated = (await ctx.session.update({ sessionID, archived: true })) as
           { time?: { archived?: number } } | undefined;
         if (updated?.time?.archived !== undefined) return 'archived';
+
         const verified = await ctx.session.get({ sessionID }).catch(() => undefined);
         if (verified?.time?.archived !== undefined) return 'archived';
+
         return 'unsupported';
       },
     };

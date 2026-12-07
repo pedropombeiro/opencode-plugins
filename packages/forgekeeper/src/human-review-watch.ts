@@ -128,6 +128,7 @@ export function eligibleFeedback(
   const human = humanFeedback(snapshot, counts);
   const pending = human.filter((comment) => isNew(comment, seen));
   if (pending.length === 0) return [];
+
   const lastActivity = Math.max(...human.map((comment) => comment.editedAt));
   return now - lastActivity >= SETTLE_TIME ? pending : [];
 }
@@ -145,6 +146,7 @@ const authors = (comments: ReviewComment[]) => [
 
 function list(items: string[]): string {
   if (items.length <= 2) return items.join(' and ');
+
   return `${items.slice(0, -1).join(', ')}, and ${items.at(-1)}`;
 }
 
@@ -208,6 +210,7 @@ export function createFeedbackWatcher(options: FeedbackWatcherOptions) {
   const seen = (key: string, shared: FeedbackRecord | undefined): SeenComments | undefined => {
     const mine = local.get(key);
     if (!shared && !mine) return undefined;
+
     const latest = (mine?.baseline ?? -1) >= (shared?.baseline ?? -1) ? mine : shared;
     return {
       baseline: Math.max(shared?.baseline ?? 0, mine?.baseline ?? 0),
@@ -229,6 +232,7 @@ export function createFeedbackWatcher(options: FeedbackWatcherOptions) {
 
   async function observe(sessionID: string, request: ReviewRequest, snapshot: FeedbackSnapshot) {
     if (!snapshot.complete) return;
+
     const key = feedbackKey(sessionID, request);
     const stored = await options.record(key);
     const at = now();
@@ -241,12 +245,15 @@ export function createFeedbackWatcher(options: FeedbackWatcherOptions) {
         .map((comment) => comment.id);
       return remember(key, { baseline, baselineIDs }, at);
     }
+
     if (at < (retryAt.get(key) ?? 0)) return;
+
     const pending = hasPendingFeedback(snapshot, previous, options.counts);
     if (options.ready && !options.ready(snapshot, at, request)) {
       if (pending) settling.add(key);
       return;
     }
+
     const comments = eligibleFeedback(snapshot, previous, at, options.counts).filter(
       (comment) => !reserved.has(`${key} ${comment.id}`),
     );
@@ -255,6 +262,7 @@ export function createFeedbackWatcher(options: FeedbackWatcherOptions) {
       if (stored && at - stored.seenAt > TOUCH_INTERVAL) options.persist(key, {}, at);
       return;
     }
+
     const ids = comments.map((comment) => comment.id);
     for (const id of ids) reserved.add(`${key} ${id}`);
     try {
@@ -287,6 +295,7 @@ export function createFeedbackWatcher(options: FeedbackWatcherOptions) {
       const key = feedbackKey(sessionID, request);
       if (inflight.has(key)) return;
       if (!options.current(sessionID, request)) return;
+
       inflight.add(key);
       try {
         if (
@@ -294,6 +303,7 @@ export function createFeedbackWatcher(options: FeedbackWatcherOptions) {
           (options.interval?.(request) ?? FETCH_INTERVAL)
         ) {
           if (now() - (fetchedAt.get(key) ?? -Infinity) < FETCH_INTERVAL) return;
+
           const snapshot = snapshots.get(key);
           const previous = seen(key, await options.record(key));
           if (
@@ -302,8 +312,10 @@ export function createFeedbackWatcher(options: FeedbackWatcherOptions) {
             eligibleFeedback(snapshot, previous, now(), options.counts).length === 0
           )
             return;
+
           if (now() < (retryAt.get(key) ?? 0)) return;
         }
+
         dirty.delete(key);
         fetchedAt.set(key, now());
         const fetched = await options.fetch(sessionID, request);
@@ -313,7 +325,9 @@ export function createFeedbackWatcher(options: FeedbackWatcherOptions) {
           snapshots.delete(key);
           return;
         }
+
         if (dirty.has(key) || !options.current(sessionID, request)) return;
+
         if (fetched) options.accepted?.(request, fetched);
         snapshots.set(key, snapshot);
         await observe(sessionID, request, snapshot);

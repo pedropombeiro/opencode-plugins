@@ -290,7 +290,7 @@ export interface CommentDetail {
   // hunk that ends at it. Written by the PR/MR's author, so also untrusted.
   code?: { path: string; text: string };
   // Earlier comments in the same thread, oldest first.
-  replies?: Array<{ username: string; body: string }>;
+  replies?: { username: string; body: string }[];
 }
 
 export interface FeedbackEvents {

@@ -135,6 +135,7 @@ export const ADMISSION_CHECKS = 3;
 // pipeline, so later failures in the pipeline join the same batch.
 export const automationBatch = (item: FeedbackItem) => {
   if (isJobFailure(item)) return pipelineBatch(item);
+
   if (isApproval(item)) {
     return createHash('sha256')
       .update(
@@ -150,6 +151,7 @@ export const automationBatch = (item: FeedbackItem) => {
       )
       .digest('hex');
   }
+
   if (isMergeBlocked(item)) {
     return createHash('sha256')
       .update(
@@ -163,6 +165,7 @@ export const automationBatch = (item: FeedbackItem) => {
       )
       .digest('hex');
   }
+
   return createHash('sha256')
     .update(
       JSON.stringify([
@@ -203,6 +206,7 @@ export function matchesApprovalRule(
   reviewers: readonly string[] | undefined,
 ): boolean {
   if (!reviewers?.length) return false;
+
   const allowed = new Set(automationReviewers(rules, ref));
   return reviewers.some((name) => allowed.has(name.toLowerCase()));
 }
@@ -253,6 +257,7 @@ export function allowedModelsFor(
     const models = new Set(governing.flatMap((rule) => rule.allowedModels!));
     allowed = allowed ? allowed.filter((model) => models.has(model)) : [...models];
   }
+
   return allowed;
 }
 
@@ -275,8 +280,10 @@ export function modelRefusal(
   remedy: ModelRemedy,
 ): string | undefined {
   if (!allowed || (model && allowed.includes(model))) return undefined;
+
   if (!allowed.length)
     return "No model is allowed for every reviewer in this batch. Check the automation rules' allowed models.";
+
   return `Review automation needs one of these models: ${allowed.join(', ')}. This session uses ${model ?? 'a model Forgekeeper could not read'}. ${REMEDIES[remedy]}`;
 }
 

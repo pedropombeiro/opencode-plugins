@@ -1,26 +1,62 @@
 import js from '@eslint/js';
+import stylistic from '@stylistic/eslint-plugin';
 import tseslint from 'typescript-eslint';
 import prettierConfig from 'eslint-config-prettier';
 import prettierPlugin from 'eslint-plugin-prettier';
 import unicornPlugin from 'eslint-plugin-unicorn';
 import importX from 'eslint-plugin-import-x';
+import { paddingLineAfterSinglelineIfReturn } from './eslint/padding-line-after-singleline-if-return.js';
 
 export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
+  ...tseslint.configs.stylistic,
+  {
+    // A single shared tsconfig keeps type-aware linting in one TypeScript program
+    // across all workspace packages (avoiding 12 separate programs exhausting heap)
+    // and adds DOM libs needed by SolidJS JSX types in gui.tsx files.
+    files: ['packages/*/src/**/*.{ts,tsx}'],
+    extends: [...tseslint.configs.recommendedTypeChecked],
+    languageOptions: {
+      parserOptions: {
+        project: './tsconfig.eslint.json',
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+  },
   prettierConfig,
   {
     plugins: {
+      '@stylistic': stylistic,
+      'import-x': importX,
+      local: {
+        rules: {
+          'padding-line-after-singleline-if-return': paddingLineAfterSinglelineIfReturn,
+        },
+      },
       prettier: prettierPlugin,
       unicorn: unicornPlugin,
     },
     rules: {
       'prettier/prettier': 'error',
+      '@stylistic/padding-line-between-statements': [
+        'error',
+        { blankLine: 'always', prev: 'multiline-block-like', next: '*' },
+      ],
+      'local/padding-line-after-singleline-if-return': 'error',
+      'import-x/no-duplicates': ['error', { 'prefer-inline': true }],
       'no-console': 'error',
+      // Type aliases are required for assignability to Record<string, unknown> / JSON storage.
+      '@typescript-eslint/consistent-type-definitions': 'off',
       '@typescript-eslint/consistent-type-imports': 'error',
+      '@typescript-eslint/no-empty-function': ['error', { allow: ['arrowFunctions'] }],
       '@typescript-eslint/no-import-type-side-effects': 'error',
       '@typescript-eslint/no-explicit-any': 'error',
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
+      // Plugin setup hooks and sync implementations of async interfaces omit await intentionally.
+      '@typescript-eslint/require-await': 'off',
+      // Plain object interfaces (actions, hosts) pass methods without class `this` binding.
+      '@typescript-eslint/unbound-method': 'off',
       eqeqeq: ['error', 'always', { null: 'ignore' }],
       'no-lonely-if': 'error',
       'no-nested-ternary': 'error',
@@ -83,6 +119,19 @@ export default tseslint.config(
     rules: {
       ...importX.flatConfigs.typescript.rules,
       'import-x/no-cycle': 'error',
+    },
+  },
+  {
+    // bun-types types `expect(p).rejects.*` as non-thenable and asymmetric matchers
+    // (`expect.stringContaining`, `expect.any`, etc.) as `any`.
+    files: ['**/*.test.{ts,tsx}', '**/testing.ts', '**/*-harness.ts', '**/*.fixture.ts'],
+    rules: {
+      '@typescript-eslint/await-thenable': 'off',
+      '@typescript-eslint/no-empty-function': 'off',
+      '@typescript-eslint/no-unsafe-argument': 'off',
+      '@typescript-eslint/no-unsafe-assignment': 'off',
+      '@typescript-eslint/no-unsafe-member-access': 'off',
+      '@typescript-eslint/no-unsafe-return': 'off',
     },
   },
   {

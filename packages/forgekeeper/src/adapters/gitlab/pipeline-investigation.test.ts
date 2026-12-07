@@ -10,8 +10,10 @@ test('keeps a failed trigger when GitLab denies access to its downstream pipelin
       const endpoint = args.at(-1)!;
       endpoints.push(endpoint);
       if (endpoint.startsWith(child)) return { code: 1, stderr: '403 Forbidden', stdout: '' };
+
       if (endpoint.includes('/trigger_jobs'))
         return { code: 1, stderr: '404 Not Found', stdout: '' };
+
       const jobs = endpoint.includes('/bridges')
         ? [
             {
@@ -61,6 +63,7 @@ test('does not inspect numeric downstream projects whose canonical paths cannot 
       if (endpoint === 'projects/3') return { code: 1, stderr: '403 Forbidden', stdout: '' };
       if (endpoint === 'projects/4') return { code: 0, stderr: '', stdout: 'not json' };
       if (endpoint === 'projects/5') return { code: 0, stderr: '', stdout: '{}' };
+
       const jobs = endpoint.includes('/trigger_jobs')
         ? [3, 4, 5].map((id) => ({
             id,

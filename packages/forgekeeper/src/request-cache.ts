@@ -33,16 +33,20 @@ export function createRequestCache<T>(options: {
     health.set(key, value);
     if (health.size > capacity) health.delete(health.keys().next().value!);
   };
+
   const remember = (key: string, value: T) => {
     latest.delete(key);
     if (value === undefined) return;
+
     latest.set(key, value);
     if (latest.size > capacity) latest.delete(latest.keys().next().value!);
   };
+
   return {
     get(key: string, load: () => Promise<T>): Promise<T> {
       const cached = entries.get(key);
       if (cached && cached.expires > now()) return cached.promise;
+
       entries.delete(key);
       record(key, { ...health.get(key), loading: true });
       const entry: Entry<T> = {
@@ -64,6 +68,7 @@ export function createRequestCache<T>(options: {
                   ...(fetchedAt === undefined ? {} : { fetchedAt }),
                 });
               }
+
               return value;
             },
             (error: unknown) => {
@@ -79,6 +84,7 @@ export function createRequestCache<T>(options: {
                   },
                 });
               }
+
               throw error;
             },
           ),
@@ -88,6 +94,7 @@ export function createRequestCache<T>(options: {
         const oldest = entries.keys().next().value;
         if (oldest !== undefined) entries.delete(oldest);
       }
+
       return entry.promise;
     },
     peek: (key: string): T | undefined => latest.get(key),

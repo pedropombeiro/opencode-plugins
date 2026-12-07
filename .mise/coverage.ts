@@ -26,6 +26,7 @@ if (baseReport) {
     for (const message of comparison.regressions) {
       process.stderr.write(`::error::${message}\n`);
     }
+
     process.exit(1);
   }
 }

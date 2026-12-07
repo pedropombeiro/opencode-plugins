@@ -27,10 +27,12 @@ test.each([
         },
       };
     }
+
     expect(variables.branch).toBe('refs/heads/main');
     if (mode === 'inaccessible') throw new Error('Access denied');
     if (mode === 'missing-ref') return { repository: { ref: null } };
-    const nodes: Array<Record<string, unknown>> = [
+
+    const nodes: Record<string, unknown>[] = [
       { type: mode === 'unknown-rule' ? 'PULL_REQUEST' : 'REQUIRED_STATUS_CHECKS' },
     ];
     if (mode === 'ruleset' && variables.after) {
@@ -40,6 +42,7 @@ test.each([
         parameters: { requiredReviewThreadResolution: true },
       });
     }
+
     return {
       repository: {
         ref: {
@@ -115,6 +118,7 @@ test('deduplicates old failures after reading later check pages', async () => {
       'startedAt checkSuite { createdAt app { id } workflowRun { workflow { id } } }',
     );
     if (!variables.after) return { repository: { pullRequest: first } };
+
     return {
       repository: {
         object: {
@@ -313,6 +317,7 @@ test('paginates latestOpinionatedReviews and marks truncated pages incomplete', 
         },
       };
     }
+
     return {
       repository: {
         pullRequest: {
@@ -368,6 +373,7 @@ test('markReady runs markPullRequestReadyForReview for a draft GitHub PR', async
         markPullRequestReadyForReview: { pullRequest: { id: 'PR_1', isDraft: false } },
       };
     }
+
     return {
       repository: { pullRequest: { id: 'PR_1', isDraft: true, state: 'OPEN' } },
     };
@@ -593,10 +599,12 @@ test('markReady runs beforeMutate after lookup and aborts before sending the mut
       mutations.push(queryText);
       return { markPullRequestReadyForReview: { pullRequest: { id: 'PR_1', isDraft: false } } };
     }
+
     lookupStarted();
     await new Promise<void>((resolve) => (releaseLookup = resolve));
     return { repository: { pullRequest: { id: 'PR_1', isDraft: true, state: 'OPEN' } } };
   };
+
   let cancelled = false;
   const pending = new GitHubForge(transport).markReady(
     { forge: 'github', host: 'github.com', project: 'owner/repo', iid: '1' },
@@ -614,7 +622,7 @@ test('markReady runs beforeMutate after lookup and aborts before sending the mut
 });
 
 test('unresolvedDiscussions reads open review threads and resolveDiscussion resolves a thread', async () => {
-  const calls: Array<{ query: string; variables: Record<string, unknown> }> = [];
+  const calls: { query: string; variables: Record<string, unknown> }[] = [];
   const forge = new GitHubForge(async (_host, query, variables) => {
     calls.push({ query, variables });
     if (query.includes('resolveReviewThread')) {
@@ -624,6 +632,7 @@ test('unresolvedDiscussions reads open review threads and resolveDiscussion reso
         },
       };
     }
+
     if (query.includes('node(id:$id)')) {
       const notes = Array.from({ length: 21 }, (_, index) => ({
         id: `note-${index}`,
@@ -646,6 +655,7 @@ test('unresolvedDiscussions reads open review threads and resolveDiscussion reso
         },
       };
     }
+
     return {
       repository: {
         pullRequest: {

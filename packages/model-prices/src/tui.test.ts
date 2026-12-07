@@ -78,12 +78,12 @@ describe('createModelPricesPlugin', () => {
         providerID: 'google-vertex',
         modelID: 'gemini-4-neon',
       };
-      const toasts: Array<{
+      const toasts: {
         title?: string;
         message: string;
         variant?: string;
         duration?: number;
-      }> = [];
+      }[] = [];
       let syncCalls = 0;
       const models = [
         {
@@ -233,12 +233,12 @@ describe('createModelPricesPlugin', () => {
       });
 
       let current = { providerID: 'google-vertex', modelID: 'claude-fable-5-2@default-fast' };
-      const toasts: Array<{
+      const toasts: {
         title?: string;
         message: string;
         variant?: string;
         duration?: number;
-      }> = [];
+      }[] = [];
       const models = [
         {
           id: 'claude-fable-5-2@default',
@@ -312,24 +312,24 @@ describe('createModelPricesPlugin', () => {
       });
 
       let current = { providerID: 'google-vertex', modelID: 'claude-opus-5-5@default' };
-      const toasts: Array<{
+      const toasts: {
         title?: string;
         message: string;
         variant?: string;
         duration?: number;
-      }> = [];
+      }[] = [];
       let models:
-        | Array<{
+        | {
             id: string;
             providerID: string;
             modelID: string;
             name: string;
-            cost?: Array<{
+            cost?: {
               input: number;
               output: number;
               cache?: { read?: number; write?: number };
-            }>;
-          }>
+            }[];
+          }[]
         | undefined;
       let resolveSync!: () => void;
       let syncCalls = 0;

@@ -77,6 +77,7 @@ describe('executeVent and input parsing', () => {
           code: 0,
         };
       }
+
       return { stdout: 'main\n', stderr: '', code: 0 };
     };
 
@@ -127,6 +128,7 @@ describe('executeVent and input parsing', () => {
           code: 0,
         };
       }
+
       return { stdout: 'main\n', stderr: '', code: 0 };
     };
 
@@ -256,6 +258,7 @@ describe('executeVent and input parsing', () => {
             : 'master\n',
         };
       }
+
       return {
         code: 128,
         stdout: '',
@@ -318,7 +321,7 @@ describe('executeVent and input parsing', () => {
     });
 
     const invokedTools: string[] = [];
-    const payloads: Array<Record<string, unknown>> = [];
+    const payloads: Record<string, unknown>[] = [];
     const mockExec: Exec = async (file, args, execOptions): Promise<ExecResult> => {
       invokedTools.push(file);
       if (file === 'git') {
@@ -330,12 +333,15 @@ describe('executeVent and input parsing', () => {
             : 'main\n',
         };
       }
+
       if (!args.includes('--method')) {
         return { code: 0, stderr: '', stdout: '[]' };
       }
+
       if (execOptions?.stdin) {
         payloads.push(JSON.parse(execOptions.stdin) as Record<string, unknown>);
       }
+
       return {
         code: 0,
         stderr: '',
@@ -387,7 +393,9 @@ describe('executeVent and input parsing', () => {
             : 'main\r\n',
         };
       }
+
       if (!args.includes('--method')) return { code: 0, stderr: '', stdout: '[]' };
+
       return {
         code: 0,
         stderr: '',
@@ -448,12 +456,14 @@ describe('executeVent and input parsing', () => {
       routes: [{ directoryPrefix: '/secret/work', destination: 'work', enforced: true }],
     });
 
-    const payloads: Array<Record<string, unknown>> = [];
+    const payloads: Record<string, unknown>[] = [];
     const mockExec: Exec = async (_file, args, execOptions): Promise<ExecResult> => {
       if (!args.includes('--method')) return { code: 0, stderr: '', stdout: '[]' };
+
       if (execOptions?.stdin) {
         payloads.push(JSON.parse(execOptions.stdin) as Record<string, unknown>);
       }
+
       return {
         code: 0,
         stderr: '',
@@ -477,7 +487,7 @@ describe('executeVent and input parsing', () => {
       },
     );
 
-    const body = String(payloads[0]?.body ?? '');
+    const body = typeof payloads[0]?.body === 'string' ? payloads[0].body : '';
     expect(body).not.toContain('/secret/work');
     expect(body).not.toContain('confidential-repo');
     expect(body).not.toContain('secret-feature');
@@ -503,6 +513,7 @@ describe('executeVent and input parsing', () => {
     });
     const mockExec: Exec = async (file, args) => {
       if (file === 'glab') return { code: 1, stdout: '', stderr: 'authorization failed' };
+
       return {
         code: 0,
         stdout: args.includes('remote')
@@ -511,6 +522,7 @@ describe('executeVent and input parsing', () => {
         stderr: '',
       };
     };
+
     const runtime = { sessionID: 'ses_999', directory: dir, exec: mockExec };
     await expect(
       executeVent({ ...sampleInput, destination: 'local' }, options, runtime),
@@ -561,13 +573,14 @@ describe('closed matches', () => {
   };
 
   const githubExec = (closed: unknown[]) => {
-    const calls: Array<{ args: string[]; stdin?: string }> = [];
+    const calls: { args: string[]; stdin?: string }[] = [];
     const exec: Exec = async (_file, args, options?: ExecOptions) => {
       calls.push({ args, stdin: options?.stdin });
       if (!args.includes('--method')) {
         const list = args.at(-1)!.includes('state=closed') ? closed : [];
         return { stdout: JSON.stringify(list), stderr: '', code: 0 };
       }
+
       return {
         stdout: JSON.stringify({
           html_url: 'https://github.com/owner/repo/issues/6',
@@ -576,6 +589,7 @@ describe('closed matches', () => {
         code: 0,
       };
     };
+
     return { exec, calls };
   };
 
@@ -618,14 +632,14 @@ describe('closed matches', () => {
     expect(result.action).toBe('reopened');
     const writes = calls.filter((call) => call.args.includes('--method'));
     expect(writes).toHaveLength(2);
-    expect(writes[0]!.args).toContain('PATCH');
-    expect(writes[0]!.args).toContain('repos/owner/repo/issues/5');
-    expect(JSON.parse(writes[0]!.stdin!)).toEqual({
+    expect(writes[0].args).toContain('PATCH');
+    expect(writes[0].args).toContain('repos/owner/repo/issues/5');
+    expect(JSON.parse(writes[0].stdin!)).toEqual({
       state: 'open',
       state_reason: 'reopened',
       labels: ['agent-friction'],
     });
-    expect(writes[1]!.args).toContain('repos/owner/repo/issues/5/comments');
+    expect(writes[1].args).toContain('repos/owner/repo/issues/5/comments');
     expect(formatVentResult(result)).toContain('Reopened closed github issue');
   });
 
@@ -642,14 +656,14 @@ describe('closed matches', () => {
     expect(result.note).toContain('https://github.com/owner/repo/issues/5');
     const writes = calls.filter((call) => call.args.includes('--method'));
     expect(writes).toHaveLength(1);
-    const payload = JSON.parse(writes[0]!.stdin!) as { body: string };
+    const payload = JSON.parse(writes[0].stdin!) as { body: string };
     expect(payload.body).toContain(
       'Related to the closed issue https://github.com/owner/repo/issues/5.',
     );
   });
 
   test('reopens a closed GitLab issue and removes its resolution label', async () => {
-    const calls: Array<{ args: string[]; stdin?: string }> = [];
+    const calls: { args: string[]; stdin?: string }[] = [];
     const exec: Exec = async (_file, args, options?: ExecOptions) => {
       calls.push({ args, stdin: options?.stdin });
       if (!args.includes('--method')) {
@@ -676,8 +690,10 @@ describe('closed matches', () => {
           code: 0,
         };
       }
+
       return { stdout: JSON.stringify({ id: 55 }), stderr: '', code: 0 };
     };
+
     const result = await ventToGitLab(
       'gitlab',
       {
@@ -695,13 +711,13 @@ describe('closed matches', () => {
     expect(result.action).toBe('reopened');
     expect(result.url).toBe('https://gitlab.com/dev/friction/-/issues/7#note_55');
     const writes = calls.filter((call) => call.args.includes('--method'));
-    expect(writes[0]!.args).toContain('PUT');
-    expect(writes[0]!.args).toContain('projects/99/issues/7');
-    expect(JSON.parse(writes[0]!.stdin!)).toEqual({
+    expect(writes[0].args).toContain('PUT');
+    expect(writes[0].args).toContain('projects/99/issues/7');
+    expect(JSON.parse(writes[0].stdin!)).toEqual({
       state_event: 'reopen',
       remove_labels: 'resolution::cannot-reproduce',
     });
-    expect(writes[1]!.args).toContain('projects/99/issues/7/notes');
+    expect(writes[1].args).toContain('projects/99/issues/7/notes');
   });
 
   test('validates onClosedMatch and closedMatchUrl target pinning', async () => {
@@ -763,18 +779,20 @@ describe('label schemes', () => {
   };
 
   const githubExec = () => {
-    const calls: Array<{ args: string[]; stdin?: string }> = [];
+    const calls: { args: string[]; stdin?: string }[] = [];
     const exec: Exec = async (_file, args, options?: ExecOptions) => {
       calls.push({ args, stdin: options?.stdin });
       if (!args.includes('--method')) {
         return { stdout: JSON.stringify([]), stderr: '', code: 0 };
       }
+
       return {
         stdout: JSON.stringify({ html_url: 'https://github.com/owner/repo/issues/7' }),
         stderr: '',
         code: 0,
       };
     };
+
     return { exec, calls };
   };
 
@@ -896,18 +914,20 @@ describe('label schemes', () => {
   });
 
   test('scopes the category and validates caller labels on GitLab', async () => {
-    const calls: Array<{ args: string[]; stdin?: string }> = [];
+    const calls: { args: string[]; stdin?: string }[] = [];
     const exec: Exec = async (_file, args, options?: ExecOptions) => {
       calls.push({ args, stdin: options?.stdin });
       if (!args.includes('--method')) {
         return { stdout: JSON.stringify([]), stderr: '', code: 0 };
       }
+
       return {
         stdout: JSON.stringify({ web_url: 'https://gitlab.com/org/repo/-/issues/7', id: 7 }),
         stderr: '',
         code: 0,
       };
     };
+
     const result = await ventToGitLab(
       'gitlab',
       {
@@ -929,18 +949,20 @@ describe('label schemes', () => {
   });
 
   test('rejects caller labels outside the GitLab scheme', async () => {
-    const calls: Array<{ args: string[]; stdin?: string }> = [];
+    const calls: { args: string[]; stdin?: string }[] = [];
     const exec: Exec = async (_file, args, options?: ExecOptions) => {
       calls.push({ args, stdin: options?.stdin });
       if (!args.includes('--method')) {
         return { stdout: JSON.stringify([]), stderr: '', code: 0 };
       }
+
       return {
         stdout: JSON.stringify({ web_url: 'https://gitlab.com/org/repo/-/issues/7', id: 7 }),
         stderr: '',
         code: 0,
       };
     };
+
     await expect(
       ventToGitLab(
         'gitlab',
@@ -1268,7 +1290,7 @@ describe('resolve-vent skill registration', () => {
 
   test('registers set_session_title and renames the current session through it', async () => {
     const registeredTools = new Map<string, unknown>();
-    const sessionUpdates: Array<{ sessionID: string; title: string }> = [];
+    const sessionUpdates: { sessionID: string; title: string }[] = [];
 
     const makeCtx = () =>
       ({

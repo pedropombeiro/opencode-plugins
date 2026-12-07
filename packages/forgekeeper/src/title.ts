@@ -15,6 +15,7 @@ export function extractIssueNumber(branch: string): string | undefined {
     const match = branch.match(pattern);
     if (match) return match[1];
   }
+
   return undefined;
 }
 
@@ -33,6 +34,7 @@ export function reconcileTitle(
     rest = title.slice(previousPrefix.length + 1);
   else rest = prefix && previousPrefix === undefined ? title.replace(LEGACY_PREFIX_RE, '') : title;
   if (!prefix) return rest;
+
   const kept = rest.slice(0, Math.max(0, MAX_TITLE_LENGTH - prefix.length - 1));
   return kept ? `${prefix} ${kept}` : prefix;
 }

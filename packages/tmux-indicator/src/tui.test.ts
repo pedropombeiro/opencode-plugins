@@ -21,6 +21,7 @@ async function eventually<T>(read: () => Promise<T>, check: (value: T) => boolea
     await Bun.sleep(20);
     value = await read();
   }
+
   return value;
 }
 
@@ -47,10 +48,10 @@ interface MockOptions {
   initialTabs?: string[];
   sessions?: Record<string, MockSessionRecord>;
   remoteSessions?: Record<string, MockSessionRecord>;
-  permissions?: Record<string, Array<Record<string, unknown>>>;
-  forms?: Record<string, Array<Record<string, unknown>>>;
-  remotePermissions?: Record<string, Array<Record<string, unknown>>>;
-  remoteForms?: Record<string, Array<Record<string, unknown>>>;
+  permissions?: Record<string, Record<string, unknown>[]>;
+  forms?: Record<string, Record<string, unknown>[]>;
+  remotePermissions?: Record<string, Record<string, unknown>[]>;
+  remoteForms?: Record<string, Record<string, unknown>[]>;
   permissionSyncFailures?: Record<string, number>;
   formSyncFailures?: Record<string, number>;
 }
@@ -62,20 +63,19 @@ function createContext(options: MockOptions = {}) {
   const runEffects = () => {
     for (const effect of effects) effect();
   };
+
   const sessions = new Map<string, MockSessionRecord>(Object.entries(options.sessions ?? {}));
   const remoteSessions = new Map<string, MockSessionRecord>(
     Object.entries(options.remoteSessions ?? {}),
   );
-  const permissions = new Map<string, Array<Record<string, unknown>>>(
+  const permissions = new Map<string, Record<string, unknown>[]>(
     Object.entries(options.permissions ?? {}),
   );
-  const forms = new Map<string, Array<Record<string, unknown>>>(
-    Object.entries(options.forms ?? {}),
-  );
-  const remotePermissions = new Map<string, Array<Record<string, unknown>>>(
+  const forms = new Map<string, Record<string, unknown>[]>(Object.entries(options.forms ?? {}));
+  const remotePermissions = new Map<string, Record<string, unknown>[]>(
     Object.entries(options.remotePermissions ?? {}),
   );
-  const remoteForms = new Map<string, Array<Record<string, unknown>>>(
+  const remoteForms = new Map<string, Record<string, unknown>[]>(
     Object.entries(options.remoteForms ?? {}),
   );
   const permissionSyncFailures = new Map<string, number>(
@@ -96,6 +96,7 @@ function createContext(options: MockOptions = {}) {
     for (const record of sessions.values()) {
       if (record.id !== rootID && rootOf(record.id) === rootID) members.push(record.id);
     }
+
     return members;
   };
 
@@ -150,6 +151,7 @@ function createContext(options: MockOptions = {}) {
               permissionSyncFailures.set(sessionID, remaining - 1);
               throw new Error('Permission sync failed');
             }
+
             const remote = remotePermissions.get(sessionID);
             if (remote) permissions.set(sessionID, remote);
           },
@@ -162,6 +164,7 @@ function createContext(options: MockOptions = {}) {
               formSyncFailures.set(sessionID, remaining - 1);
               throw new Error('Form sync failed');
             }
+
             const remote = remoteForms.get(sessionID);
             if (remote) forms.set(sessionID, remote);
           },
@@ -210,7 +213,7 @@ test('keeps waiting sessions across unrelated activity, startup grace, and multi
   const folder = mkdtempSync(join(tmpdir(), 'oc-test-'));
   const socket = join(folder, 'tmux');
   const previous = { TMUX: process.env.TMUX, TMUX_PANE: process.env.TMUX_PANE };
-  const cleanups: Array<() => Promise<void> | void> = [];
+  const cleanups: (() => Promise<void> | void)[] = [];
   const tmux = async (...args: string[]) => (await exec('tmux', ['-S', socket, ...args])).stdout;
   try {
     await tmux('-f', '/dev/null', 'new-session', '-d', '-s', 'test', 'sleep 60');
@@ -222,10 +225,12 @@ test('keeps waiting sessions across unrelated activity, startup grace, and multi
       const cleanup = await plugin.setup(context);
       if (cleanup) cleanups.push(cleanup);
     }
+
     const busy = (index: number, sessionID: string) => {
-      instances[index]!.tabs.add(sessionID);
+      instances[index].tabs.add(sessionID);
       broadcast('session.execution.started', { sessionID });
     };
+
     const wait = (sessionID: string) =>
       broadcast('permission.asked', { sessionID, id: sessionID, action: 'shell', resources: [] });
     const idle = (sessionID: string) => broadcast('session.execution.succeeded', { sessionID });
@@ -281,6 +286,7 @@ test('keeps waiting sessions across unrelated activity, startup grace, and multi
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
     }
+
     rmSync(folder, { recursive: true, force: true });
   }
 }, 15000);
@@ -426,6 +432,7 @@ test('syncs pre-existing waits on startup and tab open, and opens sessions via T
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
     }
+
     rmSync(folder, { recursive: true, force: true });
   }
 }, 15000);

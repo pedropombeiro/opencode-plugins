@@ -31,6 +31,7 @@ export default {
     );
     const clearBanner = (sessionID: string) => {
       if (!banners[sessionID]) return;
+
       setBanners((draft) => {
         delete draft[sessionID];
       });
@@ -46,6 +47,7 @@ export default {
           const current = context.ui.model.current();
           if (current) return { providerID: current.providerID, id: current.modelID };
         }
+
         return context.data.session.get(sessionID)?.model;
       },
       startedAt(sessionID, id) {
@@ -62,6 +64,7 @@ export default {
       running: (sessionID) => context.data.session.status(sessionID) === 'running',
       deliver: (notice) => {
         if (!isSessionVisible(context, notice.sessionID)) return;
+
         setBanners((draft) => {
           draft[notice.sessionID] = notice;
         });
@@ -96,6 +99,7 @@ export default {
     const color = (tone: Tone) => {
       if (tone === 'success') return context.theme.text.feedback.success.base;
       if (tone === 'warning') return context.theme.text.feedback.warning.base;
+
       return context.theme.text.muted;
     };
 
@@ -131,12 +135,14 @@ export default {
             <For each={lines()}>
               {(line) => {
                 if (!line) return <box height={1} />;
+
                 const label = /^([^:]+:)(?: |$)/.exec(line)?.[1];
                 let status = context.theme.text.base;
                 if (line.startsWith('Cache: ')) {
                   if (line.includes('cold')) status = color('warning');
                   else if (line.includes('likely warm')) status = color('success');
                 }
+
                 return (
                   <text fg={status} wrapMode="word">
                     {label ? <b>{label}</b> : line}
@@ -157,6 +163,7 @@ export default {
         context.ui.toast.show({ message: 'Open a session to see its cache', variant: 'info' });
         return;
       }
+
       context.ui.dialog.set({ size: 'large', centered: true });
       context.ui.dialog.show(() => <CacheDialog sessionID={id} />);
     }
@@ -164,6 +171,7 @@ export default {
     function showTip(sessionID: string, tip: Tip | undefined) {
       const shown = gate.take(sessionID, tip);
       if (!shown) return;
+
       context.ui.toast.show({
         title: shown.title,
         message: shown.message,
@@ -178,6 +186,7 @@ export default {
     function Indicator(props: { sessionID?: string }) {
       const current = createMemo(() => {
         if (!props.sessionID) return undefined;
+
         const value = coach.view(props.sessionID, now());
         return value.indicator;
       });
@@ -285,6 +294,7 @@ export default {
       context.data.on('session.step.ended', (event) => {
         const result = coach.stepEnded(event.data, shows(event));
         if (!result) return;
+
         notices.set(event.data.sessionID, result.notice);
         for (const tip of result.tips) showTip(event.data.sessionID, tip);
       }),

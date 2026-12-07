@@ -38,6 +38,7 @@ export function createDesktopSearch(
       .then(() => (signal.aborted ? undefined : search({ ...body, titles: true }, signal)))
       .then((result) => {
         if (active !== request || signal.aborted || !result?.sessions.length) return;
+
         preview = result;
         update({ query, result, titleCount: result.sessions.length, searching: true });
       })
@@ -45,10 +46,12 @@ export function createDesktopSearch(
     try {
       const full = await search(body, signal);
       if (active !== request) return;
+
       const result = preview ? withTitleMatches(full, preview) : full;
       update({ query, result, titleCount: preview?.sessions.length ?? 0, searching: false });
     } catch (error) {
       if (active !== request) return;
+
       update({
         query,
         result: preview,

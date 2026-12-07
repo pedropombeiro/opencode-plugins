@@ -17,7 +17,7 @@ interface GitHubIssue {
   body?: string | null;
   html_url: string;
   pull_request?: unknown;
-  labels?: Array<string | { name?: string }>;
+  labels?: (string | { name?: string })[];
 }
 
 interface GitHubComment {
@@ -41,11 +41,13 @@ async function ghApi<T>(
   if (options.method && options.method !== 'GET') {
     args.push('--method', options.method);
   }
+
   let stdin: string | undefined;
   if (options.body !== undefined) {
     args.push('--input', '-');
     stdin = JSON.stringify(options.body);
   }
+
   args.push(endpoint);
 
   const result = await run('gh', args, {
@@ -140,6 +142,7 @@ export async function ventToGitHub(
   if (!Array.isArray(closed)) {
     throw new Error('GitHub closed issue lookup did not return a list.');
   }
+
   const closedCandidates = closed
     .filter((issue) => !issue.pull_request)
     .map((issue) => ({
@@ -158,10 +161,12 @@ export async function ventToGitHub(
         `Matched closed GitHub issue "${bestClosedMatch.item.issue.html_url}" does not match approved closedMatchUrl "${input.closedMatchUrl}".`,
       );
     }
+
     throw new Error(
       `Approved closedMatchUrl "${input.closedMatchUrl}" was not found among closed GitHub issues.`,
     );
   }
+
   const closedMatch = pinnedCandidate
     ? {
         item: pinnedCandidate,
@@ -218,6 +223,7 @@ export async function ventToGitHub(
           { cause: error },
         );
       }
+
       return {
         action: 'reopened',
         destination: destinationName,

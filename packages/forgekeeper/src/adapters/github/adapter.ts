@@ -50,19 +50,24 @@ export function ghGraphQL(run: Exec, cwd: string): GraphQL {
     const result = await run('gh', args, cwd);
     let body: {
       data?: object;
-      errors?: Array<{ type?: string; message: string }>;
+      errors?: { type?: string; message: string }[];
     };
     try {
-      body = JSON.parse(result.stdout);
+      body = JSON.parse(result.stdout) as {
+        data?: object;
+        errors?: { type?: string; message: string }[];
+      };
     } catch {
       throw classifyGitHubError(result.stderr, result.code);
     }
+
     // A missing object, such as a number that names an issue rather than a PR,
     // is a NOT_FOUND error next to a null field. gh exits 1 for it.
     const errors = (body.errors ?? []).filter((error) => error.type !== 'NOT_FOUND');
     if (!body.data || errors.length || (result.code !== 0 && !body.errors?.length)) {
       throw classifyGitHubError(errors[0]?.message ?? result.stderr, result.code);
     }
+
     return body.data;
   };
 }
@@ -140,17 +145,20 @@ export const githubTraits: ForgeTraits<GitHubPullRequest, GitHubForge> = {
 
 function copilotLabel(dismissed: boolean | undefined, feedback: boolean): string {
   if (dismissed) return 'dismissed';
+
   return feedback ? 'commented' : 'no comments';
 }
 
 function copilotStatus(review: CopilotReview | undefined): AutomatedReviewStatus | undefined {
   if (!review) return undefined;
+
   const feedback = review.comments > 0 && !review.dismissed;
   const label = copilotLabel(review.dismissed, feedback);
   const completed = review.reviewID ? { id: review.reviewID, feedback, label } : undefined;
 
   if (review.requested) return { state: 'running', label: 'reviewing', completed };
   if (!completed) return undefined;
+
   return { state: feedback ? 'feedback' : 'settled', label, completed };
 }
 
@@ -161,7 +169,7 @@ export class GitHubForge implements Forge {
   private readonly graphql: TypedTransport<Variables>;
   private readonly source: MergeReadinessSource<GitHubPullRequest>;
 
-  constructor(graphql: GraphQL, unsupportedAutoMerge: Set<string> = new Set()) {
+  constructor(graphql: GraphQL, unsupportedAutoMerge = new Set<string>()) {
     this.graphql = typed(graphql);
     this.source = createGitHubSource(graphql, { unsupportedAutoMerge });
   }
@@ -203,6 +211,7 @@ export class GitHubForge implements Forge {
         if (!newest || node.updatedAt > newest.updatedAt) newest = node;
       }
     }
+
     return newest ? String(newest.number) : undefined;
   }
 
@@ -224,6 +233,7 @@ export class GitHubForge implements Forge {
     const [owner, repo] = ref.project.split('/');
     const number = Number(ref.iid);
     if (!owner || !repo || !Number.isInteger(number) || number < 1) return undefined;
+
     const data = await this.graphql(
       ref.host,
       query<RepositoryData<{ issue?: { state?: string; url?: string } | null }>>(
@@ -235,6 +245,7 @@ export class GitHubForge implements Forge {
     );
     const node = data.repository?.issue;
     if (!node || !node.url || (node.state !== 'OPEN' && node.state !== 'CLOSED')) return undefined;
+
     return { forge: 'github', open: node.state === 'OPEN', url: node.url };
   }
 
@@ -252,9 +263,11 @@ export class GitHubForge implements Forge {
       ),
     ];
     if (!owner || !repo || valid.length === 0) return new Map();
+
     const found = new Map<string, RequestStateSnapshot>();
     const fetchChunk = async (chunk: readonly string[]): Promise<void> => {
       if (chunk.length === 0) return;
+
       const vars = chunk.map((_, index) => `$n${index}:Int!`).join(',');
       const selections = chunk
         .map(
@@ -281,9 +294,11 @@ export class GitHubForge implements Forge {
         );
         const repository = data.repository;
         if (!repository) return;
+
         chunk.forEach((iid, index) => {
           const node = repository[`pr${index}`];
           if (!node || !node.url || !node.state || String(node.number ?? iid) !== iid) return;
+
           found.set(iid, {
             iid,
             title: node.title ?? '',
@@ -295,11 +310,13 @@ export class GitHubForge implements Forge {
       } catch (error) {
         if (!(error instanceof ForgeError) || error.kind !== 'request') throw error;
         if (chunk.length === 1) return;
+
         const mid = Math.ceil(chunk.length / 2);
         await fetchChunk(chunk.slice(0, mid));
         await fetchChunk(chunk.slice(mid));
       }
     };
+
     await fetchChunk(valid);
     return found;
   }
@@ -318,9 +335,11 @@ export class GitHubForge implements Forge {
       ),
     ];
     if (!owner || !repo || valid.length === 0) return new Map();
+
     const found = new Map<string, IssueStateSnapshot>();
     const fetchChunk = async (chunk: readonly string[]): Promise<void> => {
       if (chunk.length === 0) return;
+
       const vars = chunk.map((_, index) => `$n${index}:Int!`).join(',');
       const selections = chunk
         .map((_, index) => `i${index}:issue(number:$n${index}){number state url}`)
@@ -338,10 +357,12 @@ export class GitHubForge implements Forge {
         );
         const repository = data.repository;
         if (!repository) return;
+
         chunk.forEach((iid, index) => {
           const node = repository[`i${index}`];
           if (!node || !node.url || (node.state !== 'OPEN' && node.state !== 'CLOSED')) return;
           if (String(node.number ?? iid) !== iid) return;
+
           found.set(iid, {
             iid,
             open: node.state === 'OPEN',
@@ -350,11 +371,13 @@ export class GitHubForge implements Forge {
       } catch (error) {
         if (!(error instanceof ForgeError) || error.kind !== 'request') throw error;
         if (chunk.length === 1) return;
+
         const mid = Math.ceil(chunk.length / 2);
         await fetchChunk(chunk.slice(0, mid));
         await fetchChunk(chunk.slice(mid));
       }
     };
+
     await fetchChunk(valid);
     return found;
   }
@@ -382,6 +405,7 @@ export class GitHubForge implements Forge {
     if (pr.state !== 'OPEN')
       throw new ForgeError('request', 'The GitHub pull request is no longer open');
     if (!pr.isDraft) return;
+
     await options?.beforeMutate?.();
     const data = await this.graphql(
       ref.host,

@@ -9,6 +9,7 @@ function formatInlineCodes(items: readonly string[]): string {
 
 function describeChangeRequestPolicy(config: DestinationConfig): string {
   if (!config.changeRequest) return '';
+
   return config.changeRequest.approval === 'auto'
     ? ' Fixes must land through a PR/MR, opened without asking.'
     : ' Fixes must land through a PR/MR, opened after the user approves.';
@@ -43,6 +44,7 @@ function describeDestinationLocation(name: string, config: DestinationConfig): s
         : '';
     return `- **${name}** (GitLab \`${config.host}\`): ${confidentiality}issues/work items in \`${config.project}\`${epic}${labels}${scheme}${resolutionPrefix}${reopen}.`;
   }
+
   if (config.type === 'github') {
     const labels = config.labels.length > 0 ? `, labeled ${formatInlineCodes(config.labels)}` : '';
     const scheme = describeLabelScheme(config);
@@ -55,6 +57,7 @@ function describeDestinationLocation(name: string, config: DestinationConfig): s
         : '';
     return `- **${name}** (GitHub \`${config.host}\`): issues in \`${config.repo}\`${labels}${scheme}${resolutionPrefix}${reopen}.`;
   }
+
   return `- **${name}** (Markdown file): sections in \`${config.path}\`.`;
 }
 
@@ -69,7 +72,9 @@ function summarizeDestinationExamples(destinations: Record<string, DestinationCo
       examples.push(`\`${config.path}\` entries`);
     }
   }
+
   if (examples.length === 0) return '';
+
   return `, such as ${examples.join(' or ')}`;
 }
 
@@ -144,6 +149,7 @@ function describeChangeRequestApproval(destinations: Record<string, DestinationC
   ];
   if (auto.length === 0) return askLine;
   if (ask.length === 0) return autoLine;
+
   return [
     `   - For ${formatNames(ask)}: draft the branch name, commit message, PR/MR title`,
     '     and description, and the vent item comment, then ask once with the',
@@ -159,6 +165,7 @@ function describeChangeRequestApproval(destinations: Record<string, DestinationC
 function describeChangeRequestStep(destinations: Record<string, DestinationConfig>): string[] {
   const names = changeRequestDestinationNames(destinations);
   if (names.length === 0) return [];
+
   const scope =
     names.length === Object.keys(destinations).length
       ? 'For every vent item'
@@ -258,6 +265,7 @@ function describeCloseOutSteps(destinations: Record<string, DestinationConfig>):
         return `Pick the resolution label (${configuredPrefixes.map((prefix) => `\`${prefix}<name>\``).join(' or ')}, matching the destination's configured prefix) and native close reason:`;
     }
   };
+
   const prefixHeading = formatPrefixHeading();
 
   return [

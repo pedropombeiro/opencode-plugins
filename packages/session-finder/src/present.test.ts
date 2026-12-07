@@ -296,8 +296,8 @@ test('formats other-project directories in options when a formatter is provided'
     0,
     shorten,
   );
-  expect(options[0]!.description).toBe('2026-10-09 · ~/other');
-  expect(options[1]!.description).toBe('2026-10-09 · ~ (/Users/me)');
+  expect(options[0].description).toBe('2026-10-09 · ~/other');
+  expect(options[1].description).toBe('2026-10-09 · ~ (/Users/me)');
 });
 
 test('does not open a session of another project and names its project', () => {
@@ -311,6 +311,7 @@ test('does not open a session of another project and names its project', () => {
         'opencode --session ses_a',
     });
   }
+
   expect(openSession(ui, session({ same_project: false, directory: '/Users/me' }))?.message).toBe(
     'Directory: ~ (/Users/me)\n\n' +
       'Reopen it via the opencode://session/ses_a deep link, or:\n' +
@@ -363,6 +364,7 @@ test('refuses to summarize outside a session and reports failures', async () => 
   const fail = async () => {
     throw new Error('boom');
   };
+
   expect((await summarize('q', session(), { type: 'home' }, fail)).variant).toBe('warning');
   expect(await summarize('q', session(), { type: 'session', sessionID: 'ses_x' }, fail)).toEqual({
     message: 'Could not request the summary: boom',

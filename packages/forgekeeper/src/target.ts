@@ -41,6 +41,7 @@ function parseTargetUrl(value: string): Reference {
   } catch {
     throw new Error(INVALID_URL);
   }
+
   if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password)
     throw new Error(INVALID_URL);
   url.search = '';
@@ -61,11 +62,13 @@ export function parseTarget(input: unknown): Target | undefined {
   ) {
     throw new Error('Provide a target URL or "none".');
   }
+
   const issueUrl = 'issue_url' in input ? input.issue_url : undefined;
   if (input.target === 'none') {
     if (issueUrl !== undefined) throw new Error('Clearing targets does not accept issue_url.');
     return undefined;
   }
+
   return relate(parseTargetUrl(input.target), issueUrl);
 }
 
@@ -73,11 +76,13 @@ export function parseTarget(input: unknown): Target | undefined {
 // have one, and only from its own forge.
 function relate(target: Reference, issueUrl: unknown): Target {
   if (issueUrl === undefined) return { url: target.url };
+
   if (typeof issueUrl !== 'string') throw new Error('issue_url must be a full issue URL.');
   const issue = parseTargetUrl(issueUrl);
   if (target.issue || !issue.issue || target.ref.forge !== issue.ref.forge) {
     throw new Error('Only a pull or merge request can have a related issue from the same forge.');
   }
+
   return { url: target.url, issueUrl: issue.url };
 }
 
@@ -126,6 +131,7 @@ export function parseTargetChange(input: unknown): TargetChange {
     ) {
       throw new Error('targets must be a non-empty list of full URLs.');
     }
+
     if (urls.includes('none')) throw new Error('Use target: "none" to clear all targets.');
     if (urls.length > MAX_TARGETS)
       throw new Error(`A session can have at most ${MAX_TARGETS} targets.`);
@@ -152,6 +158,7 @@ export function parseTargetChange(input: unknown): TargetChange {
         'If the URL field drops again, skip this update: it only renames the session and shows PR/MR status.',
     );
   }
+
   const target = parseTarget(value);
   return target ? { operation, targets: [target] } : { operation: 'none' };
 }
@@ -169,7 +176,9 @@ export function applyTargetChange(
   // so this branch only keeps the types honest.
   if (change.operation === 'prune')
     return { targets: [...current], retired: [...retired], missing: [] };
+
   if (change.operation === 'none') return { targets: [], retired: [], missing: [] };
+
   const known = new Map(current.map((target) => [target.url, target]));
 
   if (change.operation === 'remove') {
@@ -189,11 +198,13 @@ export function applyTargetChange(
     const existing = known.get(target.url);
     if (!existing || target.issueUrl) return target;
     if (change.operation === 'add') return { ...existing };
+
     return {
       url: target.url,
       ...(existing.branchIssue ? { branchIssue: existing.branchIssue } : {}),
     };
   };
+
   const targets =
     change.operation === 'replace'
       ? change.targets.map(merge)
@@ -222,6 +233,7 @@ export const sameRef = (a: ReviewRef, b: ReviewRef) =>
 export function includesRequest(targets: readonly Target[], url: string): boolean {
   const ref = parseUrl(url);
   if (!ref) return false;
+
   return targets.some((target) => {
     const request = targetRequest(target);
     return request !== undefined && sameRef(request, ref);
@@ -241,12 +253,14 @@ export function relatedIssueRef(target: Target): ReviewRef | undefined {
   const { ref, issue } = parseTargetUrl(target.url);
   if (target.issueUrl) return parseTargetUrl(target.issueUrl).ref;
   if (issue || !target.branchIssue) return undefined;
+
   // GitHub shares numbering between issues and pull requests within a repository.
   if (
     ref.forge === 'github' &&
     target.branchIssue.replace(/^0+/, '') === ref.iid.replace(/^0+/, '')
   )
     return undefined;
+
   return { ...ref, iid: target.branchIssue };
 }
 
@@ -254,6 +268,7 @@ export function relatedIssueRef(target: Target): ReviewRef | undefined {
 function relatedIssue(target: Target): { id: string; reference: string } | undefined {
   const related = relatedIssueRef(target);
   if (!related) return undefined;
+
   return {
     id: `${related.forge} ${related.host} ${related.project.toLowerCase()} ${related.iid}`,
     reference: traits(related.forge).issueReference(related.iid),
@@ -275,6 +290,7 @@ export function targetsPrefix(
   marks: TitleMarks = DEFAULT_TITLE_MARKS,
 ): string | undefined {
   if (targets.length === 0 && retired.length === 0) return undefined;
+
   const issues = targets.map(relatedIssue);
   const shared = issues.every((issue) => issue && issue.id === issues[0]?.id)
     ? issues[0]?.reference
@@ -305,8 +321,10 @@ export function targetsPrefix(
 // one (either the whole title or followed by a space).
 function leadingBracketPrefix(title: string): string | undefined {
   if (!title.startsWith('[')) return undefined;
+
   const end = title.indexOf(']');
   if (end <= 1) return undefined;
+
   const candidate = title.slice(0, end + 1);
   return title === candidate || title.startsWith(`${candidate} `) ? candidate : undefined;
 }
@@ -315,6 +333,7 @@ function stripKnownMark(token: string, knownMarks: readonly string[]): string {
   for (const mark of knownMarks) {
     if (mark && token.startsWith(`${mark} `)) return token.slice(mark.length + 1);
   }
+
   return token;
 }
 
@@ -330,12 +349,14 @@ function matchesTargetReferences(
 ): boolean {
   const all = [...targets, ...retired];
   if (all.length === 0) return false;
+
   const knownRefs = new Set<string>();
   for (const target of all) {
     knownRefs.add(mainReference(target));
     const related = relatedIssue(target);
     if (related) knownRefs.add(related.reference);
   }
+
   const knownMarks = [
     marks.active,
     marks.retired,
@@ -351,8 +372,10 @@ function matchesTargetReferences(
     if (index === parts.length - 1 && /^\+\d+$/.test(raw)) continue;
     const ref = stripKnownMark(raw, knownMarks);
     if (!knownRefs.has(ref)) return false;
+
     hasReference = true;
   }
+
   return hasReference;
 }
 
@@ -378,15 +401,18 @@ export function matchedPreviousPrefix(
     candidate !== undefined && (title === candidate || title.startsWith(`${candidate} `));
   if (state.prefix === undefined || matches(state.prefix ?? undefined)) return state.prefix;
   if (state.own !== false) return state.prefix;
+
   const recorded = previousPrefixes?.find(matches);
   if (recorded) return recorded;
   if (state.prefix === null) return state.prefix;
+
   const leading = leadingBracketPrefix(title);
   if (
     leading &&
     matchesTargetReferences(leading, state.targets, state.retired, marks, previousMarks)
   )
     return leading;
+
   return state.prefix;
 }
 
@@ -413,7 +439,11 @@ const classify = (url: string): SessionTarget => {
 export function classifyTargets(output: unknown): SessionTarget[] | undefined {
   const value = output as { url?: unknown; targets?: unknown } | undefined;
   const urls = (
-    Array.isArray(value?.targets) ? value.targets.map((target) => target?.url) : [value?.url]
+    Array.isArray(value?.targets)
+      ? value.targets.map((target: unknown) =>
+          target && typeof target === 'object' && 'url' in target ? target.url : undefined,
+        )
+      : [value?.url]
   ).filter((url): url is string => typeof url === 'string' && url !== '');
   return urls.length ? urls.map(classify) : undefined;
 }

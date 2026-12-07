@@ -16,6 +16,7 @@ function update(at: number): FeedbackItem {
     commentIDs: ['1', '2', '3'],
   };
 }
+
 test('groups updates by recency and counts omitted targets and links', () => {
   const items = Array.from({ length: 7 }, (_, n) => update(n));
   items.push({ ...items[6], id: 'another' });

@@ -25,6 +25,7 @@ function bar(): string {
       const pos = Math.abs((tick % (span * 2)) - span);
       return ' '.repeat(pos) + '█'.repeat(6) + ' '.repeat(WIDTH - 6 - pos);
     }
+
     case '4':
       return '█'.repeat(WIDTH / 2) + '░'.repeat(WIDTH / 2);
     case '2':
@@ -52,6 +53,7 @@ setInterval(() => {
   while ((read = readSync(fd, buffer, 0, buffer.length, null)) > 0) {
     pending += buffer.toString('latin1', 0, read);
   }
+
   for (const match of pending.matchAll(/\]9;4;(\d)(?:;(\d+))?/g)) {
     const next = STATES[match[1]!];
     if (!next || next.code === state.code) continue;
@@ -59,6 +61,7 @@ setInterval(() => {
     const time = new Date().toTimeString().slice(0, 8);
     history.push(`${time}  ESC]9;4;${match[1]}${match[2] ? `;${match[2]}` : ''}  ${next.label}`);
   }
+
   pending = pending.slice(-32);
   tick += 1;
   render();

@@ -12,8 +12,7 @@ import type {
   ReviewRequest,
 } from './forge';
 import { traits, type ForgeCatalog } from './forges';
-import { linkedMetadata } from './linked-session';
-import { presenceKey } from './linked-session';
+import { linkedMetadata, presenceKey } from './linked-session';
 import {
   allRequestsMerged,
   applySessionCleanupToScan,
@@ -121,10 +120,12 @@ function createFakeCatalog(options: {
     kinds: ['gitlab', 'github'],
     kind: (host) => {
       if (host === 'gitlab.com') return 'gitlab';
+
       return host === 'github.com' ? 'github' : undefined;
     },
     forHost: (host) => {
       if (host === 'gitlab.com') return adapter('gitlab');
+
       return host === 'github.com' ? adapter('github') : undefined;
     },
     projects: async () => [],
@@ -278,6 +279,7 @@ describe('session-cleanup helpers', () => {
             cursor: { next: 'page-2' },
           };
         }
+
         return {
           data: [{ id: 's2', projectID: 'proj-1', time: {}, location: { directory: '/repo-wt' } }],
           cursor: { next: null },
@@ -537,7 +539,7 @@ describe('cleanupCandidates & cleanupSessions', () => {
       ['other-project', [{ url: mrUrl('1') }]],
     ]);
 
-    const cleaned: Array<{ id: string; dir: string }> = [];
+    const cleaned: { id: string; dir: string }[] = [];
     const result = await cleanupSessions(
       [
         'eligible-mr',
@@ -581,7 +583,7 @@ describe('cleanupCandidates & cleanupSessions', () => {
 
   test('createCleanupWatch notifies only on false -> true transition and resets on change', async () => {
     const store = new Map<string, CleanupWatchRecord>();
-    const notices: Array<{ sessionID: string; reason: string }> = [];
+    const notices: { sessionID: string; reason: string }[] = [];
     let clock = 1_000;
     const watch = createCleanupWatch({
       read: async (id) => store.get(id),
@@ -712,15 +714,15 @@ describe('cleanupCandidates & cleanupSessions', () => {
       now: () => 500_000,
       changed: (dir) => changed.push(dir),
     });
-    expect((storage.get(inboxKey) as { items: Array<{ sessionID: string }> }).items).toEqual([
+    expect((storage.get(inboxKey) as { items: { sessionID: string }[] }).items).toEqual([
       expect.objectContaining({ sessionID: 's2' }),
     ]);
     expect(changed).toEqual(['/repo-wt']);
   });
 
   test('batches forge state lookups, resolves storedTargetsMap in memory, and reports progress', async () => {
-    const mrBatches: Array<{ project: string; numbers: readonly string[] }> = [];
-    const issueBatches: Array<{ project: string; numbers: readonly string[] }> = [];
+    const mrBatches: { project: string; numbers: readonly string[] }[] = [];
+    const issueBatches: { project: string; numbers: readonly string[] }[] = [];
     const fallbackLookups: string[] = [];
 
     const adapter = (kind: 'gitlab' | 'github'): Forge => ({
@@ -743,6 +745,7 @@ describe('cleanupCandidates & cleanupSessions', () => {
             targetProject: project.path,
           });
         }
+
         return map;
       },
       issueStates: async (project, numbers) => {
@@ -751,6 +754,7 @@ describe('cleanupCandidates & cleanupSessions', () => {
         for (const iid of numbers) {
           map.set(iid, { iid, open: false });
         }
+
         return map;
       },
     });
@@ -759,10 +763,12 @@ describe('cleanupCandidates & cleanupSessions', () => {
       kinds: ['gitlab', 'github'],
       kind: (host) => {
         if (host === 'gitlab.com') return 'gitlab';
+
         return host === 'github.com' ? 'github' : undefined;
       },
       forHost: (host) => {
         if (host === 'gitlab.com') return adapter('gitlab');
+
         return host === 'github.com' ? adapter('github') : undefined;
       },
       projects: async () => [],
@@ -967,7 +973,7 @@ describe('cleanupCandidates & cleanupSessions', () => {
         },
       ],
     ]);
-    const cleaned: Array<{ id: string; directory: string }> = [];
+    const cleaned: { id: string; directory: string }[] = [];
 
     // Without allowClientArchive, an unsupported server archive fails with a helpful message:
     const unsupportedFailure = await cleanupSessions(['s1'], {

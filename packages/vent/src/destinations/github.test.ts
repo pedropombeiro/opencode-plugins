@@ -5,7 +5,7 @@ import { ventToGitHub } from './github.ts';
 
 describe('GitHub destination', () => {
   test('ignores pull requests and comments on a matching open issue', async () => {
-    const calls: Array<{ args: string[]; stdin?: string }> = [];
+    const calls: { args: string[]; stdin?: string }[] = [];
     const mockExec: Exec = async (_file, args, options?: ExecOptions): Promise<ExecResult> => {
       calls.push({ args, stdin: options?.stdin });
       if (!args.includes('--method')) {
@@ -29,6 +29,7 @@ describe('GitHub destination', () => {
           code: 0,
         };
       }
+
       return {
         stdout: JSON.stringify({
           html_url: 'https://github.com/owner/repo/issues/11#issuecomment-9',
@@ -53,14 +54,15 @@ describe('GitHub destination', () => {
 
     expect(result.action).toBe('commented');
     expect(result.url).toBe('https://github.com/owner/repo/issues/11#issuecomment-9');
-    expect(calls[1]!.args).toContain('repos/owner/repo/issues/11/comments');
+    expect(calls[1].args).toContain('repos/owner/repo/issues/11/comments');
   });
 
   test('creates a new issue when no open issue matches', async () => {
-    const calls: Array<{ args: string[]; stdin?: string }> = [];
+    const calls: { args: string[]; stdin?: string }[] = [];
     const mockExec: Exec = async (_file, args, options?: ExecOptions): Promise<ExecResult> => {
       calls.push({ args, stdin: options?.stdin });
       if (!args.includes('--method')) return { stdout: '[]', stderr: '', code: 0 };
+
       return {
         stdout: JSON.stringify({
           html_url: 'https://github.com/owner/repo/issues/12',
@@ -85,13 +87,13 @@ describe('GitHub destination', () => {
 
     expect(result.action).toBe('created');
     expect(result.url).toBe('https://github.com/owner/repo/issues/12');
-    expect(calls[0]!.args).toContain(
+    expect(calls[0].args).toContain(
       'repos/owner/repo/issues?state=open&per_page=100&labels=friction',
     );
-    expect(calls[1]!.args).toContain(
+    expect(calls[1].args).toContain(
       'repos/owner/repo/issues?state=closed&per_page=100&labels=friction',
     );
-    const payload = JSON.parse(calls[2]!.stdin!) as { labels: string[] };
+    const payload = JSON.parse(calls[2].stdin!) as { labels: string[] };
     expect(payload.labels).toEqual(['friction', 'permissions', 'agent-friction']);
   });
 
@@ -118,6 +120,7 @@ describe('GitHub destination', () => {
         expect(args).toContain('--paginate');
         return { stdout: `${page1}${page2}[]`, stderr: '', code: 0 };
       }
+
       return {
         stdout: JSON.stringify({
           html_url: 'https://github.com/owner/repo/issues/105#issuecomment-42',

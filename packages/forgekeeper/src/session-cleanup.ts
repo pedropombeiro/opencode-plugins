@@ -116,6 +116,7 @@ export function splitCleanupTargets(targets: readonly Target[]): {
       unknown++;
       continue;
     }
+
     const kind = parsed.issue ? 'issue' : 'merge-request';
     const key = refIdentity(kind, parsed.ref);
     if (seen.has(key)) continue;
@@ -123,6 +124,7 @@ export function splitCleanupTargets(targets: readonly Target[]): {
     if (parsed.issue) issues.push({ url: target.url, ref: parsed.ref });
     else mergeRequests.push({ url: target.url, ref: parsed.ref });
   }
+
   return { mergeRequests, issues, unknown };
 }
 
@@ -136,7 +138,7 @@ export async function closedTargetUrls(
   options?: { signal?: AbortSignal },
 ): Promise<{ closed: string[]; unchecked: string[] }> {
   const signal = options?.signal;
-  const entries: Array<{ url: string; ref: ReviewRef; issue: boolean }> = [];
+  const entries: { url: string; ref: ReviewRef; issue: boolean }[] = [];
   const unchecked = new Set<string>();
   for (const target of targets) {
     const parsed = parseReference(target.url);
@@ -172,16 +174,19 @@ export async function closedTargetUrls(
   const mergedOrClosed = (state: string) => state === 'merged' || state === 'closed';
   await mapLimit([...groups.values()], CONCURRENCY, async (group) => {
     if (signal?.aborted) return;
+
     const forge =
       forges.kind(group.host) === group.forge ? forges.forHost(group.host, directory) : undefined;
     if (!forge) {
       for (const item of group.items) unchecked.add(item.url);
       return;
     }
+
     if (group.issue) {
       if (forge.issueStates) {
         for (const chunk of chunkItems(group.items, BATCH_SIZE)) {
           if (signal?.aborted) return;
+
           try {
             const states = await forge.issueStates(
               { host: group.host, path: group.project },
@@ -196,14 +201,18 @@ export async function closedTargetUrls(
             for (const item of chunk) unchecked.add(item.url);
           }
         }
+
         return;
       }
+
       for (const item of group.items) {
         if (signal?.aborted) return;
+
         if (!forge.issue) {
           unchecked.add(item.url);
           continue;
         }
+
         try {
           const snapshot = await forge.issue(item.ref);
           if (snapshot && !snapshot.open) closed.add(item.url);
@@ -212,11 +221,14 @@ export async function closedTargetUrls(
           unchecked.add(item.url);
         }
       }
+
       return;
     }
+
     if (forge.requestStates) {
       for (const chunk of chunkItems(group.items, BATCH_SIZE)) {
         if (signal?.aborted) return;
+
         try {
           const states = await forge.requestStates(
             { host: group.host, path: group.project },
@@ -231,10 +243,13 @@ export async function closedTargetUrls(
           for (const item of chunk) unchecked.add(item.url);
         }
       }
+
       return;
     }
+
     for (const item of group.items) {
       if (signal?.aborted) return;
+
       try {
         const request = await forge.findByNumber(
           [{ host: group.host, path: group.project }],
@@ -267,6 +282,7 @@ export function allRequestsMerged(snapshot: Snapshot): boolean {
 export function cleanupReadyOf(snapshot: Snapshot): CleanupReady | undefined {
   if (snapshot.lookup?.cleanupReady) return snapshot.lookup.cleanupReady;
   if (!allRequestsMerged(snapshot) || snapshot.lookup?.kind !== 'found') return undefined;
+
   const requests = snapshot.lookup.requests;
   const forge = forgeScope(requests.map((request) => request.forge));
   return {
@@ -281,6 +297,7 @@ export function formatCleanupSubtitle(candidate: CleanupCandidate): string {
   const state = candidate.reason === 'merged-requests' ? 'merged' : 'closed';
   const summary = refs ? `${refs} ${state}` : state;
   if (candidate.pendingFeedback <= 0) return summary;
+
   return `${summary} · ${candidate.pendingFeedback} review update${candidate.pendingFeedback === 1 ? '' : 's'}`;
 }
 
@@ -301,12 +318,14 @@ export function formatCleanupProgress(
       ? 'Verifying and archiving sessions…'
       : `Checking sessions for merged ${plural} and closed issues…`;
   }
+
   const counts = progress.total > 0 ? ` (${progress.checked}/${progress.total})` : '';
   switch (progress.phase) {
     case 'sessions': {
       const scanned = progress.checked > 0 ? ` (${progress.checked} found)` : '';
       return `Scanning project sessions…${scanned}`;
     }
+
     case 'targets':
       return `Checking ${plural} and tracked issues…${counts}`;
     case 'worktrees':
@@ -324,6 +343,7 @@ export function formatWorktreeCleanupSubtitle(candidate: WorktreeCleanupCandidat
   if (candidate.reasons.includes('busy')) {
     parts.push('session running');
   }
+
   if (candidate.dirtyFiles > 0) {
     parts.push(
       candidate.dirtyFiles === 1
@@ -331,18 +351,22 @@ export function formatWorktreeCleanupSubtitle(candidate: WorktreeCleanupCandidat
         : `${candidate.dirtyFiles} uncommitted files`,
     );
   }
+
   if (candidate.hasLocalCommits) {
     parts.push('unpushed commits');
   }
+
   if (candidate.extraSessions.length > 0) {
     const count = candidate.extraSessions.length;
     parts.push(count === 1 ? '1 unarchived session' : `${count} unarchived sessions`);
   } else if (candidate.reasons.includes('user-sessions')) {
     parts.push('unarchived session');
   }
+
   if (parts.length === 1) {
     parts.push('ready to remove');
   }
+
   return parts.join(' · ');
 }
 
@@ -369,19 +393,23 @@ export function formatWorktreeConfirmSummary(
   if (dirty > 0) {
     details.push(dirty === 1 ? '1 uncommitted file' : `${dirty} uncommitted files`);
   }
+
   if (commits > 0) {
     details.push(commits === 1 ? 'unpushed commits' : `unpushed commits in ${commits} worktrees`);
   }
+
   if (sessions > 0) {
     details.push(sessions === 1 ? '1 unarchived session' : `${sessions} unarchived sessions`);
   } else if (hasUnlistedUserSession) {
     details.push('unarchived sessions');
   }
+
   if (details.length === 0) {
     return candidates.length === 1
       ? 'Remove this Forgekeeper worktree?'
       : `Remove ${candidates.length} Forgekeeper worktrees?`;
   }
+
   return `Force-removing will discard/archive: ${details.join(', ')}.`;
 }
 
@@ -390,6 +418,7 @@ export function formatWorktreeCleanupFailures(failures: readonly WorktreeCleanup
   for (const failure of failures) {
     counts.set(failure.reason, (counts.get(failure.reason) ?? 0) + 1);
   }
+
   return [...counts.entries()]
     .map(([reason, count]) => (count === 1 ? reason : `${reason} (${count} worktrees)`))
     .join('; ');
@@ -404,6 +433,7 @@ export function applySessionCleanupToScan(
   const sweptSet = new Set(sweptWorktrees);
   const candidates = scan.candidates.filter((candidate) => !archivedSet.has(candidate.sessionID));
   if (!scan.worktrees) return { ...scan, candidates };
+
   const worktrees = scan.worktrees
     .filter((worktree) => !sweptSet.has(worktree.directory))
     .map((worktree) => {
@@ -443,6 +473,7 @@ export function formatCleanupFailures(failures: readonly CleanupFailure[]): stri
   for (const failure of failures) {
     counts.set(failure.reason, (counts.get(failure.reason) ?? 0) + 1);
   }
+
   return [...counts.entries()]
     .map(([reason, count]) => (count === 1 ? reason : `${reason} (${count} sessions)`))
     .join('; ');
@@ -470,6 +501,7 @@ function chunkItems<T>(items: readonly T[], size: number): T[][] {
   for (let index = 0; index < items.length; index += size) {
     chunks.push(items.slice(index, index + size));
   }
+
   return chunks;
 }
 
@@ -491,12 +523,12 @@ interface EvaluateOptions {
 async function evaluateTargets(
   forges: ForgeCatalog,
   directory: string,
-  entries: ReadonlyArray<{
+  entries: readonly {
     sessionID: string;
     directory: string;
     mergeRequests: ParsedTarget[];
     issues: ParsedTarget[];
-  }>,
+  }[],
   options?: EvaluateOptions,
 ): Promise<Map<string, Evaluation>> {
   const mrLookups = new Map<string, { ref: ReviewRef; directory: string }>();
@@ -529,6 +561,7 @@ async function evaluateTargets(
       total: totalLookups,
     });
   };
+
   if (totalLookups > 0) {
     options?.onProgress?.({ phase, checked: 0, total: totalLookups });
   }
@@ -563,12 +596,14 @@ async function evaluateTargets(
       };
       groupMap.set(groupKey, group);
     }
+
     group.items.push({ key, ref, directory: cwd || directory });
   };
 
   for (const [key, { ref, directory: cwd }] of mrLookups) {
     addGroupItem('merge-request', key, ref, cwd);
   }
+
   for (const [key, { ref, directory: cwd }] of issueLookups) {
     addGroupItem('issue', key, ref, cwd);
   }
@@ -576,11 +611,12 @@ async function evaluateTargets(
   const mrResults = new Map<string, { request?: RequestStateSnapshot; error?: boolean }>();
   const issueResults = new Map<string, { issue?: IssueStateSnapshot; error?: boolean }>();
 
-  const tasks: Array<() => Promise<void>> = [];
+  const tasks: (() => Promise<void>)[] = [];
   for (const group of groupMap.values()) {
     for (const chunk of chunkItems(group.items, BATCH_SIZE)) {
       tasks.push(async () => {
         if (options?.signal?.aborted) return;
+
         const forge =
           forges.kind(group.host) === group.forgeKind
             ? forges.forHost(group.host, group.directory)
@@ -590,6 +626,7 @@ async function evaluateTargets(
             if (group.kind === 'merge-request') mrResults.set(item.key, { error: true });
             else issueResults.set(item.key, { error: true });
           }
+
           report(chunk.length);
           return;
         }
@@ -608,11 +645,14 @@ async function evaluateTargets(
             } catch {
               for (const item of chunk) mrResults.set(item.key, { error: true });
             }
+
             report(chunk.length);
             return;
           }
+
           for (const item of chunk) {
             if (options?.signal?.aborted) return;
+
             try {
               const request = await forge.findByNumber(
                 [{ host: item.ref.host, path: item.ref.project }],
@@ -635,8 +675,10 @@ async function evaluateTargets(
             } catch {
               mrResults.set(item.key, { error: true });
             }
+
             report(1);
           }
+
           return;
         }
 
@@ -653,17 +695,20 @@ async function evaluateTargets(
           } catch {
             for (const item of chunk) issueResults.set(item.key, { error: true });
           }
+
           report(chunk.length);
           return;
         }
 
         for (const item of chunk) {
           if (options?.signal?.aborted) return;
+
           if (!forge.issue) {
             issueResults.set(item.key, { error: true });
             report(1);
             continue;
           }
+
           try {
             const issue = await forge.issue(item.ref);
             issueResults.set(
@@ -673,6 +718,7 @@ async function evaluateTargets(
           } catch {
             issueResults.set(item.key, { error: true });
           }
+
           report(1);
         }
       });
@@ -695,9 +741,11 @@ async function evaluateTargets(
           hadError = true;
           break;
         }
+
         if (result.request.state !== 'merged') {
           unmerged = true;
         }
+
         targets.push({
           kind: 'merge-request',
           url: result.request.url,
@@ -706,6 +754,7 @@ async function evaluateTargets(
           project: result.request.targetProject,
         });
       }
+
       if (hadError) {
         const forge = forgeScope(entry.mergeRequests.map((item) => item.ref.forge));
         evaluations.set(entry.sessionID, {
@@ -725,6 +774,7 @@ async function evaluateTargets(
           targets,
         });
       }
+
       continue;
     }
 
@@ -739,9 +789,11 @@ async function evaluateTargets(
         hadError = true;
         break;
       }
+
       if (result.issue.open) {
         openIssue = true;
       }
+
       targets.push({
         kind: 'issue',
         url: target.url,
@@ -749,6 +801,7 @@ async function evaluateTargets(
         project: target.ref.project,
       });
     }
+
     if (hadError) {
       evaluations.set(entry.sessionID, {
         status: 'error',
@@ -767,6 +820,7 @@ async function evaluateTargets(
       });
     }
   }
+
   return evaluations;
 }
 
@@ -776,6 +830,7 @@ const inScope = (session: ListedSession, projectID: string | undefined, director
   if (projectID && projectID !== 'global') {
     return session.projectID === undefined || session.projectID === projectID;
   }
+
   return session.location.directory === directory;
 };
 
@@ -827,18 +882,23 @@ export async function listProjectSessions(options: {
         seen.add(session.id);
         if (inScope(session, projectID, directory)) found.push(session);
       }
+
       onProgress?.(found.length);
       if (signal?.aborted) break;
       const next = page.cursor?.next;
       if (!next) break;
       page = await list({ cursor: next, limit: 200 });
     }
+
     return found;
   }
+
   if (!scanTargets || !getSession) return [];
+
   const ids = await scanTargets();
   const sessions = await mapLimit(ids, SESSION_CONCURRENCY, async (id) => {
     if (signal?.aborted) return undefined;
+
     return getSession(id);
   });
   return sessions.filter(
@@ -854,19 +914,25 @@ async function resolveSessionTargets(
   storedTargets: (sessionID: string) => Promise<Target[]>,
 ): Promise<readonly Target[]> {
   if (!targetMap) return storedTargets(session.id);
+
   const visited = new Set<string>();
   let current: ListedSession | undefined = session;
   for (let depth = 0; depth <= MAX_FORK_DEPTH && current; depth++) {
     if (visited.has(current.id)) return [];
+
     visited.add(current.id);
     const direct = targetMap.get(current.id);
     if (direct !== undefined) return direct;
+
     const forkID = current.fork?.sessionID;
     if (!forkID || visited.has(forkID)) return [];
+
     const parent = byID.get(forkID);
     if (!parent) return storedTargets(session.id);
+
     current = parent;
   }
+
   return [];
 }
 
@@ -905,9 +971,11 @@ export async function cleanupCandidates(
 
   const targeted = await mapLimit(active, SESSION_CONCURRENCY, async (session) => {
     if (deps.signal?.aborted) return undefined;
+
     const raw = await resolveSessionTargets(session, byID, targetMap, deps.storedTargets);
     const { mergeRequests, issues, unknown } = splitCleanupTargets(raw);
     if (mergeRequests.length === 0 && (unknown > 0 || issues.length === 0)) return undefined;
+
     return {
       session,
       sessionID: session.id,
@@ -930,12 +998,13 @@ export async function cleanupCandidates(
   if (deps.signal?.aborted) {
     return { enabled: true, candidates: [], skippedErrors: 0 };
   }
+
   let skippedErrors = 0;
-  const matched: Array<{
+  const matched: {
     session: ListedSession;
     reason: CleanupReady['kind'];
     targets: CleanupTarget[];
-  }> = [];
+  }[] = [];
 
   for (const entry of inspectable) {
     const evaluation = evaluations.get(entry.sessionID);
@@ -944,6 +1013,7 @@ export async function cleanupCandidates(
       skippedErrors++;
       continue;
     }
+
     if (evaluation.status === 'eligible') {
       matched.push({
         session: entry.session,
@@ -988,6 +1058,7 @@ export async function cleanupSessions(
     if (uniqueIDs.length > 0) {
       deps.onProgress?.({ phase: 'archiving', checked: 0, total: uniqueIDs.length });
     }
+
     const outcomes = await mapLimit(uniqueIDs, SESSION_CONCURRENCY, async (sessionID) => {
       try {
         const session = await deps.getSession(sessionID);
@@ -998,6 +1069,7 @@ export async function cleanupSessions(
             reason: 'Session was not found',
           };
         }
+
         if (!inScope(session, deps.projectID, deps.directory)) {
           return {
             ok: false as const,
@@ -1005,6 +1077,7 @@ export async function cleanupSessions(
             reason: 'Session belongs to another project',
           };
         }
+
         if (session.time?.archived === undefined) {
           return {
             ok: false as const,
@@ -1012,6 +1085,7 @@ export async function cleanupSessions(
             reason: 'OpenCode did not archive the session.',
           };
         }
+
         await deps.onSessionCleaned(sessionID, session.location.directory);
         return { ok: true as const, sessionID };
       } catch (error) {
@@ -1033,6 +1107,7 @@ export async function cleanupSessions(
       if (outcome.ok) archived.push(outcome.sessionID);
       else failed.push({ sessionID: outcome.sessionID, reason: outcome.reason });
     }
+
     return { archived, alreadyArchived, failed };
   }
 
@@ -1050,9 +1125,11 @@ export async function cleanupSessions(
         reason: error instanceof Error ? error.message : String(error),
       };
     }
+
     if (!session || session.time?.archived !== undefined) {
       return { kind: 'alreadyArchived' as const, sessionID };
     }
+
     loadedSessions.set(sessionID, session);
     if (!inScope(session, deps.projectID, deps.directory)) {
       return {
@@ -1061,6 +1138,7 @@ export async function cleanupSessions(
         reason: 'Session belongs to another project',
       };
     }
+
     if (session.parentID || linkedOwner(session)) {
       return {
         kind: 'failed' as const,
@@ -1068,6 +1146,7 @@ export async function cleanupSessions(
         reason: 'Only root sessions can be cleaned up',
       };
     }
+
     if (isBusy(session)) {
       return {
         kind: 'failed' as const,
@@ -1075,6 +1154,7 @@ export async function cleanupSessions(
         reason: 'Session is currently running',
       };
     }
+
     const raw = await resolveSessionTargets(session, loadedSessions, targetMap, deps.storedTargets);
     const { mergeRequests, issues, unknown } = splitCleanupTargets(raw);
     if (mergeRequests.length === 0 && (unknown > 0 || issues.length === 0)) {
@@ -1085,6 +1165,7 @@ export async function cleanupSessions(
         reason: `Session has no tracked ${requestNoun(forge)} or issue targets`,
       };
     }
+
     return {
       kind: 'verify' as const,
       sessionID,
@@ -1094,12 +1175,12 @@ export async function cleanupSessions(
     };
   });
 
-  const toVerify: Array<{
+  const toVerify: {
     sessionID: string;
     directory: string;
     mergeRequests: ParsedTarget[];
     issues: ParsedTarget[];
-  }> = [];
+  }[] = [];
 
   for (const item of inspected) {
     switch (item.kind) {
@@ -1130,6 +1211,7 @@ export async function cleanupSessions(
         });
         continue;
       }
+
       eligibleEntries.push(entry);
     }
 
@@ -1143,6 +1225,7 @@ export async function cleanupSessions(
             if (deps.allowClientArchive) {
               return { kind: 'client' as const, sessionID: entry.sessionID };
             }
+
             return {
               kind: 'failed' as const,
               sessionID: entry.sessionID,
@@ -1150,6 +1233,7 @@ export async function cleanupSessions(
                 'OpenCode did not archive the session from the server plugin (use /forge-cleanup in the TUI or Desktop app).',
             };
           }
+
           await deps.onSessionCleaned(entry.sessionID, entry.directory);
           archivedCount++;
           deps.onProgress?.({
@@ -1210,6 +1294,7 @@ export async function resolveLookupCleanupReady(
     if (lookup.kind !== 'found' || !lookup.explicitTarget) {
       return { lookup, targetKey, complete: false };
     }
+
     const complete = !lookup.failed?.length && lookup.requests.length === mergeRequests.length;
     if (complete && lookup.requests.every((request) => request.state === 'merged')) {
       const forge = forgeScope(lookup.requests.map((request) => request.forge));
@@ -1226,6 +1311,7 @@ export async function resolveLookupCleanupReady(
         complete: true,
       };
     }
+
     const next = { ...lookup };
     delete next.cleanupReady;
     return { lookup: next, targetKey, complete };
@@ -1256,6 +1342,7 @@ export async function resolveLookupCleanupReady(
         complete: true,
       };
     }
+
     const next = { ...lookup };
     delete next.cleanupReady;
     return { lookup: next, targetKey, complete };
@@ -1281,7 +1368,7 @@ export function createCleanupWatch(options: {
   read: (sessionID: string) => Promise<CleanupWatchRecord | undefined>;
   write: (record: CleanupWatchRecord) => Promise<void>;
   remove: (sessionID: string) => Promise<void>;
-  scan: (prefix: string) => Promise<Array<{ key: string; value: unknown }>>;
+  scan: (prefix: string) => Promise<{ key: string; value: unknown }[]>;
   hasTargets: (sessionID: string) => Promise<boolean>;
   onReady: (sessionID: string, ready: CleanupReady) => void;
   now?: () => number;
@@ -1298,7 +1385,9 @@ export function createCleanupWatch(options: {
         await options.remove(sessionID).catch(() => {});
         return;
       }
+
       if (!complete) return;
+
       const ready = cleanupReady !== undefined;
       const previous = await options.read(sessionID).catch(() => undefined);
       const at = now();
@@ -1314,6 +1403,7 @@ export function createCleanupWatch(options: {
         });
         return;
       }
+
       if (!ready) {
         if (previous.ready || previous.notified) {
           await options.write({
@@ -1324,8 +1414,10 @@ export function createCleanupWatch(options: {
             at,
           });
         }
+
         return;
       }
+
       if (!previous.ready && !previous.notified && cleanupReady) {
         await options.write({
           sessionID,
@@ -1359,6 +1451,7 @@ function resolveForeignSessionIDs(
   if (sessionIDs instanceof Set) return sessionIDs;
   if (sessionIDs) return new Set(sessionIDs);
   if (sessionID === undefined) return new Set();
+
   return new Set([sessionID]);
 }
 
@@ -1376,14 +1469,18 @@ export async function pruneForeignInboxSession(options: {
   const { storage, directory } = options;
   const ids = resolveForeignSessionIDs(options.sessionIDs, options.sessionID);
   if (ids.size === 0) return;
+
   const at = (options.now ?? Date.now)();
   const presence = await storage.get(presenceKey(directory)).catch(() => undefined);
   if (freshPresence(presence, at)) return;
+
   const inboxKey = `feedback-inbox/${encodeURIComponent(directory)}`;
   const state = (await storage.get(inboxKey).catch(() => undefined)) as InboxState | undefined;
   if (!state?.items?.length) return;
+
   const items = state.items.filter((item: FeedbackItem) => !ids.has(item.sessionID));
   if (items.length === state.items.length) return;
+
   await storage.set(inboxKey, { ...state, items } as never);
   options.changed?.(directory);
 }

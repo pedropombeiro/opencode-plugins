@@ -27,6 +27,7 @@ const reportBytes = (text: string) => new TextEncoder().encode(text).length;
 
 export function boundedReport(report: string): string {
   if (reportBytes(report) <= MAX_REPORT_BYTES) return report;
+
   const room = MAX_REPORT_BYTES - reportBytes(REPORT_OMITTED);
   const lines: string[] = [];
   let used = 0;
@@ -36,6 +37,7 @@ export function boundedReport(report: string): string {
     lines.push(line);
     used += size;
   }
+
   return lines.join('\n') + REPORT_OMITTED;
 }
 
@@ -66,6 +68,7 @@ export const MAX_LINK_LENGTH = 300;
 export function excerpt(content: string, line: number): string | undefined {
   const lines = content.split('\n');
   if (line < 1 || line > lines.length) return undefined;
+
   const start = Math.max(1, line - EXCERPT_RADIUS);
   const end = Math.min(lines.length, line + EXCERPT_RADIUS);
   return lines
@@ -262,11 +265,13 @@ export function linkedContext(state: LinkedState, room: number): { text: string;
         : []),
     ];
   };
+
   const size = (parts: string[]) => parts.reduce((total, part) => total + part.length + 2, 0);
   // The status lines' longest form, with every fetched note left out.
   let left = room - size(list) - size(statuses(fetched.map((note) => note.url)));
   if (left < 0)
     return { text: room >= LINKED_LEFT_OUT.length + 2 ? LINKED_LEFT_OUT : '', tool: false };
+
   const kept: string[] = [];
   const dropped: string[] = [];
   for (const note of fetched) {
@@ -274,9 +279,11 @@ export function linkedContext(state: LinkedState, room: number): { text: string;
       dropped.push(note.url);
       continue;
     }
+
     left -= note.block.length + 2;
     kept.push(note.block);
   }
+
   return {
     text: [...list, ...kept, ...statuses(dropped)].join('\n\n'),
     tool: readable.length > 0,
@@ -309,6 +316,7 @@ export function addLinked(
   } else {
     result = { url, status: 'fetched', username: note.username, body: body! };
   }
+
   return { ...state, notes: [...state.notes.filter((entry) => entry.url !== url), result] };
 }
 
@@ -345,6 +353,7 @@ export function requestText(
   } else {
     emptyNotice = 'The author wrote no replies since the previous request.';
   }
+
   return [
     `Tell the developer about this review request: ${escape(title)}`,
     `PR/MR: ${url}`,
@@ -391,9 +400,11 @@ function commentBlocks(url: string, details: CommentDetail[], resolution = false
       omitted++;
       continue;
     }
+
     total += block.length;
     blocks.push(block);
   }
+
   return { blocks, omitted };
 }
 
@@ -477,25 +488,31 @@ function hasToolPart(message: RequestMessage | undefined): boolean {
 
 function isOutputLimitContinuation(message: RequestMessage | undefined): boolean {
   if (message?.role !== 'user' || hasSummaryMetadata(message)) return false;
+
   const parts = Array.isArray(message.content) ? (message.content as unknown[]) : [];
   if (!parts.length) return false;
   if (!parts.every((part) => (part as { type?: unknown })?.type === 'text')) return false;
+
   const text = messageText(message).trim();
   return OUTPUT_LIMIT_CONTINUATION.test(text) && !TAG_RE.test(text);
 }
 
 function isSummaryAnchor(message: RequestMessage | undefined, messageID: string): boolean {
   if (message?.role !== 'user') return false;
+
   const text = messageText(message);
   if (text.includes(messageTag(messageID))) return true;
+
   return hasSummaryMetadata(message) && !TAG_RE.test(text);
 }
 
 function isMaxStepsPrompt(message: RequestMessage | undefined): boolean {
   if (message?.role !== 'assistant' || hasToolPart(message)) return false;
+
   const parts = Array.isArray(message.content) ? (message.content as unknown[]) : [];
   if (!parts.length) return false;
   if (!parts.every((part) => (part as { type?: unknown })?.type === 'text')) return false;
+
   return MAX_STEPS_PROMPT.test(messageText(message).trim());
 }
 
@@ -505,20 +522,24 @@ function isMaxStepsPrompt(message: RequestMessage | undefined): boolean {
 // Continuations are preserved only when the active summary record is known.
 function continuationMessages(messages: readonly unknown[], messageID?: string): unknown[] {
   if (!messageID) return [];
+
   const list = messages as RequestMessage[];
   const anchorIndex = list.findLastIndex((entry) => isSummaryAnchor(entry, messageID));
   if (anchorIndex < 0) return [];
+
   const afterAnchor = list.slice(anchorIndex + 1);
   // On an agent's final allowed step, OpenCode appends an assistant
   // MAX_STEPS_PROMPT after the transcript; recognize the continuation
   // immediately before it and drop that trailing instruction.
   const trimmed = isMaxStepsPrompt(afterAnchor.at(-1)) ? afterAnchor.slice(0, -1) : afterAnchor;
   if (!trimmed.length || !isOutputLimitContinuation(trimmed.at(-1))) return [];
+
   const validTurn = trimmed.every(
     (entry) =>
       entry?.role === 'assistant' || entry?.role === 'tool' || isOutputLimitContinuation(entry),
   );
   if (!validTurn) return [];
+
   let start = trimmed.length;
   while (start > 0) {
     const entry = trimmed[start - 1];
@@ -526,12 +547,15 @@ function continuationMessages(messages: readonly unknown[], messageID?: string):
       start--;
       continue;
     }
+
     if (entry?.role === 'assistant' && !hasToolPart(entry)) {
       start--;
       continue;
     }
+
     break;
   }
+
   return trimmed.slice(start);
 }
 
@@ -539,12 +563,14 @@ function continuationMessages(messages: readonly unknown[], messageID?: string):
 // is the step's input. Undefined when that message isn't one of Forgekeeper's.
 export function taggedInput(messages: readonly unknown[] | undefined): string | undefined {
   if (!Array.isArray(messages)) return undefined;
+
   const list = messages as RequestMessage[];
   for (let index = list.length - 1; index >= 0; index--) {
     const entry = list[index];
     if (entry?.role !== 'user' || isOutputLimitContinuation(entry)) continue;
     return [...messageText(entry).matchAll(TAG_ALL)].at(-1)?.[1];
   }
+
   return undefined;
 }
 
@@ -554,7 +580,7 @@ export const UNAVAILABLE_TEXT = 'The review text is unavailable. Reply that it c
 // The parts of a model request that a Forgekeeper step replaces.
 export interface SummaryRequest {
   readonly sessionID: string;
-  system: Array<{ type: 'text'; text: string }>;
+  system: { type: 'text'; text: string }[];
   messages: unknown[];
   tools: Record<string, unknown>;
   options: { maxTokens?: number } & Record<string, unknown>;

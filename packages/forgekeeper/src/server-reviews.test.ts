@@ -18,8 +18,8 @@ import {
   SUMMARY_MAX_TOKENS,
   type LinkedState,
 } from './review-summary';
-import type { feedbackReader } from './server-harness';
 import {
+  type feedbackReader,
   announcedIn,
   duoComment,
   harness,
@@ -51,6 +51,7 @@ describe('PR/MR status lifecycle', () => {
           started.resolve();
           return history.promise;
         }
+
         return { complete: true, viewerID: 'me', newest: 0, requests: [] };
       },
     });
@@ -334,6 +335,7 @@ describe('PR/MR status lifecycle', () => {
     claims.records.list = async () => {
       throw new Error('attempts unavailable');
     };
+
     const app = await harness({
       status: new StatusForge(),
       reviewClaims: claims,
@@ -737,6 +739,7 @@ describe('PR/MR status lifecycle', () => {
         transcript.push({ type: 'synthetic', id });
         await ordinary(app);
       }
+
       // Once the session went idle, a later turn that a background result
       // starts is ordinary too.
       (app.sessions.get('one') as { time?: { idle?: number } }).time = { idle: 4_000 };
@@ -790,6 +793,7 @@ describe('PR/MR status lifecycle', () => {
         expect(await current.toolCall()).toContain('Tools are disabled');
         expect(await current.permission()).toBe('deny');
       };
+
       await checks(app);
       // Goal reminders don't end the summary's turn.
       transcript.push({ type: 'synthetic', id: 'msg_goal_1' });
@@ -1136,6 +1140,7 @@ describe('PR/MR status lifecycle', () => {
       if (failing) throw new Error('timeout');
       return { url, username: 'bob', body: 'ok' };
     };
+
     const transcripts = new Map<string, Transcript>();
     const { app, reader } = await watchedFeedback({
       ...linking(links.join(' ')),
@@ -1283,7 +1288,7 @@ describe('PR/MR status lifecycle', () => {
     expect(app.synthetic).toHaveLength(0);
     const [item] = (await app.feedback()).items;
     const key = [...app.storage.keys()].find((name) => name.startsWith('feedback-inbox/'))!;
-    const state = app.storage.get(key) as { items: Array<Record<string, unknown>> };
+    const state = app.storage.get(key) as { items: Record<string, unknown>[] };
     delete state.items[0].commentIDs;
     await app.summarizeFeedback(item.id);
     expect(requested).toEqual([['7']]);

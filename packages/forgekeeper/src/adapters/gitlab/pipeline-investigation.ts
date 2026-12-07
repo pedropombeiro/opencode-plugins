@@ -22,11 +22,13 @@ const numericID = (id: unknown) =>
 
 function pipelineProject(host: string, id: string, url?: string) {
   if (typeof url !== 'string') return undefined;
+
   try {
     const parsed = new URL(url);
     if (parsed.protocol !== 'https:' || parsed.host !== host) return undefined;
+
     const match = /^(\/.+?)(?:\/-)?\/pipelines\/([1-9]\d*)\/?$/.exec(parsed.pathname);
-    if (match?.[2] === id) return decodeURIComponent(match[1]!.slice(1));
+    if (match?.[2] === id) return decodeURIComponent(match[1].slice(1));
   } catch {
     // An unusable URL cannot establish the project that owns the pipeline.
   }
@@ -76,13 +78,17 @@ export async function inspectGitLabPipeline(
     if (result.code !== 0) throw new Error('Could not list jobs');
     const jobs: unknown = JSON.parse(result.stdout);
     if (!Array.isArray(jobs)) throw new Error('Expected a job list');
-    return jobs.filter(
-      (job): job is Job =>
-        job?.status === 'failed' &&
-        job.allow_failure !== true &&
-        numericID(job.id) !== undefined &&
-        typeof job.name === 'string',
-    );
+    return jobs.filter((job: unknown): job is Job => {
+      if (!job || typeof job !== 'object') return false;
+
+      const record = job as Record<string, unknown>;
+      return (
+        record.status === 'failed' &&
+        record.allow_failure !== true &&
+        numericID(record.id) !== undefined &&
+        typeof record.name === 'string'
+      );
+    });
   }
 
   async function projectPath(project: string): Promise<string | undefined> {
@@ -93,7 +99,12 @@ export async function inspectGitLabPipeline(
         directory,
       );
       if (result.code !== 0) return undefined;
-      const path: unknown = JSON.parse(result.stdout)?.path_with_namespace;
+
+      const parsed: unknown = JSON.parse(result.stdout);
+      const path =
+        parsed && typeof parsed === 'object' && 'path_with_namespace' in parsed
+          ? parsed.path_with_namespace
+          : undefined;
       return typeof path === 'string' && path.includes('/') ? path : undefined;
     } catch {
       return undefined;
@@ -127,6 +138,7 @@ export async function inspectGitLabPipeline(
           });
           continue;
         }
+
         if (projectID && !projectPaths.has(projectID))
           projectPaths.set(projectID, await projectPath(projectID));
         const path = projectID ? projectPaths.get(projectID) : urlPath;
@@ -139,6 +151,7 @@ export async function inspectGitLabPipeline(
           });
           continue;
         }
+
         const downstream = { project: projectID ?? path, id: childID, path };
         const key = pipelineKey({ ...downstream, project: path.toLowerCase() });
         if (!scheduled.has(key)) {
@@ -149,13 +162,16 @@ export async function inspectGitLabPipeline(
             });
             continue;
           }
+
           scheduled.add(key);
           pending.push(downstream);
         }
+
         inspection.triggers.push({ ...data, downstream });
       }
     } else inspection.unavailable.push('Could not list failed trigger jobs.');
     pipelines.push(inspection);
   }
+
   return { pipelines };
 }

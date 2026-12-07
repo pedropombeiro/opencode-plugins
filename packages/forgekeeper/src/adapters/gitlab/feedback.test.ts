@@ -116,6 +116,7 @@ describe('fetchComments', () => {
         throw new Error("Field 'duoCreatedSession' doesn't exist on type 'Note'");
       return page([node('1')]);
     };
+
     expect((await fetchComments(transport, 'gitlab.com', 'g/p', '1'))?.complete).toBe(true);
     expect(queries).toHaveLength(2);
     expect(queries[1]).not.toContain('duoCreatedSession');
@@ -136,6 +137,7 @@ describe('fetchComments', () => {
       calls.push(variables);
       return variables.before ? page([node('1'), node('2')]) : page([node('3'), node('4')], 'c3');
     };
+
     const snapshot = await fetchComments(graphql, 'gitlab.com', 'g/p', '1');
     expect(snapshot?.complete).toBe(true);
     expect(snapshot?.viewerID).toBe('gid://gitlab/User/1');
@@ -161,6 +163,7 @@ describe('fetchComments', () => {
       calls++;
       return page([node(String(1000 - calls))], `c${calls}`);
     };
+
     const snapshot = await fetchComments(graphql, 'gitlab.com', 'g/p', '1');
     expect(calls).toBe(MAX_COMMENT_PAGES);
     expect(snapshot?.complete).toBe(true);
@@ -213,9 +216,11 @@ describe('fetchDetails', () => {
     const transport: GraphQL = async (_host, query) => {
       queries.push(query);
       if (query.includes('blobs(')) return blobs(query);
+
       const ids = [...query.matchAll(/(n\d+): note\(id: "gid:\/\/gitlab\/Note\/(\d+)"\)/g)];
       return Object.fromEntries(ids.map(([, alias, id]) => [alias, notes[id] ?? null]));
     };
+
     return { transport, queries };
   }
 

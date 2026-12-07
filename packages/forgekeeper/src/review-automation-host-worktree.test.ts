@@ -39,7 +39,7 @@ import { createSummaryDelivery } from './summary-delivery';
 describe('worktree automation', () => {
   test('a checkout elsewhere runs in a worktree only when every rule opts in', async () => {
     const opted = { ...rule, execution: 'environment' as const };
-    const cases: Array<[AutomationRule[], string]> = [
+    const cases: [AutomationRule[], string][] = [
       [[opted], 'environment'],
       [[opted, { ...rule, reviewers: ['bot'] }], 'skip'],
       [[rule], 'skip'],
@@ -53,6 +53,7 @@ describe('worktree automation', () => {
       expect(result).toBe(expected);
       f.close();
     }
+
     // A matching checkout runs in the owning session, whatever the rules say.
     const matching = hostFixture({ rules: [opted] });
     expect((await matching.host.validate(review, true)).placement).toBe('session');
@@ -101,7 +102,7 @@ describe('worktree automation', () => {
         {
           ...attempt,
           execution: {
-            ...attempt.execution!,
+            ...attempt.execution,
             state: { ...attempt.execution.state, directory: '/elsewhere' },
           },
         },
@@ -226,7 +227,7 @@ describe('worktree automation', () => {
     });
 
     test('refuses once another session started in the worktree during the wait', async () => {
-      const pages: Array<Array<Record<string, unknown>>> = [[]];
+      const pages: Record<string, unknown>[][] = [[]];
       const context: { f?: ReturnType<typeof hostFixture>; advance?: (ms: number) => number } = {};
       const { f, advance } = investigation([listing], {
         pages,
@@ -305,7 +306,7 @@ describe('worktree automation', () => {
 
   test('a busy subagent, or a busy session on a later page, keeps the worktree from the turn', async () => {
     const at = Date.now();
-    const verify = async (pages: Array<Array<Record<string, unknown>>>) => {
+    const verify = async (pages: Record<string, unknown>[][]) => {
       const f = hostFixture({
         sessions: linkedSessions,
         pages,
@@ -318,6 +319,7 @@ describe('worktree automation', () => {
       f.close();
       return { result, pages: f.listed.length };
     };
+
     const busy = { time: { idle: 1, busy: 2 } };
     expect(await verify([[{ id: 'child', parentID: 'other', ...busy }]])).toEqual({
       result: 'Another session is running in /repo',
@@ -349,6 +351,7 @@ describe('worktree automation', () => {
       f.close();
       return { result, listed: f.listed[0] };
     };
+
     // OpenCode lists a directory's sessions without those below it, so the
     // project's are listed.
     expect(await verify('/repo/packages/app')).toEqual({
@@ -383,6 +386,7 @@ describe('worktree automation', () => {
       f.close();
       return result;
     };
+
     expect(await verify(false)).toBe("/repo has uncommitted changes that this task didn't make");
     // Forgekeeper's own worktree for the PR/MR keeps an earlier batch's fixes.
     expect(await verify(true)).toBe('free');
@@ -436,7 +440,7 @@ describe('worktree automation', () => {
     delete f.sessions.one;
     const attempt = {
       ...linkedAttempt(),
-      execution: { ...linkedAttempt().execution!, ownerDirectory: '/repo' },
+      execution: { ...linkedAttempt().execution, ownerDirectory: '/repo' },
     };
     await f.claims.records.save(attempt);
     expect(await f.restorable()).toEqual([attempt]);
@@ -453,7 +457,7 @@ describe('worktree automation', () => {
   });
 
   test('a linked session archived before its turn refuses the task instead of queueing in it', async () => {
-    const prompts: Array<Record<string, unknown>> = [];
+    const prompts: Record<string, unknown>[] = [];
     const linked = { time: {} as { archived?: number } };
     const ctx = {
       location: { directory: '/repo' },
@@ -508,7 +512,7 @@ describe('worktree automation', () => {
       sessionID,
       messages: [
         { role: 'user', content: [{ type: 'text', text: `Task\n\n[forgekeeper:${messageID}]` }] },
-      ] as Array<{ role: string; content: unknown }>,
+      ] as { role: string; content: unknown }[],
     });
     const owner = request('one');
     await f.substitutePrompt(owner);
@@ -542,12 +546,10 @@ describe('worktree automation', () => {
     await f.claims.records.save(stored);
     const compacted = {
       sessionID: 'linked',
-      messages: [
-        { role: 'assistant', content: [{ type: 'text', text: 'Summary so far' }] },
-      ] as Array<{
+      messages: [{ role: 'assistant', content: [{ type: 'text', text: 'Summary so far' }] }] as {
         role: string;
         content: unknown;
-      }>,
+      }[],
     };
     await f.substitutePrompt(compacted, stored);
     expect(compacted.messages.map((msg) => msg.content)).toEqual([
@@ -559,7 +561,7 @@ describe('worktree automation', () => {
       sessionID: 'linked',
       messages: [
         { role: 'user', content: [{ type: 'text', text: `Task\n\n[forgekeeper:${messageID}]` }] },
-      ] as Array<{ role: string; content: unknown }>,
+      ] as { role: string; content: unknown }[],
     };
     await f.substitutePrompt(tagged, stored);
     expect(tagged.messages).toHaveLength(1);
@@ -670,7 +672,7 @@ describe('worktree automation', () => {
       messages: [
         { role: 'user', content: [{ type: 'text', text: checkpoint }] },
         { role: 'user', content: [{ type: 'text', text: 'Follow-up' }] },
-      ] as Array<{ role: string; content: Array<{ type: string; text: string }> }>,
+      ] as { role: string; content: { type: string; text: string }[] }[],
     });
     const found = request('one');
     await f.substitutePrompt(found);
@@ -692,7 +694,7 @@ describe('worktree automation', () => {
           metadata: { forgekeeper: 'review-prepare', batch: stored.batch, messageID },
         },
         { role: 'user', content: [{ type: 'text', text: checkpoint }] },
-      ] as Array<{ role: string; content: Array<{ type: string; text: string }> }>,
+      ] as { role: string; content: { type: string; text: string }[] }[],
     };
     await f.substitutePrompt(both);
     expect(both.messages[0].content).toHaveLength(2);
@@ -719,12 +721,10 @@ describe('worktree automation', () => {
     await f.claims.records.save(stored);
     const compacted = {
       sessionID: 'one',
-      messages: [
-        { role: 'assistant', content: [{ type: 'text', text: 'Summary so far' }] },
-      ] as Array<{
+      messages: [{ role: 'assistant', content: [{ type: 'text', text: 'Summary so far' }] }] as {
         role: string;
         content: unknown;
-      }>,
+      }[],
     };
     await f.substitutePrompt(compacted, stored);
     expect(compacted.messages.map((msg) => msg.content)).toEqual([
@@ -740,7 +740,7 @@ describe('worktree automation', () => {
           content: [{ type: 'text', text: 'A reviewer approved the MR.' }],
           metadata: { forgekeeper: 'review-approval', batch: stored.batch, messageID },
         },
-      ] as Array<{ role: string; content: unknown; metadata?: Record<string, unknown> }>,
+      ] as { role: string; content: unknown; metadata?: Record<string, unknown> }[],
     };
     await f.substitutePrompt(present, stored);
     expect(present.messages).toHaveLength(1);
@@ -884,6 +884,7 @@ describe('worktree automation', () => {
       expect(Object.keys(request.tools)).toHaveLength(0);
       return JSON.stringify(request.messages);
     };
+
     expect(await deliver(0)).not.toContain('Undercover flagged');
     const completion = await deliver(1);
     expect(completion).toContain('Undercover flagged collect_stats at 0% coverage.');
@@ -977,7 +978,7 @@ describe('worktree automation', () => {
     const storage: Record<string, unknown> = {};
     const removed: string[] = [];
     const ownerMessages: Message[] = [];
-    const synthetic: Array<Record<string, unknown>> = [];
+    const synthetic: Record<string, unknown>[] = [];
     const makeCtx = (directory: string) =>
       ({
         location: { directory, project: { id: 'project' } },

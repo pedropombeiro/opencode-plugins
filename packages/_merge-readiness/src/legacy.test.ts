@@ -176,6 +176,7 @@ describe('legacy GitLab approval status & readiness projections', () => {
       if (observed === true && remembered !== true) emissions.push(index);
       remembered = observed ?? remembered;
     }
+
     expect(emissions).toEqual([0]);
   });
 
@@ -330,6 +331,7 @@ describe('legacy mergeBlockedState, mergeBlockedReason, mergeNextStep, and newes
       if (observed && observed !== 'none' && remembered !== observed) emissions.push(index);
       remembered = observed ?? remembered;
     }
+
     expect(emissions).toEqual([0]);
   });
 
@@ -692,7 +694,7 @@ describe('waitingOn', () => {
     ['missing Jira issue', { ...ready, mergeStatus: 'JIRA_ASSOCIATION_MISSING' }],
     ['status checks pending', { ...ready, mergeStatus: 'EXTERNAL_STATUS_CHECKS' }],
     ['merge blocked', { ...ready, mergeStatus: 'BLOCKED_STATUS' }],
-  ] as Array<[string, Partial<GitLabMergeRequest>]>)('says %s', (expected, overrides) => {
+  ] as [string, Partial<GitLabMergeRequest>][])('says %s', (expected, overrides) => {
     const indicator = waitingOn(baseMr(overrides));
     expect(indicator?.text).toBe(expected);
     if (expected === 'auto-merge blocked') {
@@ -719,7 +721,7 @@ describe('waitingOn', () => {
     ],
     ['approved but failing', { ...ready, pipeline: { status: 'FAILED', label: 'failed' } }],
     ['approved but conflicting', { ...ready, conflicts: true }],
-  ] as Array<[string, Partial<GitLabMergeRequest>]>)('says nothing for %s', (_name, overrides) => {
+  ] as [string, Partial<GitLabMergeRequest>][])('says nothing for %s', (_name, overrides) => {
     expect(waitingOn(baseMr(overrides))).toBeUndefined();
   });
 });

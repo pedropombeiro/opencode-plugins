@@ -8,6 +8,7 @@ const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 // may already have queued a notice; an inbox item alone doesn't imply delivery.
 export function passiveDigest(state: InboxState, sessionID: string, delivery: Delivery) {
   if (state.paused) return;
+
   const items = state.items.filter(
     (item) =>
       item.sessionID === sessionID &&
@@ -20,12 +21,14 @@ export function passiveDigest(state: InboxState, sessionID: string, delivery: De
         item.automation.state === 'failed'),
   );
   if (!items.length) return;
+
   const groups = new Map<string, FeedbackItem[]>();
   for (const item of items.sort((a, b) => b.at - a.at)) {
     const group = groups.get(item.url) ?? [];
     group.push(item);
     groups.set(item.url, group);
   }
+
   const lines = [
     `Forgekeeper: ${count(items.length, 'unread update')} across ${count(groups.size, 'target')}. Use only if relevant to the user's request. No acknowledgement or action is requested.`,
   ];
@@ -34,9 +37,11 @@ export function passiveDigest(state: InboxState, sessionID: string, delivery: De
   // Reserve room for both overflow counts. Never truncate a link or identity.
   const add = (line: string) => {
     if (Buffer.byteLength([...lines, line].join('\n')) > LIMIT - 100) return false;
+
     lines.push(line);
     return true;
   };
+
   for (const [url, group] of groups) {
     const links = new Set(
       group.flatMap((item) => feedbackLinks(item)).filter((link) => link !== url),
@@ -55,13 +60,16 @@ export function passiveDigest(state: InboxState, sessionID: string, delivery: De
       omitted += links.size;
       continue;
     }
+
     targets++;
     let shown = 0;
     for (const link of links) {
       if (shown < 2 && add(link)) shown++;
     }
+
     omitted += links.size - shown;
   }
+
   if (targets < groups.size || omitted)
     lines.push(
       `Omitted: ${count(groups.size - targets, 'target')}, ${count(omitted, 'detail link')}.`,

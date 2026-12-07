@@ -3,8 +3,7 @@
 import { errorMessage } from '../../_shared/src/index.ts';
 import type { InboxState } from './feedback-inbox';
 import { HEARTBEAT, type EventData, type Output } from './rpc';
-import { createStatusClient, type StatusClient } from './status-client';
-import type { Place } from './status-client';
+import { createStatusClient, type StatusClient, type Place } from './status-client';
 
 type Location = { location: { directory: string } };
 type Call = (input: never, options: Location) => Promise<unknown>;
@@ -60,6 +59,7 @@ export function createLiveStatus(options: {
         connection.client.show(place);
         connection.client.hide(place);
       }
+
       if (visible) connection.client.show(visible);
       options.onChange();
     },
@@ -114,11 +114,13 @@ export function createFeedbackLoader(options: {
           await wait(UNAVAILABLE_RETRY_DELAY);
           if (latest()) continue;
         }
+
         if (latest()) options.failed(directory, errorMessage(error));
         return undefined;
       }
     }
   };
+
   return {
     reload,
     has: (directory: string) => requests.has(directory),

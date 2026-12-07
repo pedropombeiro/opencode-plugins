@@ -32,6 +32,7 @@ describe('statusOptions', () => {
       expect(options.automation.rules).toEqual([]);
       expect(options.problems).toHaveLength(1);
     }
+
     expect(statusOptions({ reviewBots: { 'gitlab.com': ['GitLabDuo'] } }).automation.rules).toEqual(
       [],
     );
@@ -135,6 +136,7 @@ describe('statusOptions', () => {
       expect(options.automation.rules).toEqual([]);
       expect(options.problems).toEqual([problem]);
     }
+
     const broken = read([{ ...rule, allowedModelGroup: 'empty' }], {
       empty: [],
       unset: ['gitlab/strong', '', ''],
@@ -163,6 +165,7 @@ describe('statusOptions', () => {
         'automation.rules[0] must set "on" to "review" or "job-failed"; using no rule',
       ]);
     }
+
     expect(statusOptions({ reviewAutomation: { rules: [] } }).problems).toEqual([
       "reviewAutomation isn't a Forgekeeper option; ignoring it",
     ]);
@@ -202,6 +205,7 @@ describe('statusOptions', () => {
         'automation.rules[0] execution must be one of "session", "environment"; using no rule',
       ]);
     }
+
     for (const rule of [review, job]) {
       const invalid = statusOptions({ automation: { rules: [{ ...rule, checkout: 'worktree' }] } });
       expect(invalid.automation.rules).toEqual([]);
@@ -246,6 +250,7 @@ describe('statusOptions', () => {
         'automation.rules[0] needs an exact host, valid projects, and action "investigate"; using no rule',
       ]);
     }
+
     expect(statusOptions({ reviewAutomation: { rules: [] } }).problems).toEqual([
       "reviewAutomation isn't a Forgekeeper option; ignoring it",
     ]);
@@ -351,6 +356,7 @@ describe('statusOptions', () => {
     ] as const) {
       expect(statusOptions(options).problems).toEqual([expect.stringContaining(problem)]);
     }
+
     const invalid = statusOptions({ watch: { lifecycle: 'false' }, delivery: { reviews: 'x' } });
     expect(invalid.watch.lifecycle).toBe(true);
     expect(invalid.delivery.reviews).toBe('inbox');
@@ -390,6 +396,7 @@ describe('statusOptions', () => {
       expect(options.title).toEqual({ active: '🟡', retired: '✔️' });
       expect(options.problems).toEqual([problem]);
     }
+
     // The marks land in the title prefix.
     const target = { url: 'https://gitlab.com/group/project/-/merge_requests/456' };
     const retired = { url: 'https://gitlab.com/group/project/-/merge_requests/455' };
@@ -460,6 +467,7 @@ describe('statusOptions', () => {
         `lifecycleExecution.parentMerged ${reason}; using "notify"`,
       ]);
     }
+
     const extra = statusOptions({
       lifecycleExecution: { parentMerged: { mode: 'notify', actions: ['retarget'], when: 'now' } },
     });

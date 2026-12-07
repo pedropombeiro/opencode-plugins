@@ -25,6 +25,7 @@ const time = (): string => new Date().toTimeString().slice(0, 8);
 const print = (line: string): void => {
   process.stdout.write(`${line}\n`);
 };
+
 const event = (kind: string, text: string): void => {
   print(`\x1b[90m${time()}\x1b[0m  \x1b[1m${kind.padEnd(8)}\x1b[0m ${text}`);
 };
@@ -59,14 +60,17 @@ Bun.serve({
       onWebhook((await request.json()) as Payload);
       return new Response('');
     }
+
     if (pathname === `/api/states/${ENTITY}`) {
       if (request.method === 'POST') {
         const { state } = (await request.json()) as { state: string };
         if (!state && entityState) event('entity', 'plugin read the reply and cleared the entity');
         entityState = state;
       }
+
       return Response.json({ entity_id: ENTITY, state: entityState });
     }
+
     return new Response('not found', { status: 404 });
   },
 });
@@ -80,6 +84,7 @@ process.stdin.on('data', (data) => {
   const index = Number(key) - 1;
   const option = pending?.options[index];
   if (!pending || !option) return;
+
   entityState = `question:${pending.id}:${index}`;
   event('tap', `"${option.label}" → ${ENTITY} = ${entityState}`);
   pending = undefined;

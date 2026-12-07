@@ -44,14 +44,17 @@ function matchesDestinationScope(
   if (destination.confidential && issue.confidential !== true) {
     return false;
   }
+
   if (epicRef) {
     if (!URL.canParse(issue.web_url)) return false;
+
     const url = new URL(issue.web_url);
     return (
       url.host.toLowerCase() === destination.host.toLowerCase() &&
       url.pathname.toLowerCase().startsWith(projectPath)
     );
   }
+
   return true;
 }
 
@@ -62,10 +65,10 @@ export function parseGitLabEpicRef(epic: string, defaultHost: string): GitLabEpi
     /^(https?:\/\/)([^/]+)\/groups\/(.+?)\/-\/(?:epics|work_items)\/(\d+)(?:[/?#].*)?$/,
   );
   if (urlMatch) {
-    const protocol = urlMatch[1]!;
-    const host = urlMatch[2]!;
-    const groupPath = urlMatch[3]!;
-    const iid = urlMatch[4]!;
+    const protocol = urlMatch[1];
+    const host = urlMatch[2];
+    const groupPath = urlMatch[3];
+    const iid = urlMatch[4];
     return {
       host,
       groupPath,
@@ -76,8 +79,8 @@ export function parseGitLabEpicRef(epic: string, defaultHost: string): GitLabEpi
 
   const refMatch = trimmed.match(/^([A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*)&(\d+)$/);
   if (refMatch) {
-    const groupPath = refMatch[1]!;
-    const iid = refMatch[2]!;
+    const groupPath = refMatch[1];
+    const iid = refMatch[2];
     return {
       host: defaultHost,
       groupPath,
@@ -108,11 +111,13 @@ async function glabApi<T>(
   if (options.method && options.method !== 'GET') {
     args.push('--method', options.method);
   }
+
   let stdin: string | undefined;
   if (options.body !== undefined) {
     args.push('--header', 'Content-Type: application/json', '--input', '-');
     stdin = JSON.stringify(options.body);
   }
+
   args.push(endpoint);
 
   const result = await run('glab', args, {
@@ -144,6 +149,7 @@ export async function ventToGitLab(
       `GitLab epic host "${epicRef.host}" does not match destination host "${destination.host}".`,
     );
   }
+
   const host = destination.host;
   const cwd = deps.cwd ?? metadata.directory ?? process.cwd();
   const encodedProject = encodeURIComponent(destination.project);
@@ -248,10 +254,12 @@ export async function ventToGitLab(
         `Matched closed GitLab issue "${bestClosedMatch.item.issue.web_url}" does not match approved closedMatchUrl "${input.closedMatchUrl}".`,
       );
     }
+
     throw new Error(
       `Approved closedMatchUrl "${input.closedMatchUrl}" was not found among closed GitLab issues.`,
     );
   }
+
   const closedMatch = pinnedCandidate
     ? {
         item: pinnedCandidate,
@@ -307,6 +315,7 @@ export async function ventToGitLab(
           { cause: error },
         );
       }
+
       return {
         action: 'reopened',
         destination: destinationName,
@@ -339,6 +348,7 @@ export async function ventToGitLab(
   if (linkedClosedUrl) {
     description = `${description}\n\n${relatedToClosed(linkedClosedUrl)}`;
   }
+
   if (epicRef) {
     description = `${description}\n\n/epic ${epicRef.url}`;
   }

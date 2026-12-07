@@ -22,8 +22,10 @@ interface DestinationBase {
 
 function parseChangeRequest(value: unknown): ChangeRequestPolicy | undefined {
   if (!value || typeof value !== 'object') return undefined;
+
   const record = value as Record<string, unknown>;
   if (record.mode !== 'required') return undefined;
+
   return { mode: 'required', approval: record.approval === 'auto' ? 'auto' : 'ask' };
 }
 
@@ -79,14 +81,17 @@ export const DEFAULT_SIMILARITY_THRESHOLD = 0.45;
 
 export function expandHome(inputPath: string, home: string = homedir()): string {
   if (inputPath === '~') return home;
+
   if (inputPath.startsWith('~/') || inputPath.startsWith('~\\')) {
     return resolve(home, inputPath.slice(2));
   }
+
   return inputPath;
 }
 
 function stringValue(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
+
   const trimmed = value.trim();
   return trimmed ? trimmed : undefined;
 }
@@ -94,17 +99,20 @@ function stringValue(value: unknown): string | undefined {
 function validHost(value: unknown, fallback: string): string | undefined {
   const host = stringValue(value) ?? fallback;
   if (host.startsWith('-') || /[\s/]/.test(host)) return undefined;
+
   return host;
 }
 
 function normalizeRepoPath(value: unknown): string | undefined {
   const raw = stringValue(value)?.replace(/^\/+|\/+$/g, '');
   if (!raw || raw.startsWith('-') || /\s/.test(raw) || !raw.includes('/')) return undefined;
+
   return raw;
 }
 
 function stringArray(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
+
   return value
     .map((item) => stringValue(item))
     .filter((item): item is string => item !== undefined);
@@ -118,31 +126,39 @@ function parseAllowedLabelPrefixes(value: unknown): Record<string, string[]> {
     if (prefixes.length === 0) {
       throw new Error('`labels.allowed` must list at least one label prefix.');
     }
+
     return Object.fromEntries(prefixes.map((prefix) => [prefix, ['*']]));
   }
+
   if (!value || typeof value !== 'object') {
     throw new Error(
       '`labels.allowed` must be an array of prefixes or an object of known label values.',
     );
   }
+
   const entries = Object.entries(value as Record<string, unknown>);
   if (entries.length === 0) {
     throw new Error('`labels.allowed` must list at least one label prefix.');
   }
+
   const map: Record<string, string[]> = {};
   for (const [prefix, values] of entries) {
     if (!prefix.trim()) {
       throw new Error('`labels.allowed` keys must be non-empty label prefixes.');
     }
+
     if (!Array.isArray(values)) {
       throw new Error(`\`labels.allowed["${prefix}"]\` must be an array of label values.`);
     }
+
     const known = stringArray(values);
     if (known.length === 0) {
       throw new Error(`\`labels.allowed["${prefix}"]\` must list at least one label value.`);
     }
+
     map[prefix] = known;
   }
+
   return map;
 }
 
@@ -159,9 +175,11 @@ function parseLabelScheme(record: Record<string, unknown>): LabelScheme {
   if (Array.isArray(raw)) {
     return { alwaysLabels: stringArray(raw) };
   }
+
   if (!raw || typeof raw !== 'object') {
     return { alwaysLabels: [] };
   }
+
   const scheme = raw as Record<string, unknown>;
   for (const key of Object.keys(scheme)) {
     if (!(LABEL_PREFIX_KEYS as readonly string[]).includes(key)) {
@@ -170,6 +188,7 @@ function parseLabelScheme(record: Record<string, unknown>): LabelScheme {
       );
     }
   }
+
   const categoryLabelPrefix = stringValue(scheme.category);
   const resolutionLabelPrefix = stringValue(scheme.resolution);
   const reopenLabels = stringArray(scheme.reopen);
@@ -186,6 +205,7 @@ function parseLabelScheme(record: Record<string, unknown>): LabelScheme {
 
 function parseDestination(raw: unknown): DestinationConfig | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
+
   const record = raw as Record<string, unknown>;
   const type = stringValue(record.type);
   const changeRequest = parseChangeRequest(record.changeRequest);
@@ -200,6 +220,7 @@ function parseDestination(raw: unknown): DestinationConfig | undefined {
     const project = normalizeRepoPath(record.project);
     const host = validHost(record.host, 'gitlab.com');
     if (!project || !host) return undefined;
+
     const epic = stringValue(record.epic);
     const scheme = parseLabelScheme(record);
     const reopenLabels = scheme.reopenLabels ?? stringArray(record.reopenLabels);
@@ -227,6 +248,7 @@ function parseDestination(raw: unknown): DestinationConfig | undefined {
     const repo = normalizeRepoPath(record.repo);
     const host = validHost(record.host, 'github.com');
     if (!repo || !host) return undefined;
+
     const scheme = parseLabelScheme(record);
     const reopenLabels = scheme.reopenLabels ?? stringArray(record.reopenLabels);
     const resolutionLabelPrefix =
@@ -250,6 +272,7 @@ function parseDestination(raw: unknown): DestinationConfig | undefined {
   if (type === 'file') {
     const filePath = stringValue(record.path);
     if (!filePath) return undefined;
+
     return {
       type: 'file',
       path: filePath,
@@ -262,13 +285,16 @@ function parseDestination(raw: unknown): DestinationConfig | undefined {
 
 function parseRoute(raw: unknown): DestinationRoute | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
+
   const record = raw as Record<string, unknown>;
   const destination = stringValue(record.destination);
   if (!destination) return undefined;
+
   const directoryPrefix = stringValue(record.directoryPrefix);
   const remoteContains = stringValue(record.remoteContains);
   const remoteRepository = stringValue(record.remoteRepository);
   if (!directoryPrefix && !remoteContains && !remoteRepository) return undefined;
+
   return {
     ...(directoryPrefix ? { directoryPrefix } : {}),
     ...(remoteContains ? { remoteContains } : {}),
@@ -301,6 +327,7 @@ export function resolveOptions(raw: unknown): ResolvedVentOptions {
       ) {
         continue;
       }
+
       const parsed = parseDestination(value);
       if (parsed) destinations[trimmedName] = parsed;
     }
@@ -331,20 +358,24 @@ export function resolveOptions(raw: unknown): ResolvedVentOptions {
 
 function matchScpRemote(remote: string): { host: string; path: string } | undefined {
   if (remote.includes('://')) return undefined;
+
   const withUser = remote.match(/^[^@/\s]+@([^:/@\s]+):\/?(.+)$/);
   if (withUser) {
-    return { host: withUser[1]!, path: withUser[2]!.replace(/^\/+/, '') };
+    return { host: withUser[1], path: withUser[2].replace(/^\/+/, '') };
   }
+
   const withoutUser = remote.match(/^([^:/@\s]{2,}):\/?(.+)$/);
   if (withoutUser) {
-    return { host: withoutUser[1]!, path: withoutUser[2]!.replace(/^\/+/, '') };
+    return { host: withoutUser[1], path: withoutUser[2].replace(/^\/+/, '') };
   }
+
   return undefined;
 }
 
 function normalizeRemote(remote: string): string {
   const scp = matchScpRemote(remote.trim());
   if (scp) return `${scp.host}/${scp.path}`;
+
   return remote;
 }
 
@@ -360,6 +391,7 @@ function matchesRemote(remote: string, pattern: string): boolean {
 export function sanitizeRemote(remote: string): string {
   const trimmed = remote.trim();
   if (!trimmed) return '';
+
   if (trimmed.includes('://')) {
     if (URL.canParse(trimmed)) {
       const url = new URL(trimmed);
@@ -367,6 +399,7 @@ export function sanitizeRemote(remote: string): string {
         .replace(/\/+$/, '')
         .replace(/\.git$/i, '');
     }
+
     const withoutScheme = trimmed.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').replace(/[?#].*$/, '');
     const slashIndex = withoutScheme.indexOf('/');
     const authority = slashIndex >= 0 ? withoutScheme.slice(0, slashIndex) : withoutScheme;
@@ -375,10 +408,12 @@ export function sanitizeRemote(remote: string): string {
     const host = authority.replace(/^.*@/, '').replace(/:\d+$/, '');
     return `${host}${pathPart}`.replace(/\/+$/, '').replace(/\.git$/i, '');
   }
+
   const scp = matchScpRemote(trimmed);
   if (scp) {
     return `${scp.host}/${scp.path}`.replace(/\/+$/, '').replace(/\.git$/i, '');
   }
+
   const slashIndex = trimmed.indexOf('/');
   const firstSegment = slashIndex >= 0 ? trimmed.slice(0, slashIndex) : trimmed;
   const rest = slashIndex >= 0 ? trimmed.slice(slashIndex) : '';
@@ -406,6 +441,7 @@ export function canonicalizePath(inputPath: string): string {
       if (parent === current) {
         return resolved;
       }
+
       trailingSegments.push(basename(current));
       current = parent;
     }
@@ -432,6 +468,7 @@ function getDestination(
   name: string | undefined,
 ): DestinationConfig | undefined {
   if (!name || !Object.hasOwn(destinations, name)) return undefined;
+
   return destinations[name];
 }
 
@@ -444,9 +481,7 @@ function unrelatedHint(
   destinations: Record<string, DestinationConfig>,
   exclude?: string,
 ): string {
-  const accepting = names.filter(
-    (name) => name !== exclude && destinations[name]!.acceptsUnrelated,
-  );
+  const accepting = names.filter((name) => name !== exclude && destinations[name].acceptsUnrelated);
   return accepting.length > 0
     ? `For friction unrelated to this checkout, set destination to one of ${accepting.map((name) => `"${name}"`).join(', ')} and explain why in unrelatedReason.`
     : 'No configured destination accepts unrelated friction (`acceptsUnrelated`).';
@@ -481,6 +516,7 @@ export function selectDestination(
         matchesPrefix(context.directory, route.directoryPrefix, home));
     if (!directoryMatches) return false;
     if (!route.remoteContains && !route.remoteRepository) return true;
+
     return fetchRemotes.some(
       (remote) =>
         (!route.remoteContains || matchesRemote(remote, route.remoteContains)) &&
@@ -496,6 +532,7 @@ export function selectDestination(
       `Unknown vent destination "${context.requested}". Configured destinations: ${names.join(', ')}.`,
     );
   }
+
   if (context.unrelatedReason && !requested) {
     throw new Error('`unrelatedReason` requires an explicit destination.');
   }
@@ -503,6 +540,7 @@ export function selectDestination(
   if (!enforced && context.remoteLookupFailed) {
     const unverifiedEnforced = options.routes.find((route) => {
       if (!route.enforced || (!route.remoteContains && !route.remoteRepository)) return false;
+
       return (
         !route.directoryPrefix ||
         (context.directory !== undefined &&
@@ -524,22 +562,27 @@ export function selectDestination(
         `Enforced vent route requires a configured issue destination: "${enforced.destination}".`,
       );
     }
+
     if (requested && context.requested !== enforced.destination) {
       if (requested.acceptsUnrelated && context.unrelatedReason?.trim()) {
         return { name: context.requested!, config: requested, unrelatedOverride: true };
       }
+
       throw new Error(
         `This checkout routes vents to "${enforced.destination}". Omit destination for project friction. ${unrelatedHint(names, options.destinations, enforced.destination)}`,
       );
     }
+
     return { name: enforced.destination, config };
   }
+
   if (requested) {
     if (context.unrelatedReason?.trim() && !requested.acceptsUnrelated) {
       throw new Error(
         `Destination "${context.requested}" does not accept unrelated friction. Omit \`unrelatedReason\` to record it with checkout context. ${unrelatedHint(names, options.destinations, context.requested)}`,
       );
     }
+
     return {
       name: context.requested!,
       config: requested,
@@ -564,12 +607,13 @@ export function selectDestination(
         `Configured defaultDestination "${options.defaultDestination}" was not found in destinations (${names.join(', ')}).`,
       );
     }
+
     return { name: options.defaultDestination, config };
   }
 
   if (names.length === 1) {
-    const only = names[0]!;
-    return { name: only, config: options.destinations[only]! };
+    const only = names[0];
+    return { name: only, config: options.destinations[only] };
   }
 
   throw new Error(

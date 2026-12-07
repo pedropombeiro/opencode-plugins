@@ -10,6 +10,7 @@ export function isSessionVisible(context: ViewContext, sessionID: string): boole
   if (route.type === 'session' && context.data.session.root(route.sessionID) === root) {
     return true;
   }
+
   return context.ui.tabs.enabled() && context.ui.tabs.list().some((tab) => tab.sessionID === root);
 }
 

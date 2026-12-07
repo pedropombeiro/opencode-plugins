@@ -62,7 +62,7 @@ describe('review automation in a worktree', () => {
       execution: 'environment' as const,
     };
     const other = { ...rule, reviewers: ['alice'], allowedModels: ['gitlab/other'] };
-    const read: Array<string[] | undefined> = [];
+    const read: (string[] | undefined)[] = [];
     const f = worktreeFixture({
       rules: [listing, other],
       validate: async (_item, automatic) => ({
@@ -200,6 +200,7 @@ describe('review automation in a worktree', () => {
     f.host.environments!.providers[0].recover = async () => {
       throw new Error('Provisioning unresolved');
     };
+
     f.automation.restore([record]);
     await f.settled();
     expect(f.record()).toMatchObject({ state: 'failed', execution: { provider: 'fixture' } });
@@ -232,20 +233,25 @@ describe('review automation in a worktree', () => {
     provider.wait = async (record) => {
       expect(record.execution!.state).toEqual(linked.state);
     };
+
     provider.exists = async () => true;
     provider.outcome = async () => 'completed';
     provider.submit = async (record) => {
       f.records.set(record.batch, { ...record, startedAt: 100 });
     };
+
     f.host.wait = async () => {
       throw new Error('Local wait must not run');
     };
+
     f.host.submit = async () => {
       throw new Error('Local submission must not run');
     };
+
     f.host.outcome = async () => {
       throw new Error('Local transcript must not be read');
     };
+
     expect(await f.automation.selectAutomatic(item)).toBe(true);
     await f.settled();
     expect(f.record().state).toBe('completed');
@@ -409,6 +415,7 @@ describe('review automation in a worktree', () => {
         const second = failure('f2', 200);
         const f = preparing(async (at, f) => {
           if (at !== step) return;
+
           f.setItems([second]);
           expect(await f.automation.selectAutomatic(second)).toBe(true);
         });
@@ -431,6 +438,7 @@ describe('review automation in a worktree', () => {
         let changed: AutomationRecord | undefined;
         const f = preparing((at, f) => {
           if (at !== 'session') return;
+
           changed = change(f.records.get(batch)!);
           f.records.set(batch, structuredClone(changed));
         });
@@ -438,7 +446,7 @@ describe('review automation in a worktree', () => {
         await f.settled();
         expect(f.submitted).toEqual([]);
         // The other writer's record stays as it stored it.
-        expect(f.records.get(batch)).toEqual(changed!);
+        expect(f.records.get(batch)).toEqual(changed);
       }
     });
   });

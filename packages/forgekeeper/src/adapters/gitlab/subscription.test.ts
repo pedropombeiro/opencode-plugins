@@ -32,6 +32,7 @@ function harness() {
       stdout: args[0] === 'config' ? 'test-credential\n' : '{"id":42,"project_id":3}',
     };
   };
+
   return {
     commands,
     sent,
@@ -79,8 +80,8 @@ describe('GitLab notes subscription', () => {
     } finally {
       clearTimeout(timeout);
       abort.abort();
-      server.stop(true);
-      target.stop(true);
+      await server.stop(true);
+      await target.stop(true);
     }
   });
 
@@ -114,7 +115,7 @@ describe('GitLab notes subscription', () => {
       expect((error as SubscriptionRateLimit).retryAt).toBeGreaterThanOrEqual(before + 2_865_000);
       expect(requests).toBe(2);
     } finally {
-      server.stop(true);
+      await server.stop(true);
     }
   });
 
@@ -133,6 +134,7 @@ describe('GitLab notes subscription', () => {
           server.upgrade(request, { headers: { 'Sec-WebSocket-Protocol': 'actioncable-v1-json' } })
         )
           return;
+
         return new Response(null, { status: 400 });
       },
       websocket: {
@@ -168,7 +170,7 @@ describe('GitLab notes subscription', () => {
     } finally {
       clearTimeout(timeout);
       abort.abort();
-      server.stop(true);
+      await server.stop(true);
     }
   });
 

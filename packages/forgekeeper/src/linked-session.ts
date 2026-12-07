@@ -33,8 +33,10 @@ export function linkedOwner(session: DirectorySession): string | undefined {
       ? (value as { linked?: { owner?: unknown; session?: unknown } }).linked
       : undefined;
   if (!linked || typeof linked.owner !== 'string') return undefined;
+
   if (typeof linked.session === 'string' ? linked.session !== session.id : !!session.fork)
     return undefined;
+
   return linked.owner;
 }
 
@@ -61,6 +63,7 @@ export function freshPresence(value: unknown, now: number): Presence | undefined
   const presence = value as Partial<Presence> | undefined;
   if (typeof presence?.at !== 'number' || now - presence.at > 2 * PRESENCE_INTERVAL)
     return undefined;
+
   return Array.isArray(presence.rules) ? (presence as Presence) : undefined;
 }
 

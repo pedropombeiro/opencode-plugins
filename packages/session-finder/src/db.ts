@@ -149,7 +149,8 @@ export function searchSessions(options: SearchOptions): Result {
       });
       if (results.length) break;
     }
-    const last = searches[searches.length - 1]!;
+
+    const last = searches[searches.length - 1];
     return {
       query,
       mode: last.mode,
@@ -169,6 +170,7 @@ export function parseDate(value: string): number {
   if (!date || date.getMonth() !== Number(match![2]) - 1) {
     throw new SearchError(`Invalid date "${value}", expected YYYY-MM-DD`);
   }
+
   return date.getTime();
 }
 
@@ -180,6 +182,7 @@ export function* attempts(
 ): Generator<[boolean, Set<Source>]> {
   yield [words, include];
   if (options.fallback === false) return;
+
   const multiword = splitWords(query).length > 1;
   if (multiword && !words) yield [true, include];
   if (!include.has('tools')) yield [words || multiword, new Set([...include, 'tools'])];
@@ -203,6 +206,7 @@ function sessionTable(db: Database): string {
   if (!tables.has('session_message')) {
     throw new SearchError('Unsupported database schema: no session_message table');
   }
+
   for (const name of ['session_v2', 'session']) if (tables.has(name)) return name;
   throw new SearchError('Unsupported database schema: no session table');
 }
@@ -225,11 +229,13 @@ function loadSessions(db: Database, table: string, options: SearchOptions) {
     conditions.push('id = ?');
     params.push(options.sessionID);
   }
+
   if (options.directory) {
     const directory = options.directory.replace(/\/+$/, '');
     conditions.push("(directory = ? OR directory LIKE ? ESCAPE '\\')");
     params.push(directory, `${likeEscape(directory)}/%`);
   }
+
   if (conditions.length) sql += ` WHERE ${conditions.join(' AND ')}`;
 
   const currentID = options.currentSessionID;
@@ -244,6 +250,7 @@ function loadSessions(db: Database, table: string, options: SearchOptions) {
   } else if (project !== 'NULL') {
     current = projectOf(db, options.cwd ?? process.cwd());
   }
+
   if (options.currentProject && (!current || current.project_id === null)) {
     throw new SearchError('Searching the current project needs a database with project IDs');
   }
@@ -268,6 +275,7 @@ function loadSessions(db: Database, table: string, options: SearchOptions) {
       updated_ms: row['time_updated'] as number,
     });
   }
+
   return sessions;
 }
 
@@ -283,15 +291,17 @@ function projectOf(db: Database, directory: string): Current | null {
   } catch {
     return null;
   }
+
   let best: [string, string] | undefined;
   for (const row of rows) {
     let sandboxes: unknown[] = [];
     try {
-      const parsed = JSON.parse(row.sandboxes || '[]');
+      const parsed: unknown = JSON.parse(row.sandboxes || '[]');
       if (Array.isArray(parsed)) sandboxes = parsed;
     } catch {
       sandboxes = [];
     }
+
     for (const path of [row.worktree, ...sandboxes]) {
       if (typeof path !== 'string' || path === '' || path === '/') continue;
       const root = resolve(path);
@@ -300,6 +310,7 @@ function projectOf(db: Database, directory: string): Current | null {
       }
     }
   }
+
   return { project_id: best ? best[0] : 'global', directory: cwd };
 }
 
@@ -307,11 +318,13 @@ export function sameProject(row: Current, current: Current | null): boolean | nu
   if (!current || current.project_id === null || row.project_id === null) return null;
   if (row.project_id !== current.project_id) return false;
   if (row.project_id !== 'global') return true;
+
   return resolve(row.directory) === resolve(current.directory);
 }
 
 function resolve(path: string): string {
   if (!path) return path;
+
   try {
     return realpathSync(path);
   } catch {
@@ -387,8 +400,8 @@ function search(
       created: iso(session.created_ms),
       updated: iso(session.updated_ms),
       match_count: matches.length,
-      last_match: iso(matches[0]!.time),
-      last_match_ms: matches[0]!.time,
+      last_match: iso(matches[0].time),
+      last_match_ms: matches[0].time,
       matches: matches
         .slice(0, filters.excerpts)
         .map((match) => renderMatch(match, words, filters.context)),
@@ -398,6 +411,7 @@ function search(
   results.sort((a, b) => {
     if (b.last_match_ms !== a.last_match_ms) return b.last_match_ms - a.last_match_ms;
     if (b.id < a.id) return -1;
+
     return b.id > a.id ? 1 : 0;
   });
   return results.map(({ last_match_ms: _, ...session }) => session);
@@ -444,6 +458,7 @@ function* candidateMessages(
       `WHERE j.value ->> 'type' IN (${placeholders(parts.length)})))) ELSE data END`;
     params.push(...parts);
   }
+
   const clauses = terms.map(() => "data LIKE ? ESCAPE '\\'").join(' OR ');
   let sql =
     `SELECT id, session_id, type, time_created, ${data} AS data FROM session_message ` +
@@ -454,14 +469,17 @@ function* candidateMessages(
     sql += ' AND session_id IN (SELECT value FROM json_each(?))';
     params.push(JSON.stringify([...sessions.keys()]));
   }
+
   if (filters.since !== undefined) {
     sql += ' AND time_created >= ?';
     params.push(filters.since);
   }
+
   if (filters.until !== undefined) {
     sql += ' AND time_created < ?';
     params.push(filters.until);
   }
+
   for (const row of db.query<Row, SQLQueryBindings[]>(sql).iterate(...params)) {
     const sessionID = row['session_id'] as string;
     if (!sessions.has(sessionID)) continue;
@@ -471,6 +489,7 @@ function* candidateMessages(
     } catch {
       continue;
     }
+
     if (!isObject(parsed)) continue;
     yield {
       id: row['id'] as string,
@@ -504,12 +523,14 @@ export function* extract(
         if (state['input'] !== undefined && state['input'] !== null) {
           yield [`${source}:input`, JSON.stringify(state['input'])];
         }
+
         const outputs = Array.isArray(state['content']) ? state['content'] : [];
         for (const output of outputs) {
           if (isObject(output) && output['type'] === 'text') {
             yield [`${source}:output`, text(output['text'])];
           }
         }
+
         const error = state['error'];
         if (isObject(error)) yield [`${source}:error`, text(error['message'])];
         else if (typeof error === 'string') yield [`${source}:error`, error];

@@ -1,6 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import type { GitHubPullRequest, GitLabMergeRequest } from './forge';
-import { prefixReferences, titlePrefix } from './forge';
+import {
+  type GitHubPullRequest,
+  type GitLabMergeRequest,
+  prefixReferences,
+  titlePrefix,
+} from './forge';
 import { mergeBlockedReason, reference, traits, traitsOf } from './forges';
 import { footerSegments, responsiveFooterSegments } from './format';
 
@@ -147,7 +151,7 @@ describe('forge traits', () => {
   });
 
   test("name multiple requests with their forge's noun", () => {
-    const text = (requests: Array<GitLabMergeRequest | GitHubPullRequest>) =>
+    const text = (requests: (GitLabMergeRequest | GitHubPullRequest)[]) =>
       footerSegments({ loading: false, lookup: { kind: 'found', requests } }).at(-1)?.text;
     expect(text([merge, { ...merge, iid: '8' }])).toBe('2 open MRs, run /mr-status');
     expect(text([pull, { ...pull, iid: '8' }])).toBe('2 open PRs, run /pr-status');

@@ -19,8 +19,10 @@ export function linkedPermissionDenial(action: string, resources: readonly strin
       truncated = true;
       break;
     }
+
     commands.add(command);
   }
+
   const displayed = [...commands].join(', ');
   const remaining = truncated ? ', …' : '';
   const detail = displayed ? ` Shell commands checked: ${displayed}${remaining}.` : '';

@@ -58,6 +58,7 @@ function failureTitle(
 ) {
   const { fresh } = failures;
   if (!fresh.length) return `${reference}: its ${word} failed`;
+
   const what = fresh.length === 1 ? `job ${fresh[0].name} failed` : `${fresh.length} jobs failed`;
   return `${reference}: ${what} in its ${word}${ci.running ? ', which is still running' : ''}`;
 }
@@ -78,6 +79,7 @@ function failureDetails(ci: PipelineState, failures: ReturnType<typeof splitFail
   } else if (!ci.complete) {
     unlistedNotice = ['More jobs failed than Forgekeeper reads.'];
   }
+
   return [
     ...listed.slice(0, MAX_LISTED_JOBS),
     ...(more > 0 ? [`${more} more jobs failed.`] : []),
@@ -118,6 +120,7 @@ function mergeBlockedDetails(event: LifecycleEvent): string[] {
       );
       break;
     }
+
     case 'rebase':
       details.push('The branch must be rebased onto the target branch before merging.');
       break;
@@ -131,6 +134,7 @@ function mergeBlockedDetails(event: LifecycleEvent): string[] {
       details.push('Another merge request or blocker prevents merging.');
       break;
   }
+
   return details;
 }
 
@@ -164,10 +168,12 @@ function changeRequestedTitle(
   forge: FeedbackTarget | undefined,
 ): string {
   if (!requester) return `${reference}: a reviewer requested changes`;
+
   if (requester.automated) {
     const label = (forge ? traitsOf(forge).automatedReview?.name : undefined) ?? requester.username;
     return `${label} requested changes on ${reference}`;
   }
+
   return `@${requester.username} requested changes on ${reference}`;
 }
 
@@ -175,15 +181,18 @@ function supersedesLifecycleItem(item: FeedbackItem, entry: FeedbackItem): boole
   if (entry.sessionID !== item.sessionID || entry.url !== item.url || entry.kind !== item.kind) {
     return false;
   }
+
   switch (item.kind) {
     case 'ci-failed':
       return entry.pipeline === item.pipeline;
     case 'changes-requested':
       if (item.requesterID && entry.requesterID) return entry.requesterID === item.requesterID;
+
       if (item.reviewers?.length && entry.reviewers?.length) {
         const names = new Set(item.reviewers.map((name) => name.toLowerCase()));
         return entry.reviewers.some((name) => names.has(name.toLowerCase()));
       }
+
       return false;
     case 'merge-blocked':
     case 'ready-to-merge':
@@ -221,6 +230,7 @@ export function createLifecycleNotifications(
     const ref = parseUrl(url);
     const forge = ref && deps.forges.forHost(ref.host, directory);
     if (!ref || !forge) return undefined;
+
     return forge.findByNumber([{ host: ref.host, path: ref.project }], ref.iid);
   }
 
@@ -249,14 +259,17 @@ export function createLifecycleNotifications(
   function isMergeBlockedCurrent(record: LifecycleRecord, event: LifecycleEvent): boolean {
     if (record.state !== 'opened' || record.mergeBlocked === 'none') return false;
     if (event.blocker && record.mergeBlocked && record.mergeBlocked !== event.blocker) return false;
+
     return true;
   }
 
   function isReadyToMergeCurrent(record: LifecycleRecord, event: LifecycleEvent): boolean {
     if (record.state !== 'opened' || record.readyToMerge !== true) return false;
+
     if (event.readyMode && record.readyToMergeMode && record.readyToMergeMode !== event.readyMode) {
       return false;
     }
+
     return true;
   }
 
@@ -267,15 +280,19 @@ export function createLifecycleNotifications(
   ): Promise<void> {
     const targets = await host.targets(record.sessionID, record.url);
     if (!targets) return;
+
     if (event.kind === 'conflict' && (record.state !== 'opened' || record.conflicts === false))
       return;
+
     if (event.kind === 'changes-requested') {
       if (record.state !== 'opened' || record.changesRequested === false) return;
+
       if (event.requester) {
         const key = changeRequesterKey(event.requester);
         if (record.changeRequesters !== undefined && !record.changeRequesters.includes(key)) {
           return;
         }
+
         const currentCycle = record.changeRequesterCycles?.[key];
         if (
           event.cycle !== undefined &&
@@ -285,6 +302,7 @@ export function createLifecycleNotifications(
           return;
         }
       }
+
       if (
         event.requester &&
         !event.requester.bot &&
@@ -294,12 +312,15 @@ export function createLifecycleNotifications(
       ) {
         const viewer = await host.viewerID(record.url);
         if (viewer && event.requester.id === viewer) return;
+
         const latest = await host.targets(record.sessionID, record.url);
         if (!latest) return;
       }
     }
+
     if (event.kind === 'merge-blocked' && !isMergeBlockedCurrent(record, event)) return;
     if (event.kind === 'ready-to-merge' && !isReadyToMergeCurrent(record, event)) return;
+
     const still = new Set(record.ci ? failureKeys(record.ci) : []);
     if (
       event.kind === 'ci-failed' &&
@@ -308,6 +329,7 @@ export function createLifecycleNotifications(
         !(event.jobs ?? []).some((key) => still.has(key)))
     )
       return;
+
     const children = records.filter(
       (entry) =>
         entry.parent === record.url &&
@@ -324,10 +346,12 @@ export function createLifecycleNotifications(
       });
       const latest = await host.targets(record.sessionID, record.url);
       if (!latest) return;
+
       proposals = lines
         .filter((line) => includesRequest(latest, line.url))
         .map((line) => line.text);
     }
+
     const ci = event.kind === 'ci-failed' ? record.ci : undefined;
     const failures = ci && splitFailures(ci, event.jobs ?? []);
     let details: string[] = proposals;
@@ -338,6 +362,7 @@ export function createLifecycleNotifications(
     } else if (event.kind === 'ready-to-merge') {
       details = readyToMergeDetails(event);
     }
+
     const forge = feedbackTarget(record.url);
     const resolveTitle = (): string => {
       if (ci && failures) {
@@ -348,6 +373,7 @@ export function createLifecycleNotifications(
           forge ? traitsOf(forge).ci : 'pipeline',
         );
       }
+
       switch (event.kind) {
         case 'conflict':
           return `${record.reference} can no longer merge: it conflicts with ${record.targetBranch}`;
@@ -361,6 +387,7 @@ export function createLifecycleNotifications(
           return `${record.reference} merged into ${record.targetBranch}`;
       }
     };
+
     const title = resolveTitle();
     const item: FeedbackItem = {
       id: event.id,

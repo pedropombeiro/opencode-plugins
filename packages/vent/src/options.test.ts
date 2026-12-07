@@ -145,6 +145,7 @@ describe('options and routing', () => {
         }).name,
       ).toBe('github');
     }
+
     expect(() =>
       selectDestination(options, {
         directory: '/home/dev/gdk/gitlab',

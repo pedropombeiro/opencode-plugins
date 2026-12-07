@@ -24,10 +24,12 @@ export function isRunning(metadata: ShellMetadata | undefined): boolean {
 export function exitCode(metadata: ShellMetadata | undefined): number {
   if (typeof metadata?.exit === 'number') return metadata.exit;
   if (metadata?.timeout === true) return EXIT_TIMED_OUT;
+
   if (typeof metadata?.signal === 'string') {
     const signal = constants.signals[metadata.signal as NodeJS.Signals];
     if (typeof signal === 'number') return 128 + signal;
   }
+
   return EXIT_UNKNOWN;
 }
 

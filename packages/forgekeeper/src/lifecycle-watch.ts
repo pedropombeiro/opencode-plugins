@@ -197,6 +197,7 @@ function shouldEmitMergeBlocked(
   observedBlocker: MergeBlockerReason | 'none' | undefined,
 ): observedBlocker is MergeBlockerReason {
   if (!observedBlocker || observedBlocker === 'none') return false;
+
   return previous?.mergeBlocked !== observedBlocker;
 }
 
@@ -205,6 +206,7 @@ function previousReadyState(
 ): ReadyToMergeMode | 'none' | undefined {
   if (!previous || previous.readyToMerge === undefined) return undefined;
   if (!previous.readyToMerge) return 'none';
+
   return previous.readyToMergeMode ?? 'auto-merge';
 }
 
@@ -215,8 +217,10 @@ function shouldEmitReadyToMerge(
 ): boolean {
   if (observedState !== undefined) {
     if (observedState === 'none') return false;
+
     return previousReadyState(previous) !== observedState;
   }
+
   return observedReady === true && previous?.readyToMerge !== true;
 }
 
@@ -227,6 +231,7 @@ function nextReadyMode(
 ): ReadyToMergeMode | undefined {
   if (observedState === 'none') return undefined;
   if (observedState !== undefined) return observedState;
+
   return readyToMerge ? previousMode : undefined;
 }
 
@@ -267,7 +272,7 @@ export function observe(
     let nextRequesterCycles = previous?.changeRequesterCycles
       ? { ...previous.changeRequesterCycles }
       : undefined;
-    const newChangeEvents: Array<{ id: string; requester: ChangeRequester; cycle: number }> = [];
+    const newChangeEvents: { id: string; requester: ChangeRequester; cycle: number }[] = [];
     if (hasStructuredRequesters) {
       const currentRequesters = changeRequestersOf(request) ?? [];
       const complete = changeRequestersComplete(request);
@@ -294,9 +299,11 @@ export function observe(
           });
         }
       }
+
       for (const requester of currentRequesters) {
         if (requester.reviewID) seen.add(requester.reviewID);
       }
+
       if (complete) {
         changeRequesters = currentKeys;
         requested = currentKeys.length > 0;
@@ -318,6 +325,7 @@ export function observe(
           : (observedRequest ?? previous?.changesRequested);
       for (const id of reviewIDs ?? []) seen.add(id);
     }
+
     const observedBlocker = mergeBlockedState(request);
     const mergeBlocked = observedBlocker ?? previous?.mergeBlocked;
     const observedReadyState = traitsOf(request).readyToMergeState?.(request);
@@ -335,6 +343,7 @@ export function observe(
     const pending = [...(previous?.pending ?? [])];
     const add = (kind: LifecycleKind, id: string, extra: Partial<LifecycleEvent> = {}) => {
       if (pending.some((event) => event.id === id)) return;
+
       const rule = policy(kind);
       const mode = delivery();
       pending.push({
@@ -346,6 +355,7 @@ export function observe(
         ...extra,
       });
     };
+
     // Records from before Forgekeeper told job attempts apart lack
     // `unlisted`, and only record the jobs.
     const known = previous?.ci && 'unlisted' in previous.ci ? previous.ci : undefined;
@@ -361,6 +371,7 @@ export function observe(
         jobs,
       });
     }
+
     if (previous) {
       if (
         request.state === 'opened' &&
@@ -371,6 +382,7 @@ export function observe(
         cycles++;
         add('conflict', JSON.stringify([sessionID, request.url, 'conflict', cycles]));
       }
+
       if (hasStructuredRequesters) {
         for (const event of newChangeEvents) {
           add('changes-requested', event.id, {
@@ -385,9 +397,11 @@ export function observe(
           JSON.stringify([sessionID, request.url, 'changes-requested', requestCycles]),
         );
       }
+
       if (previous.state === 'opened' && request.state === 'merged')
         add('merged', JSON.stringify([sessionID, request.url, 'merged']));
     }
+
     if (shouldEmitMergeBlocked(previous, observedBlocker)) {
       mergeBlockedCycles++;
       add(
@@ -403,6 +417,7 @@ export function observe(
         },
       );
     }
+
     if (shouldEmitReadyToMerge(previous, observedReadyState, observedReady)) {
       readyToMergeCycles++;
       const readyMode =
@@ -413,6 +428,7 @@ export function observe(
         readyMode ? { readyMode } : {},
       );
     }
+
     return {
       sessionID,
       url: request.url,
@@ -493,10 +509,12 @@ export function createLifecycleWatcher(options: LifecycleWatcherOptions) {
           failure ??= { error };
           continue;
         }
+
         current = { ...current, pending: current.pending.filter((entry) => entry.id !== event.id) };
         await options.write(current);
       }
     }
+
     if (failure) throw failure.error;
   }
 
@@ -509,6 +527,7 @@ export function createLifecycleWatcher(options: LifecycleWatcherOptions) {
     ) =>
       queue.run(sessionID, async () => {
         if (requests.length === 0) return;
+
         const stored = new Map(
           (await options.records(sessionID)).map((record) => [record.url, record]),
         );
@@ -525,6 +544,7 @@ export function createLifecycleWatcher(options: LifecycleWatcherOptions) {
           );
           checkIssues = await options.prepareIssues(sessionID, fresh, merged);
         }
+
         for (const record of observe(
           sessionID,
           requests,
@@ -536,6 +556,7 @@ export function createLifecycleWatcher(options: LifecycleWatcherOptions) {
         )) {
           if (!unchanged(stored.get(record.url), record)) await options.write(record);
         }
+
         try {
           await flush(sessionID);
         } finally {

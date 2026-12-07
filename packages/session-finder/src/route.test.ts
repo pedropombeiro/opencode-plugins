@@ -91,6 +91,7 @@ describe('openRequested', () => {
     ui.tabs.focus = () => {
       throw new Error('Navigation failed');
     };
+
     expect(() => openRequested(ui, request)).toThrow('Navigation failed');
     expect(calls).toEqual([]);
   });

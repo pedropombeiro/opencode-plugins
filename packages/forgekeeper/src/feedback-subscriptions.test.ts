@@ -145,9 +145,7 @@ describe('feedback subscriptions', () => {
         timers.delete(timer as () => void);
       },
     });
-    manager.update('github', [
-      { ...mr, forge: 'github', url: 'https://github.com/g/p/pull/1' } as ReviewRequest,
-    ]);
+    manager.update('github', [{ ...mr, forge: 'github', url: 'https://github.com/g/p/pull/1' }]);
     expect(calls).toBe(0);
     expect(manager.inspect('github', 'https://github.com/g/p/pull/1')).toEqual({
       state: 'polling-only',

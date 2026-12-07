@@ -36,9 +36,11 @@ function visibleSessions(context: Plugin.Context): Set<string> {
   if (route.type === 'session') {
     roots.add(context.data.session.root(route.sessionID));
   }
+
   if (context.ui.tabs.enabled()) {
     for (const tab of context.ui.tabs.list()) roots.add(tab.sessionID);
   }
+
   const sessions = new Set<string>();
   for (const root of roots) {
     const family = context.data.session.family?.(root);
@@ -48,6 +50,7 @@ function visibleSessions(context: Plugin.Context): Set<string> {
       sessions.add(root);
     }
   }
+
   return sessions;
 }
 
@@ -56,12 +59,14 @@ function focusSession(context: Plugin.Context, sessionID: string): boolean {
   if (context.ui.tabs.enabled() && root === sessionID && context.ui.tabs.focus(sessionID)) {
     return true;
   }
+
   context.ui.router.navigate({ type: 'session', sessionID });
   return true;
 }
 
 async function ensureSessionLoaded(context: Plugin.Context, sessionID: string): Promise<void> {
   if (context.data.session.get?.(sessionID)) return;
+
   try {
     await context.data.session.sync?.(sessionID);
   } catch {
@@ -82,6 +87,7 @@ async function openSession(
   await ensureSessionLoaded(context, sessionID);
   const session = context.data.session.get?.(sessionID);
   if (!session) return 'not-found';
+
   const currentDirectory = resolveDirectory(context);
   const sessionDirectory = session.location?.directory;
   if (
@@ -91,6 +97,7 @@ async function openSession(
   ) {
     return 'wrong-directory';
   }
+
   focusSession(context, sessionID);
   onOpened();
   return 'ok';
@@ -103,6 +110,7 @@ export async function setupTmuxIndicator(
   runEffect: EffectRunner = createEffect,
 ) {
   if (!process.env['TMUX']) return;
+
   const tmuxPane = process.env['TMUX_PANE'];
   if (!tmuxPane) return;
 
@@ -141,17 +149,20 @@ export async function setupTmuxIndicator(
 
   const publish = async (): Promise<void> => {
     if (startupGrace || disposed) return;
+
     if (waiting.size) {
       await tmux('set-option', '-p', '-t', tmuxPane, waitingOption, navigation.socket);
     } else {
       await exec('tmux', ['set-option', '-p', '-u', '-t', tmuxPane, waitingOption]);
     }
+
     await refreshWindow();
   };
 
   const ring = async (): Promise<void> => {
     const tty = (await tmux('display-message', '-t', tmuxPane, '-p', '#{pane_tty}')).trim();
     if (!tty) return;
+
     try {
       writeFileSync(tty, '\x07');
     } catch {
@@ -171,6 +182,7 @@ export async function setupTmuxIndicator(
 
   await enqueue(async () => {
     if (disposed) return;
+
     await tmux('set-option', '-p', '-t', tmuxPane, tuiOption, navigation.socket);
   });
 
@@ -178,6 +190,7 @@ export async function setupTmuxIndicator(
     void enqueue(async () => {
       startupGrace = false;
       if (!waiting.size || disposed) return;
+
       await publish();
       await ring();
     }).catch(() => {});
@@ -193,6 +206,7 @@ export async function setupTmuxIndicator(
 
   const syncSession = async (sessionID: string): Promise<boolean> => {
     if (disposed) return true;
+
     const permissionApi = context.data.session.permission;
     const formApi = context.data.session.form;
     let succeeded = true;
@@ -203,6 +217,7 @@ export async function setupTmuxIndicator(
         succeeded = false;
       }
     }
+
     if (formApi) {
       try {
         await formApi.sync(sessionID);
@@ -210,11 +225,14 @@ export async function setupTmuxIndicator(
         succeeded = false;
       }
     }
+
     await enqueue(async () => {
       if (disposed) return;
+
       for (const permission of permissionApi?.list(sessionID) ?? []) {
         await tracker.handle({ type: 'permission.asked', data: permission } as OpenCodeEvent);
       }
+
       for (const form of formApi?.list(sessionID) ?? []) {
         await tracker.handle({ type: 'form.created', data: { form } } as OpenCodeEvent);
       }
@@ -228,22 +246,27 @@ export async function setupTmuxIndicator(
 
   const scheduleSync = (sessionID: string, attempt = 0): void => {
     if (disposed || syncedSessions.has(sessionID) || inFlightSyncs.has(sessionID)) return;
+
     const existingTimer = retryTimers.get(sessionID);
     if (existingTimer) {
       clearTimeout(existingTimer);
       retryTimers.delete(sessionID);
     }
+
     inFlightSyncs.add(sessionID);
     void syncSession(sessionID)
       .catch(() => false)
       .then((ok) => {
         inFlightSyncs.delete(sessionID);
         if (disposed) return;
+
         if (ok) {
           syncedSessions.add(sessionID);
           return;
         }
+
         if (!visibleSessions(context).has(sessionID)) return;
+
         const delay = Math.min(200 * 2 ** attempt, 2000);
         const retry = setTimeout(() => {
           retryTimers.delete(sessionID);
@@ -261,12 +284,14 @@ export async function setupTmuxIndicator(
     for (const sessionID of [...syncedSessions]) {
       if (!current.has(sessionID)) syncedSessions.delete(sessionID);
     }
+
     for (const [sessionID, retry] of retryTimers) {
       if (!current.has(sessionID)) {
         clearTimeout(retry);
         retryTimers.delete(sessionID);
       }
     }
+
     for (const sessionID of current) {
       scheduleSync(sessionID);
     }

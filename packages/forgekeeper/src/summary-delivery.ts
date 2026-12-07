@@ -72,6 +72,7 @@ export function resumeLabel(item: FeedbackItem, ref: string | undefined): string
     const phrase = item.kind ? resumeLabels[item.kind] : 'New review feedback';
     return phrase.charAt(0).toUpperCase() + phrase.slice(1);
   }
+
   return item.kind ? `${ref} ${resumeLabels[item.kind]}` : `New review feedback on ${ref}`;
 }
 
@@ -86,11 +87,14 @@ function deliveryFooter(options: {
   if (event) return `Forgekeeper summarizes this ${fullNoun} change without tools.`;
   if (approved) return 'Forgekeeper summarizes this review approval without tools.';
   if (asked) return 'Forgekeeper summarizes this review request without tools.';
+
   if (hasAllowedLinks) {
     return 'Forgekeeper summarizes this review feedback. It can read only the notes these comments link to.';
   }
+
   return 'Forgekeeper summarizes this review feedback without tools.';
 }
+
 const SUMMARY_RETENTION = 7 * 24 * 60 * 60_000;
 export const summaryPrefix = (sessionID: string) =>
   `${SUMMARY_STORE}${encodeURIComponent(sessionID)}/`;
@@ -184,29 +188,34 @@ export function createSummaryDelivery(
     await restore();
     const pending = summaries.get(sessionID);
     if (!pending?.size) return undefined;
+
     let messages;
     try {
       messages = await ctx.session.context({ sessionID });
     } catch {
       return 'failed';
     }
+
     for (const messageID of [...pending]) {
       if (!superseded(messages, messageID)) continue;
       pending.delete(messageID);
       host.write(() => ctx.storage.remove(summaryKey(sessionID, messageID)));
     }
+
     const input = turnInput(messages);
     if (input?.type === 'user') await retireCompacted(sessionID, messages, pending);
     if (!pending.size) summaries.delete(sessionID);
     if (input?.type === 'user') return undefined;
     if (input) return (await readRecord(sessionID, input.id)) ?? 'failed';
     if (!pending.size) return undefined;
+
     // A compaction removed the turn's input. The turn recorded when it
     // began tells whether this is an ordinary turn, which a queued or
     // finished summary must not take over, or a summary's.
     const turn = await compactedTurn(ctx, sessionID, messages);
     if (!turn) return 'failed';
     if (!turn.forgekeeper) return undefined;
+
     return (turn.id && (await readRecord(sessionID, turn.id))) || 'failed';
   }
 
@@ -224,6 +233,7 @@ export function createSummaryDelivery(
     if (!id || !pending.has(id)) return;
     if (messages.some((message) => message.id === id)) return;
     if (!messages.some((message) => message.type === 'compaction')) return;
+
     pending.delete(id);
     host.write(async () => {
       await ctx.storage.remove(summaryKey(sessionID, id));
@@ -238,6 +248,7 @@ export function createSummaryDelivery(
       const messages = await ctx.session.context({ sessionID });
       const input = turnInput(messages);
       if (input) return input.type === 'user';
+
       return (await compactedTurn(ctx, sessionID, messages))?.forgekeeper === false;
     } catch {
       return false;
@@ -248,6 +259,7 @@ export function createSummaryDelivery(
     const mode = requested ? 'summary' : item.delivery;
     if (!mode) return false;
     if (!(await host.deliverable(item))) return false;
+
     const hash = createHash('sha256')
       .update(requested ? `${item.id} ${now()}` : item.id)
       .digest('hex');
@@ -278,6 +290,7 @@ export function createSummaryDelivery(
       const state = await host.inbox();
       if (state.paused) throw new Error('Feedback monitoring is paused');
       if (!state.items.some((entry) => entry.id === item.id)) return false;
+
       if (host.closing()) throw new Error('The plugin stopped');
       await ctx.session.synthetic({
         sessionID: item.sessionID,
@@ -296,7 +309,9 @@ export function createSummaryDelivery(
       });
       return true;
     }
+
     if (!summary) return 'passive';
+
     const messageID = `${SUMMARY_PREFIX}${hash}`;
     const described = `${item.title} (${feedbackTime(item)})`;
     // A review request's replies are context, so it's summarized without
@@ -308,6 +323,7 @@ export function createSummaryDelivery(
     } else if (replies.length && request && details) {
       read = await details(request, replies).catch(() => []);
     }
+
     let findings: string;
     if (summary && (event || approved)) {
       findings = lifecycleText({ ...item, kind: event ?? 'approval' }, feedbackTime(item));
@@ -322,6 +338,7 @@ export function createSummaryDelivery(
     } else {
       findings = findingsText(described, item.url, read);
     }
+
     const allowed = review
       ? (
           traitsOf(request).feedback?.linkedNotes?.(
@@ -333,9 +350,11 @@ export function createSummaryDelivery(
           .slice(0, MAX_LINKED_NOTES)
       : [];
     if (!(await host.deliverable(item))) return false;
+
     const state = await host.inbox();
     if (state.paused) throw new Error('Feedback monitoring is paused');
     if (!state.items.some((entry) => entry.id === item.id)) return false;
+
     const record: SummaryRecord = {
       sessionID: item.sessionID,
       messageID,
@@ -387,6 +406,7 @@ export function createSummaryDelivery(
       if (host.closing()) throw new Error('The plugin stopped');
       await ctx.storage.set(key, record as never);
     };
+
     return queue.run(key, async () => {
       if (host.closing()) throw new Error('The plugin stopped');
       const current = await summaryTurn(sessionID);
@@ -403,6 +423,7 @@ export function createSummaryDelivery(
         throw new Error('Only the links the request lists as readable can be read.');
       const known = linked.notes.find((note) => note.url === url);
       if (known) return receipt(known);
+
       const request = feedbackTarget(record.request);
       const reader =
         deps.linkedNote ??
@@ -465,9 +486,11 @@ export function createSummaryDelivery(
         record = (await readRecord(event.sessionID, tagged)) ?? 'failed';
         if (record !== 'failed') track(event.sessionID, record.messageID);
       }
+
       if (!record) {
         return false;
       }
+
       const linked =
         record === 'failed' || !record.linked
           ? undefined
@@ -487,6 +510,7 @@ export function createSummaryDelivery(
             break;
         }
       }
+
       const incomingMaxTokens = event.options.maxTokens;
       restrictRequest(
         event,
@@ -513,6 +537,7 @@ export function createSummaryDelivery(
         await ctx.storage.remove(key);
         summaries.get(record.sessionID)?.delete(record.messageID);
       }
+
       await pruneTurns(ctx, host.scan, at);
     },
   };

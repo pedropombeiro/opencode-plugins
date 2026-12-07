@@ -185,6 +185,7 @@ export function findingsDigest(findings: readonly CommentDetail[]): string {
   const stable = [...findings]
     .sort((a, b) => {
       if (a.id < b.id) return -1;
+
       return a.id > b.id ? 1 : 0;
     })
     .map(({ id, url, authorID, body, path, line }) => [

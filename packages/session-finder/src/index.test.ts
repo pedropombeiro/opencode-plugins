@@ -74,6 +74,7 @@ function database() {
       JSON.stringify({ text: 'needle' }),
     ]);
   }
+
   db.close();
   return path;
 }
@@ -102,7 +103,7 @@ async function setup() {
             emit: async (name: string, data: Record<string, unknown>) => {
               emitted.push({ name, data });
               queueMicrotask(() =>
-                handlers['handled']!(
+                handlers['handled'](
                   { requestID: data['requestID'], action: 'tab' },
                   { signal: new AbortController().signal },
                 ),
@@ -134,24 +135,24 @@ test('search_sessions excludes the calling session', async () => {
   const output = await tools.get('search_sessions')!.execute({ query: 'needle' }, context());
   const result = JSON.parse(output.content) as Result;
   expect(result.sessions.map((session) => session.id)).toEqual(['ses_target']);
-  expect(result.sessions[0]!.same_project).toBe(true);
+  expect(result.sessions[0].same_project).toBe(true);
 });
 
 test('the search RPC method serves the palette', async () => {
   const { handlers } = await setup();
-  const result = (await handlers()['search']!(
+  const result = (await handlers()['search'](
     { query: 'needle', sessionID: 'ses_target' },
     { signal: new AbortController().signal },
   )) as Result;
   expect(result.sessions.map((session) => session.id)).toEqual(['ses_current']);
-  expect(result.sessions[0]!.matches).toHaveLength(1);
+  expect(result.sessions[0].matches).toHaveLength(1);
 
-  const titles = (await handlers()['search']!(
+  const titles = (await handlers()['search'](
     { query: 'ses_target', titles: true },
     { signal: new AbortController().signal },
   )) as Result;
   expect(titles.sessions.map((session) => session.id)).toEqual(['ses_target']);
-  expect(titles.sessions[0]!.matches[0]!.source).toBe('title');
+  expect(titles.sessions[0].matches[0].source).toBe('title');
 });
 
 test('open_session asks the terminal to open the target and reports the action', async () => {

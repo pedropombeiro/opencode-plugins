@@ -77,6 +77,7 @@ export function createReviewClaims(
   const db = () => {
     if (closed) throw new Error('Review automation storage is closed');
     if (database) return database;
+
     if (root !== ':memory:') mkdirSync(root, { recursive: true, mode: 0o700 });
     database = new Database(root === ':memory:' ? root : join(root, 'automation.sqlite'));
     database.run('PRAGMA busy_timeout = 1000');
@@ -97,13 +98,18 @@ export function createReviewClaims(
         for (const row of database!
           .query<{ batch: string; value: string }, []>('SELECT batch, value FROM attempts')
           .all()) {
-          const record = JSON.parse(row.value);
+          const record = JSON.parse(row.value) as Record<string, unknown> & {
+            checkout?: unknown;
+            placement?: unknown;
+            execution?: Record<string, unknown>;
+          };
           let changed = false;
           if (record.checkout !== undefined) {
             record.placement = record.checkout === 'worktree' ? 'environment' : 'session';
             delete record.checkout;
             changed = true;
           }
+
           if (record.execution && !record.execution.provider) {
             const { directory, sessionID, remote, detached, ...source } = record.execution;
             record.execution = {
@@ -114,6 +120,7 @@ export function createReviewClaims(
             };
             changed = true;
           }
+
           if (changed)
             database!
               .query('UPDATE attempts SET value = ? WHERE batch = ? AND value = ?')
@@ -123,6 +130,7 @@ export function createReviewClaims(
       .immediate();
     return database;
   };
+
   const holderOf = (holder: { batch: string; messageID?: string }) =>
     JSON.stringify([holder.batch, holder.messageID ?? null]);
   // Frees the checkouts an attempt holds, with its PR/MR claim.
@@ -134,8 +142,9 @@ export function createReviewClaims(
     const row = db()
       .query<{ value: string }, [string]>('SELECT value FROM worktrees WHERE key = ?')
       .get(key);
-    return row ? JSON.parse(row.value) : undefined;
+    return row ? (JSON.parse(row.value) as CreatedWorktree) : undefined;
   };
+
   // Applies `write` to a reserved worktree's record and, if the reservation
   // was still stored, frees its removal lock, in one transaction. A stale
   // reservation's lock belongs to the cleanup that took it over.
@@ -143,6 +152,7 @@ export function createReviewClaims(
     db()
       .transaction(() => {
         if (write().changes !== 1) return false;
+
         db()
           .query('DELETE FROM checkout_locks WHERE directory = ? AND holder = ?')
           .run(removing.directory, removalHolder(removing.directory));
@@ -153,8 +163,9 @@ export function createReviewClaims(
     const row = db()
       .query<{ value: string }, [string]>('SELECT value FROM attempts WHERE batch = ?')
       .get(batch);
-    return row ? JSON.parse(row.value) : undefined;
+    return row ? (JSON.parse(row.value) as AutomationRecord) : undefined;
   };
+
   const compareAndSet = (record: AutomationRecord, expected?: AutomationRecord) => {
     const value = JSON.stringify(record);
     const result = expected
@@ -166,6 +177,7 @@ export function createReviewClaims(
           .run(record.batch, value);
     return result.changes === 1;
   };
+
   const acquire = (target: string, claim: ExecutionClaim) =>
     db()
       .query('INSERT OR IGNORE INTO claims (target, value) VALUES (?, ?)')
@@ -176,6 +188,7 @@ export function createReviewClaims(
       .run(target, JSON.stringify(claim));
     if (result.changes === 1) releaseLocks(claim);
   };
+
   const claimOf = (record: AutomationRecord): ExecutionClaim => ({
     sessionID: record.item.sessionID,
     messageID: record.messageID!,
@@ -186,9 +199,10 @@ export function createReviewClaims(
     const row = db()
       .query<{ value: string }, [string]>('SELECT value FROM claims WHERE target = ?')
       .get(lock.url);
-    const claim: ExecutionClaim | undefined = row ? JSON.parse(row.value) : undefined;
+    const claim = row ? (JSON.parse(row.value) as ExecutionClaim) : undefined;
     return claim?.batch === lock.batch && claim.messageID === lock.messageID;
   };
+
   // Whether the attempt is its batch's current one and may still run.
   const isLive = (lock: CheckoutLock) => {
     const record = readRecord(lock.batch);
@@ -197,6 +211,7 @@ export function createReviewClaims(
       (record.state === 'queued' || record.state === 'running')
     );
   };
+
   // Whether a stored lock's attempt can't run anymore: it isn't its batch's
   // queued or running attempt, and it no longer holds the PR/MR's claim, as
   // an attempt whose outcome is uncertain does.
@@ -204,6 +219,7 @@ export function createReviewClaims(
     const holder = JSON.parse(value) as CheckoutHolder;
     return !('removal' in holder) && !isLive(holder) && !holdsClaim(holder);
   };
+
   const lockOf = (directory: string) =>
     db()
       .query<{ holder: string; value: string }, [string]>(
@@ -216,6 +232,7 @@ export function createReviewClaims(
   const reclaim = (directory: string) => {
     const current = lockOf(directory);
     if (!current || !staleLock(current.value)) return current;
+
     db()
       .query('DELETE FROM checkout_locks WHERE directory = ? AND holder = ?')
       .run(directory, current.holder);
@@ -230,7 +247,7 @@ export function createReviewClaims(
       const row = db()
         .query<{ value: string }, [string]>('SELECT value FROM claims WHERE target = ?')
         .get(target);
-      return row ? JSON.parse(row.value) : undefined;
+      return row ? (JSON.parse(row.value) as ExecutionClaim) : undefined;
     },
     async release(target: string, claim: ExecutionClaim) {
       db()
@@ -251,9 +268,12 @@ export function createReviewClaims(
               !holdsClaim(lock)
             )
               return false;
+
             if (readWorktree(directory)?.state === 'removing') return false;
+
             const current = reclaim(directory);
             if (current) return current.holder === holderOf(lock);
+
             return (
               db()
                 .query(
@@ -270,7 +290,7 @@ export function createReviewClaims(
             'SELECT value FROM checkout_locks WHERE directory = ?',
           )
           .get(directory);
-        return row ? JSON.parse(row.value) : undefined;
+        return row ? (JSON.parse(row.value) as CheckoutHolder) : undefined;
       },
       // Whether a live attempt or removal currently holds the directory lock.
       async active(directory: string): Promise<boolean> {
@@ -286,7 +306,7 @@ export function createReviewClaims(
         return db()
           .query<{ value: string }, []>('SELECT value FROM worktrees')
           .all()
-          .map((row) => JSON.parse(row.value));
+          .map((row) => JSON.parse(row.value) as CreatedWorktree);
       },
       // Stores the record if the stored one is still `expected`, or, without
       // it, if there is none.
@@ -318,6 +338,7 @@ export function createReviewClaims(
               .query('DELETE FROM worktrees WHERE key = ? AND value = ?')
               .run(intent.key, JSON.stringify(intent));
             if (removed.changes !== 1) return undefined;
+
             return records.filter(
               (record) =>
                 db()
@@ -351,8 +372,10 @@ export function createReviewClaims(
           .transaction(() => {
             if (JSON.stringify(readWorktree(expected.key)) !== JSON.stringify(expected))
               return undefined;
+
             const lock = reclaim(directory);
             if (lock && lock.holder !== holder) return undefined;
+
             db()
               .query('UPDATE worktrees SET value = ? WHERE key = ?')
               .run(JSON.stringify(removing), expected.key);
@@ -400,7 +423,7 @@ export function createReviewClaims(
         return db()
           .query<{ value: string }, []>('SELECT value FROM attempts')
           .all()
-          .map((row) => JSON.parse(row.value));
+          .map((row) => JSON.parse(row.value) as AutomationRecord);
       },
       // The session's attempts that hold a direct session's hidden payload.
       async withPayload(sessionID: string): Promise<AutomationRecord[]> {
@@ -409,7 +432,7 @@ export function createReviewClaims(
             "SELECT value FROM attempts WHERE json_extract(value, '$.item.sessionID') = ? AND json_extract(value, '$.payload') IS NOT NULL",
           )
           .all(sessionID)
-          .map((row) => JSON.parse(row.value));
+          .map((row) => JSON.parse(row.value) as AutomationRecord);
       },
       async start(record: AutomationRecord, expected: AutomationRecord): Promise<boolean> {
         return db()
@@ -417,6 +440,7 @@ export function createReviewClaims(
             const current = readRecord(record.batch);
             if (JSON.stringify(current) !== JSON.stringify(expected)) return false;
             if (!acquire(record.item.url, claimOf(record))) return false;
+
             if (!compareAndSet(record, expected))
               throw new Error('Review attempt changed during admission');
             return true;
@@ -429,6 +453,7 @@ export function createReviewClaims(
         return db()
           .transaction(() => {
             if (!compareAndSet(record, expected)) return false;
+
             release(record.item.url, claimOf(record));
             releaseLocks(record);
             return true;

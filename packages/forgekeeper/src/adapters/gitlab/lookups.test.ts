@@ -12,12 +12,13 @@ import { discussions, node, repository } from './testing';
 
 describe('GitLabForge.findByBranch', () => {
   test('counts unresolved threads across pages and filters other source projects', async () => {
-    const calls: Array<Record<string, string>> = [];
+    const calls: Record<string, string>[] = [];
     const graphql: GraphQL = async (_host, query, variables) => {
       calls.push(variables);
       if (query.includes('discussions(') && query.includes('$after')) {
         if (variables.after === 'c1')
           return { project: { mergeRequest: { discussions: discussions([[true, false]], 'c2') } } };
+
         return {
           project: {
             mergeRequest: {
@@ -29,6 +30,7 @@ describe('GitLabForge.findByBranch', () => {
           },
         };
       }
+
       return {
         p0: { mergeRequests: { nodes: [] } },
         p1: {
@@ -128,6 +130,7 @@ describe('GitLabForge title lookups', () => {
         },
       };
     };
+
     expect(await new GitLabForge(graphql).findNumberByBranch(repository)).toBe('7');
     expect(seen?.variables).toEqual({ branch: 'feature', p0: 'me/project', p1: 'group/project' });
     expect(seen?.query).not.toContain('discussions');
@@ -143,6 +146,7 @@ describe('GitLabForge title lookups', () => {
       expect(query).toBe(SOURCE_BRANCH_QUERY);
       return { project: { mergeRequest: { sourceBranch: '12-fix' } } };
     };
+
     const ref = { forge: 'gitlab' as const, host: 'gitlab.com', project: 'g/p', iid: '4' };
     expect(await new GitLabForge(graphql).sourceBranch(ref)).toBe('12-fix');
     expect(seen).toEqual({ project: 'g/p', iid: '4' });
@@ -193,6 +197,7 @@ describe('GitLabForge.issue', () => {
         },
       };
     };
+
     expect(await new GitLabForge(graphql).issue(ref)).toEqual({
       forge: 'gitlab',
       open: true,
@@ -241,9 +246,11 @@ describe('GitLabForge.issue', () => {
           },
         };
       }
+
       expect(variables).toEqual({ project: ref.project, prefix: 'group::', after: 'next' });
       return { project: { labels: { nodes: [{ title: 'group::example' }] } } };
     };
+
     expect(await new GitLabForge(graphql).issue(ref)).toMatchObject({
       availableLabelPrefixes: ['group::'],
     });
@@ -262,6 +269,7 @@ describe('glabGraphQL', () => {
     } catch (error) {
       return error as ForgeError;
     }
+
     throw new Error('Expected the lookup to fail');
   };
 
@@ -271,6 +279,7 @@ describe('glabGraphQL', () => {
       seen = args;
       return { stdout: '{"data":{"ok":true}}', stderr: '', code: 0 };
     };
+
     expect(await glabGraphQL(exec, '/repo')('gitlab.com', 'query', { branch: '123' })).toEqual({
       ok: true,
     });
@@ -316,7 +325,7 @@ describe('glabGraphQL', () => {
   });
 
   test('requestStates and issueStates batch IIDs and split on request errors', async () => {
-    const mrQueries: Array<Record<string, string>> = [];
+    const mrQueries: Record<string, string>[] = [];
     const mrForge = new GitLabForge(async (_host, _query, variables) => {
       mrQueries.push(variables);
       if ('i1' in variables) throw new ForgeError('request', 'Request timed out');
@@ -390,7 +399,7 @@ describe('glabGraphQL', () => {
   });
 
   test('unresolvedDiscussions paginates resolvable open threads and resolveDiscussion toggles resolution', async () => {
-    const calls: Array<{ query: string; variables: Record<string, unknown> }> = [];
+    const calls: { query: string; variables: Record<string, unknown> }[] = [];
     const forge = new GitLabForge(async (_host, query, variables) => {
       calls.push({ query, variables });
       if (query.includes('discussionToggleResolve')) {
@@ -401,6 +410,7 @@ describe('glabGraphQL', () => {
           },
         };
       }
+
       if (query.includes('note(id: $note)')) {
         const notes = Array.from({ length: 21 }, (_, index) => ({
           id: `gid://gitlab/Note/${101 + index}`,
@@ -430,6 +440,7 @@ describe('glabGraphQL', () => {
           },
         };
       }
+
       return {
         project: {
           mergeRequest: {

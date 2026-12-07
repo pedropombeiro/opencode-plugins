@@ -49,6 +49,7 @@ describe('shared request cache', () => {
       now: () => clock,
       classify: (value) => {
         if (value === undefined) return 'unavailable';
+
         return value ? 'usable' : 'incomplete';
       },
     });
@@ -74,6 +75,7 @@ describe('shared request cache', () => {
       calls++;
       return gate.promise;
     };
+
     const first = cache.get('mr', load);
     const second = cache.get('mr', load);
     expect(second).toBe(first);

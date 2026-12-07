@@ -7,6 +7,7 @@ interface MessageLike {
 
 const isNotice = (message: MessageLike) => {
   if (message.role !== 'user' || message.content.length !== 1) return false;
+
   const part = message.content[0] as { type?: unknown; text?: unknown } | undefined;
   return part?.type === 'text' && part.text === NOTICE_TEXT;
 };
@@ -19,5 +20,6 @@ export const withoutNotices = <T extends MessageLike>(messages: readonly T[]): T
   if (last && isNotice(last) && filtered.at(-1)?.role !== 'user') {
     filtered.push(last);
   }
+
   return filtered;
 };

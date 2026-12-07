@@ -30,7 +30,9 @@ export const flush = () => new Promise<void>((resolve) => setImmediate(resolve))
 export async function until(condition: () => boolean, turns = 1_000): Promise<void> {
   for (let turn = 0; turn < turns; turn++) {
     if (condition()) return;
+
     await flush();
   }
-  throw new Error(`Condition not met after ${turns} turns: ${condition}`);
+
+  throw new Error(`Condition not met after ${turns} turns: ${condition.toString()}`);
 }

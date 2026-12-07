@@ -46,13 +46,16 @@ export default Plugin.define({
       const submit = () => {
         if (!state()?.searching) void search.run(query());
       };
+
       const edit = (value: string) => {
         if (value.trim() !== query().trim()) {
           search.cancel();
           setState(undefined);
         }
+
         setQuery(value);
       };
+
       const results = createMemo(() =>
         toOptions(state()?.result?.sessions ?? [], state()?.titleCount),
       );
@@ -61,6 +64,7 @@ export default Plugin.define({
         const current = state();
         if (!current?.query) return '';
         if (current.error) return `Session search failed: ${current.error}`;
+
         return stateTitle({ ...current, failed: false });
       };
 
@@ -130,6 +134,7 @@ export default Plugin.define({
       run: (input) => {
         const server = builtinServer();
         if (!server) return;
+
         const session = ctx.sessions.current();
         const local = session?.server.id === server.id ? session : undefined;
         ctx.dialogs.open((dialog) => (

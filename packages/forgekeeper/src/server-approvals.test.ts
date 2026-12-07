@@ -932,10 +932,12 @@ describe('reviewer approval notifications and automation', () => {
       reviewClaims: claims,
       reviewerID: async (_ref, name) => {
         if (name !== 'gitlabduo') return undefined;
+
         if (holdLookup) {
           lookupStarted();
           await new Promise<void>((resolve) => (releaseLookup = resolve));
         }
+
         return 'duo-id';
       },
       pluginOptions: {
@@ -1769,6 +1771,7 @@ describe('reviewer approval notifications and automation', () => {
       } catch (error) {
         refusalMessage = error instanceof Error ? error.message : String(error);
       }
+
       expect(refusalMessage).toContain('Readiness status changed');
       expect(refusalMessage).toContain('"headSha":"sha-new-push"');
       expect(refusalMessage).toContain('"status":"RUNNING"');
@@ -1831,6 +1834,7 @@ describe('reviewer approval notifications and automation', () => {
       now: () => clock,
       onPrompt: async () => {
         if (!holdPrompt) return;
+
         promptEntered();
         await new Promise<void>((resolve) => (releasePrompt = resolve));
       },
@@ -1964,6 +1968,7 @@ describe('reviewer approval notifications and automation', () => {
           return undefined;
       }
     };
+
     const first = await harness({
       status: forge,
       reviewClaims: claims,
@@ -2537,16 +2542,19 @@ describe('reviewer approval notifications and automation', () => {
           },
         ]);
       };
+
       await expect(invoke()).rejects.toThrow('discussion changed');
       forge.discussions.set(key, threads);
       duringPermission = () => {
         forge.requests.set(key, { ...request, approved: false, approvalsLeft: 1 });
       };
+
       await expect(invoke()).rejects.toThrow('merge eligibility changed');
       forge.requests.set(key, request);
       duringPermission = () => {
         forge.requests.set(key, { ...request, headSha: 'new-head' });
       };
+
       await expect(invoke()).rejects.toThrow('merge eligibility changed');
       forge.requests.set(key, request);
       expect(forge.resolvedDiscussions).toEqual([]);

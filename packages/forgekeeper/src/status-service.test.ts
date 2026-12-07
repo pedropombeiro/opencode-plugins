@@ -94,6 +94,7 @@ function harness({
         due[1].callback();
         await flush();
       }
+
       clock = end;
       await flush();
     },

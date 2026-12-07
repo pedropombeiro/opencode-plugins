@@ -117,6 +117,7 @@ export function createReviewMonitoring(
   ): Promise<ReviewRequest[]> {
     const current = await host.current(sessionID, requests);
     if (current.length === 0) return [];
+
     const description = title(current);
     for (const request of current) {
       const ref = parseUrl(request.url);
@@ -160,6 +161,7 @@ export function createReviewMonitoring(
         at: now(),
       });
     }
+
     return current;
   }
 
@@ -185,6 +187,7 @@ export function createReviewMonitoring(
             const delivery = value as PendingDelivery;
             deliveries[notificationKey(sessionID, delivery)] = delivery;
           }
+
           return deliveries;
         },
         write: (sessionID, url, delivery) =>
@@ -217,6 +220,7 @@ export function createReviewMonitoring(
 
   const recordKey = (key: string, automatedFeedback: boolean) => {
     if (!automatedFeedback) return key;
+
     const ref = parseUrl(key.slice(key.indexOf(' ') + 1));
     const namespace = ref && traits(ref.forge).automatedReview?.publishedFeedback?.storageKey;
     return `${namespace ?? 'automated'} ${key}`;
@@ -307,6 +311,7 @@ export function createReviewMonitoring(
       return undefined;
     }
   };
+
   const human =
     settings.watch.humanReviews || Object.values(reviewBots).some((names) => names.length)
       ? feedbackWatcher(false, {
@@ -330,11 +335,13 @@ export function createReviewMonitoring(
   ) {
     const [current] = await host.current(sessionID, [request]);
     if (!current) return;
+
     const fetched = await host.fetch(current).catch(() => undefined);
     const snapshot = fetched?.complete ? fetched : undefined;
     // The session may have stopped targeting the PR/MR, or been archived or
     // moved, while the replies were read.
     if (!(await host.current(sessionID, [current])).length) return;
+
     const viewerID = window.viewerID ?? snapshot?.viewerID;
     const authors = new Set(
       [current.authorID, event.requester?.id].filter((id): id is string => !!id && id !== viewerID),
@@ -396,12 +403,15 @@ export function createReviewMonitoring(
     Object.values(reviewBots).some((names) => names.length);
   const watchesApprover = (url: string, approver: ReviewerApproval) => {
     if (approver.automated) return settings.watch.automatedReviews;
+
     if (approver.bot) {
       const hostName = commentHost(url);
       return !!hostName && matchesReviewBot(reviewBots, hostName, approver.username);
     }
+
     return settings.watch.humanReviews;
   };
+
   const readApprovals = async (prefix: string) =>
     (await host.scan(prefix)).map(({ value }) => value as ApprovalRecord);
   const removeApprovalSession = async (sessionID: string) => {
@@ -410,8 +420,10 @@ export function createReviewMonitoring(
       for (const event of (value as ApprovalRecord).pending) retiredIDs.push(event.id);
       await storage.remove(key);
     }
+
     if (retiredIDs.length) await host.releaseReceipts?.(retiredIDs).catch(() => {});
   };
+
   const approvals = watchesApprovals
     ? createApprovalWatcher({
         records: (sessionID) => readApprovals(approvalPrefix(sessionID)),
@@ -429,6 +441,7 @@ export function createReviewMonitoring(
             (record) => record.pending.length,
           );
           if (!host.sessionOwnership || !waiting.length) return waiting;
+
           const { here, deleted } = await host.sessionOwnership([
             ...new Set(waiting.map((record) => record.sessionID)),
           ]);
@@ -436,6 +449,7 @@ export function createReviewMonitoring(
             for (const sessionID of deleted) await removeApprovalSession(sessionID);
             await host.onSessionsDeleted?.(deleted).catch(() => {});
           }
+
           return waiting.filter((record) => here.includes(record.sessionID));
         },
         deliver: async (record, event, freshRequest) => {
@@ -445,16 +459,20 @@ export function createReviewMonitoring(
           } else if (!host.isTarget(record.sessionID, record.url)) {
             return;
           }
+
           if (!watchesApprover(record.url, event.approver)) return;
+
           const reviewerLower = event.approver.username.toLowerCase();
           let live = freshRequest;
           if (!live && host.fresh) {
             live = await host.fresh(record.url);
             if (!live) return;
           }
+
           if (live) {
             if (live.state !== 'opened') return { reconcile: live };
             if (!approvalsComplete(live)) return 'defer';
+
             const matched = approversOf(live).find((approver) =>
               matchesApproverEvent(event.approver, approver),
             );
@@ -467,10 +485,12 @@ export function createReviewMonitoring(
           ) {
             return;
           }
+
           const kind = approverKind(event.approver);
           if (kind === 'human' && event.approver.id && host.viewerID) {
             const viewer = await host.viewerID(record.url);
             if (viewer && event.approver.id === viewer) return;
+
             if (host.targets) {
               const latestTargets = await host.targets(record.sessionID, record.url);
               if (!latestTargets) return;
@@ -478,6 +498,7 @@ export function createReviewMonitoring(
               return;
             }
           }
+
           const details = live ? approvalDetails(live) : (event.details ?? []);
           const item: FeedbackItem = {
             id: event.id,
@@ -506,6 +527,7 @@ export function createReviewMonitoring(
             host.isTarget(record.sessionID, record.url),
           );
           if (recorded === false) return;
+
           host.notice({
             sessionID: record.sessionID,
             title: event.title,
@@ -532,6 +554,7 @@ export function createReviewMonitoring(
         await approvals.retire(sessionID, keep);
         return;
       }
+
       const retiredIDs: string[] = [];
       for (const { key, value } of await host.scan(approvalPrefix(sessionID))) {
         const record = value as ApprovalRecord;
@@ -539,6 +562,7 @@ export function createReviewMonitoring(
         for (const event of record.pending) retiredIDs.push(event.id);
         await storage.remove(key);
       }
+
       if (retiredIDs.length) await host.releaseReceipts?.(retiredIDs).catch(() => {});
     },
     feedback:
@@ -588,9 +612,11 @@ export function createReviewMonitoring(
       for (const { key, value } of await host.scan(FEEDBACK_PREFIX)) {
         if (isExpired(value as FeedbackRecord, at)) await storage.remove(key);
       }
+
       for (const { key, value } of await host.scan(REQUEST_PREFIX)) {
         if (isRequestRecordExpired(value as RequestRecord, at)) await storage.remove(key);
       }
+
       const knownReceipts = new Set((await host.receipts?.().catch(() => [])) ?? []);
       const approvalEntries = await host.scan(APPROVAL_PREFIX);
       const deletedList =
@@ -609,18 +635,22 @@ export function createReviewMonitoring(
           await storage.remove(key);
           continue;
         }
+
         if (record.pending.length) {
           for (const event of record.pending) remainingPending.add(event.id);
           continue;
         }
+
         if (at - record.at < APPROVAL_RETENTION) continue;
         if (!host.storedTargets) {
           await storage.remove(key);
           continue;
         }
+
         const targets = await host.storedTargets(record.sessionID).catch(() => undefined);
         if (targets && !includesRequest(targets, record.url)) await storage.remove(key);
       }
+
       if (deletedList.length) await host.onSessionsDeleted?.(deletedList).catch(() => {});
       await host.retainReceipts?.(knownReceipts, remainingPending).catch(() => {});
     },

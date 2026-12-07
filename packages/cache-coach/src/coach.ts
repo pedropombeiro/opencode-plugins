@@ -46,7 +46,6 @@ type SessionData = Data['session'];
 type LocationData = Data['location'];
 export type ModelInfo = NonNullable<ReturnType<LocationData['model']['list']>>[number];
 export type ProviderInfo = NonNullable<ReturnType<LocationData['provider']['list']>>[number];
-type Messages = Parameters<typeof lastStep>[0];
 
 export interface CoachData {
   session: Pick<SessionData, 'get' | 'status' | 'cost'> & {
@@ -114,6 +113,7 @@ export function createCoach(options: CoachOptions) {
       void data.location.model.sync(location).catch(() => {});
       void data.location.provider.sync(location).catch(() => {});
     }
+
     return { models: models ?? [], providers: providers ?? [] };
   }
 
@@ -145,6 +145,7 @@ export function createCoach(options: CoachOptions) {
     const candidates = settings.compactionModels.flatMap((ref) => {
       const model = findModel(models, ref);
       if (!model) return [];
+
       const limit = model.limit.input ?? model.limit.context;
       return [{ ref, name: nameOf(model, ref), costs: tokenCosts(model), limit }];
     });
@@ -170,10 +171,12 @@ export function createCoach(options: CoachOptions) {
             if (compaction?.auto !== undefined) config.auto = compaction.auto;
             if (compaction?.buffer !== undefined) config.buffer = compaction.buffer;
           }
+
           cache.set(key, config);
         })
         .catch(() => cache.delete(key));
     }
+
     return cache.get(key);
   }
 
@@ -182,6 +185,7 @@ export function createCoach(options: CoachOptions) {
 
   function warmingFor(sessionID: string, model?: ModelInfo, provider?: ProviderInfo) {
     if (session(sessionID)?.parentID) return undefined;
+
     const fromModel = cacheSettings(model?.settings);
     const fromProvider = cacheSettings(provider?.settings);
     return resolveWarming({
@@ -195,7 +199,7 @@ export function createCoach(options: CoachOptions) {
   const startedAt = (sessionID: string) => (id: string) => options.startedAt(sessionID, id);
 
   const stepOf = (sessionID: string) =>
-    lastStep(data.session.message.list(sessionID) as Messages, startedAt(sessionID));
+    lastStep(data.session.message.list(sessionID), startedAt(sessionID));
 
   function view(sessionID: string, time: number) {
     const step = stepOf(sessionID);
@@ -263,6 +267,7 @@ export function createCoach(options: CoachOptions) {
         pending.key === finding.key &&
         pending.incident === finding.incident;
       if (dropped) return [];
+
       unseen.set(sessionID, { finding, name });
       while (unseen.size > 50) {
         const oldest = unseen.keys().next().value;
@@ -270,7 +275,9 @@ export function createCoach(options: CoachOptions) {
         unseen.delete(oldest);
       }
     }
+
     if (!visible) return [];
+
     const pending = unseen.get(sessionID);
     unseen.delete(sessionID);
     const tip = pending && healthTip(pending.finding, pending.name);
@@ -287,6 +294,7 @@ export function createCoach(options: CoachOptions) {
     if (current.turn) lines.push('', current.turn.text);
     if (usage.length) lines.push('', 'GitLab Duo usage (GitLab-managed rates):', ...usage);
     if (!settings.health) return lines;
+
     const step = stepOf(sessionID);
     const message = step && data.session.message.get(sessionID, step.id);
     const agent = message?.type === 'assistant' ? message.agent : undefined;
@@ -308,6 +316,7 @@ export function createCoach(options: CoachOptions) {
   }): Notice | undefined {
     const { ref, model, tokens } = input;
     if (!settings.notices || !ref || isDuo(ref)) return undefined;
+
     const price = model && priceFor(model.cost, tokens);
     const choice = compactionFor(input.models, ref, tokens, price);
     const description = expiryNotice({
@@ -319,6 +328,7 @@ export function createCoach(options: CoachOptions) {
       minCost: settings.minCost,
     });
     if (!description) return undefined;
+
     return {
       sessionID: input.sessionID,
       stepID: input.stepID,
@@ -330,9 +340,11 @@ export function createCoach(options: CoachOptions) {
 
   function switchTip(sessionID: string, selected: ModelRef, now = Date.now()): Tip | undefined {
     if (!settings.tips) return undefined;
+
     const step = stepOf(sessionID);
     if (!step || !reportsCache(step.tokens) || sameModel(step.model, selected)) return undefined;
     if (isDuo(step.model) || isDuo(selected)) return undefined;
+
     const { models, providers } = catalog(sessionID);
     const from = findModel(models, step.model);
     const to = findModel(models, selected);
@@ -360,6 +372,7 @@ export function createCoach(options: CoachOptions) {
   ): { notice?: Notice; tips: Tip[] } | undefined {
     const { sessionID, assistantMessageID, tokens } = event;
     if (!coached(sessionID)) return undefined;
+
     const message = data.session.message.get(sessionID, assistantMessageID);
     const ref =
       (message?.type === 'assistant' ? message.model : undefined) ??
@@ -407,6 +420,7 @@ export function createCoach(options: CoachOptions) {
       if (automatic) checked.push(automatic);
       return checked.length ? { tips: checked } : undefined;
     }
+
     const scheduled = notice({
       sessionID,
       stepID: assistantMessageID,
@@ -417,6 +431,7 @@ export function createCoach(options: CoachOptions) {
       models,
     });
     if (!visible || !settings.tips) return { notice: scheduled, tips: checked };
+
     const tips: (Tip | undefined)[] = [];
     if (duo && event.finish === 'tool-calls') {
       const turn = duoTurn(data.session.message.list(sessionID));
@@ -429,8 +444,9 @@ export function createCoach(options: CoachOptions) {
             'Many sequential tool calls in one turn add up. Narrow the scope or ask the agent to batch independent checks.',
         });
     }
+
     const previous = lastStep(
-      data.session.message.list(sessionID) as Messages,
+      data.session.message.list(sessionID),
       startedAt(sessionID),
       assistantMessageID,
     );
@@ -450,6 +466,7 @@ export function createCoach(options: CoachOptions) {
         }),
       );
     }
+
     const ceiling = contextCeiling({
       configured: settings.contextCeiling,
       costs,
@@ -473,12 +490,14 @@ export function createCoach(options: CoachOptions) {
   function toolOutput(event: ToolOutput): Tip | undefined {
     const { sessionID, assistantMessageID, id, content } = event;
     if (!settings.tips || !coached(sessionID)) return undefined;
+
     const text = content.reduce(
       (sum, part) => sum + (part.type === 'text' ? (part.text ?? '') : ''),
       '',
     );
     const tokens = estimateTokens(text);
     if (tokens < settings.largeOutput) return undefined;
+
     const message = data.session.message.get(sessionID, assistantMessageID);
     const assistant = message?.type === 'assistant' ? message : undefined;
     const tool = assistant?.content.find((part) => part.type === 'tool' && part.id === id);
@@ -503,9 +522,11 @@ export function createCoach(options: CoachOptions) {
   const prepare = (sessionID: string) => {
     if (settings.tips && coached(sessionID)) locationConfig(locationOf(sessionID)?.directory);
   };
+
   const configUpdated = () => {
     configured = new Map();
   };
+
   return {
     view,
     describe,
@@ -552,10 +573,12 @@ export function createSwitchWatcher(onSwitch: (sessionID: string, selected: Mode
       previous = undefined;
       return;
     }
+
     const key = `${model.providerID}/${model.modelID}`;
     const last = previous;
     previous = { sessionID, key };
     if (!last || last.sessionID !== sessionID || last.key === key) return;
+
     onSwitch(sessionID, { providerID: model.providerID, id: model.modelID });
   };
 }
@@ -568,8 +591,10 @@ export function createTipGate(store: {
   return {
     take(sessionID: string, tip: Tip | undefined): Tip | undefined {
       if (!tip) return undefined;
+
       const key = `${sessionID}:${tip.key}`;
       if (store.has(key)) return undefined;
+
       store.add(key);
       return tip;
     },

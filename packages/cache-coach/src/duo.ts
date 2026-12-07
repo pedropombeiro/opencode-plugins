@@ -32,6 +32,7 @@ function rateFor(ref: ModelRef, at: number): Rate | undefined {
   const name = ref.id.slice('duo-chat-'.length);
   if (name === 'gemini-4-argon' || name === 'gemini-4-carbon')
     return at < Date.UTC(2026, 11, 1) ? 2.86 : 1.33;
+
   return Object.hasOwn(callsPerCredit, name) ? callsPerCredit[name] : undefined;
 }
 
@@ -70,6 +71,7 @@ function callsFor(
 ): number | undefined {
   if (typeof rate === 'number') return rate;
   if (!prompt) return undefined;
+
   return rate?.[prompt > DUO_TIER ? 1 : 0];
 }
 
@@ -88,6 +90,7 @@ export function duoTurn(messages: readonly Message[]) {
     const message = messages[i];
     if (message.type === 'user') {
       if (!usage.calls) return undefined;
+
       const credits =
         usage.credits === undefined ? undefined : `~${Number(usage.credits.toFixed(2))} cr`;
       return {
@@ -98,6 +101,7 @@ export function duoTurn(messages: readonly Message[]) {
         text: `Duo this turn: ${usage.calls} ${usage.calls === 1 ? 'call' : 'calls'}${credits ? ` · ${credits}` : ''}`,
       };
     }
+
     const model = observed(message);
     if (model) {
       lastCall ??= message.id;
@@ -115,6 +119,7 @@ export function duoUsage(messages: readonly Message[]): string[] {
     add(usage, model, message);
     models.set(model.id, usage);
   }
+
   return Array.from(
     models,
     ([id, { calls, credits }]) =>

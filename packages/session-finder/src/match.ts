@@ -24,6 +24,7 @@ export function sameProject(
 ): boolean {
   if (a.projectID !== b.projectID) return false;
   if (a.projectID !== GLOBAL_PROJECT) return true;
+
   return resolvePath(a.location.directory) === resolvePath(b.location.directory);
 }
 
@@ -33,11 +34,13 @@ export function rejectReason(
   resolvePath?: (path: string) => string,
 ): string | undefined {
   if (source.id === target.id) return 'That is the current session.';
+
   if (!sameProject(source, target, resolvePath)) {
     return (
       `Session ${target.id} belongs to another project (${target.location.directory}). ` +
       `Open it via the \`opencode://session/${target.id}\` deep link, or run \`opencode --session ${target.id}\`.`
     );
   }
+
   return undefined;
 }

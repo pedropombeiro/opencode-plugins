@@ -44,14 +44,13 @@ const mr = (iid: string, overrides: Partial<GitLabMergeRequest> = {}): ReviewReq
     ...overrides,
   }) as ReviewRequest;
 
-const pr = (iid: string, overrides: Partial<GitHubPullRequest> = {}): ReviewRequest =>
-  ({
-    ...mr(iid),
-    forge: 'github',
-    title: `PR ${iid}`,
-    url: `https://github.com/o/r/pull/${iid}`,
-    ...overrides,
-  }) as ReviewRequest;
+const pr = (iid: string, overrides: Partial<GitHubPullRequest> = {}): ReviewRequest => ({
+  ...mr(iid),
+  forge: 'github',
+  title: `PR ${iid}`,
+  url: `https://github.com/o/r/pull/${iid}`,
+  ...overrides,
+});
 
 const duo: ReviewerApproval = {
   id: 'duo-id',
@@ -78,6 +77,7 @@ function run(
     const next = observeApprovals('one', requests, records, reference, ++at, watches, delivery);
     records = new Map([...records, ...next.map((record) => [record.url, record] as const)]);
   }
+
   return records;
 }
 
@@ -426,6 +426,7 @@ describe('createApprovalWatcher', () => {
         if (!current.approvers?.some((approver) => approver.id === event.approver.id)) {
           return { reconcile: current };
         }
+
         delivered.push(event.id);
       },
       reference,
@@ -593,6 +594,7 @@ describe('approval record pruning', () => {
         storedTargets: async (sessionID) => {
           if (sessionID === 's1') throw new Error('storage busy');
           if (sessionID === 's2') return [{ kind: 'merge-request', url: urlB }];
+
           return [];
         },
         fetch: async () => undefined,

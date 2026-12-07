@@ -10,15 +10,16 @@ const found = (iid: string): Snapshot => ({
 });
 
 function harness() {
-  const watches: Array<{ directory: string; keys: string[]; visible?: string }> = [];
+  const watches: { directory: string; keys: string[]; visible?: string }[] = [];
   const enabled = new Map<string, boolean>();
   const statuses = new Map<string, Record<string, Snapshot>>();
   const released: string[] = [];
   let failing = false;
-  const timers: Array<() => void> = [];
+  const timers: (() => void)[] = [];
   const client = createStatusClient({
     clientID: 'cli',
     watch: async (directory, input) => {
+      // eslint-disable-next-line @typescript-eslint/only-throw-error -- simulates OpenCode RPC failure object
       if (failing) throw { type: 'rpc.internal', message: 'plugin reloading' };
       watches.push({
         directory,
@@ -52,7 +53,7 @@ describe('createStatusClient', () => {
   test('does not retry or publish an in-flight failure after disposal', async () => {
     const pending = deferred<Output<'watch'>>();
     let changes = 0;
-    const timers: Array<() => void> = [];
+    const timers: (() => void)[] = [];
     const client = createStatusClient({
       clientID: 'old',
       watch: () => pending.promise,

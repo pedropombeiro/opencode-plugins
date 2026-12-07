@@ -15,7 +15,7 @@ const issue = (iid: number) => `https://gitlab.com/group/project/-/issues/${iid}
 const sweepKey = (dir = '/repo') => `${SWEEP_STORE_PREFIX}${encodeURIComponent(dir)}`;
 
 function makeStorage(
-  initial: Array<[string, unknown]> = [],
+  initial: [string, unknown][] = [],
   failures?: {
     get?: (key: string) => boolean;
     set?: (key: string) => boolean;
@@ -215,8 +215,8 @@ describe('runStartupSweep', () => {
       ['overflow', session('overflow', { time: { updated: 200 } })],
       ['retired-only', session('retired-only', { time: { updated: 100 } })],
     ]);
-    const retiredCalls: Array<{ id: string; urls: string[] }> = [];
-    const notices: Array<{ targets: number; sessions: number }> = [];
+    const retiredCalls: { id: string; urls: string[] }[] = [];
+    const notices: { targets: number; sessions: number }[] = [];
 
     await runStartupSweep({
       directory: '/repo',
@@ -312,7 +312,7 @@ describe('runStartupSweep', () => {
       'gh-case-lc',
       'gh-case-inbox',
     ].map((id) => session(id));
-    const retiredCalls: Array<{ id: string; urls: string[] }> = [];
+    const retiredCalls: { id: string; urls: string[] }[] = [];
 
     await runStartupSweep({
       directory: '/repo',

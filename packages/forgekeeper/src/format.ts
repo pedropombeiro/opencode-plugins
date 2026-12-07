@@ -59,9 +59,12 @@ const RUNNING = new Set([
 export function pipelineTone(pipeline: Pipeline | undefined): Tone {
   if (!pipeline) return 'muted';
   if (pipeline.status === 'FAILED') return 'error';
+
   if (pipeline.status === 'SUCCESS')
     return pipeline.label.includes('warning') ? 'warning' : 'success';
+
   if (RUNNING.has(pipeline.status)) return 'warning';
+
   return 'muted';
 }
 
@@ -87,6 +90,7 @@ const link = (request: ReviewRequest): Segment => ({
 function ci(request: ReviewRequest): Segment {
   const tone = pipelineTone(request.pipeline);
   if (!request.pipeline) return { text: `no ${traitsOf(request).ci}`, compact: 'no CI', tone };
+
   return {
     text: `CI ${request.pipeline.label}`,
     compact: COMPACT_CI[tone],
@@ -182,6 +186,7 @@ export function footerSegments(snapshot: Snapshot, defaultForge?: ForgeKind): Se
       ? [{ text: `${noun} status unavailable`, tone: 'warning' }]
       : [];
   }
+
   if (lookup.failed?.length) {
     stale.unshift({
       text: `${lookup.failed.length} unavailable`,
@@ -192,6 +197,7 @@ export function footerSegments(snapshot: Snapshot, defaultForge?: ForgeKind): Se
 
   const requests = lookup.requests;
   if (lookup.explicitTarget && requests.length > 1) return [...targetsSummary(requests), ...stale];
+
   if (requests.length > 1) {
     const noun = traitsOf(requests[0]).noun;
     return [
@@ -216,6 +222,7 @@ export function footerSegments(snapshot: Snapshot, defaultForge?: ForgeKind): Se
       ...stale,
     ];
   }
+
   const segments = [link(request), ci(request)];
   const nextStep = mergeNextStep(request);
   if (nextStep) segments.push(nextStep);
@@ -223,9 +230,11 @@ export function footerSegments(snapshot: Snapshot, defaultForge?: ForgeKind): Se
     const text = threadsText(request);
     segments.push({ text, compact: text.replace('unresolved ', ''), tone: 'warning' });
   }
+
   if (automatedReview(request)?.state === 'running') {
     segments.push({ text: '🤖 reviewing', compact: '🤖', tone: 'warning', essential: true });
   }
+
   segments.push(...traitsOf(request).indicators(request));
   if (request.conflicts) segments.push({ text: 'conflicts', tone: 'error', essential: true });
   if (!request.conflictsKnown) segments.push({ text: 'mergeability unknown', tone: 'muted' });
@@ -262,10 +271,12 @@ export function responsiveFooterSegments(
 
   // Keep the PR/MR link first, then add only complete indicators that fit.
   if (minimal[0] && segmentsWidth([minimal[0]]) > width) return [];
+
   const fitted: Segment[] = [];
   for (const segment of minimal) {
     if (segmentsWidth([...fitted, segment]) <= width) fitted.push(segment);
   }
+
   return fitted;
 }
 
@@ -305,10 +316,12 @@ function describe(
       `Awaiting review: ${request.awaitingReviewers.map((username) => `@${username}`).join(', ')}`,
     );
   }
+
   if (!request.reviewersComplete) lines.push('Reviewer list is partial');
   if (head && request.headSha && head !== request.headSha) {
     lines.push(`Local HEAD differs from the ${traits.noun} head commit (unpushed or not fetched)`);
   }
+
   lines.push(request.url);
   return lines;
 }
@@ -347,6 +360,7 @@ export function detailsMessage(
     } else if (sessionTarget) {
       lines.push(`Session target: ${sessionTarget}`);
     }
+
     for (const { url, reason } of lookup.failed ?? [])
       lines.push(`Unavailable: ${url} (${reason})`);
     for (const request of newestRequestsFirst(requests))

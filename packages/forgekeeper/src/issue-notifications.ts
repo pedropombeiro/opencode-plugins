@@ -13,8 +13,10 @@ const identity = (ref: ReviewRef) =>
 
 export function issueKeyOf(item: Pick<FeedbackItem, 'issueKey' | 'links'>): string | undefined {
   if (item.issueKey) return item.issueKey;
+
   const first = item.links[0];
   if (!first) return undefined;
+
   const parsed = parseReference(first);
   return parsed?.issue ? identity(parsed.ref) : undefined;
 }
@@ -42,6 +44,7 @@ export function relatedTargets(targets: readonly Target[]) {
     if (!group.targets.some((ref) => sameRef(ref, mr))) group.targets.push(mr);
     groups.set(key, group);
   }
+
   return groups;
 }
 
@@ -59,11 +62,13 @@ function isIssueItemResolved(
 ): boolean {
   if (!issue.open) return true;
   if (!item.issueProblemIDs?.length) return false;
+
   return item.issueProblemIDs.every((id) => !currentProblems.has(id));
 }
 
 function sameRequestUrl(a: string, b: string) {
   if (a === b) return true;
+
   const left = parseUrl(a);
   const right = parseUrl(b);
   return !!left && !!right && sameRef(left, right);
@@ -102,6 +107,7 @@ export function createIssueNotifications(
 
   async function flush(key: string, state: IssueRecord) {
     if (!state.pending) return state;
+
     const { pending, ...next } = state;
     const targets = await host.targets(state.sessionID, pending.url);
     if (targets && belongs(pending.url, relatedTargets(targets).get(state.issue)?.targets ?? []))
@@ -127,17 +133,21 @@ export function createIssueNotifications(
     } else if (!finalMergeOnly) {
       anchor = requests.find((request) => request.state === 'opened');
     }
+
     if (!anchor) {
       if (merge) await write(key, next);
       return;
     }
+
     const activeItems = (await host.issueItems?.(state.sessionID, state.issue)) ?? [];
     const seen = JSON.stringify(
       requests.map(({ url, state, draft }) => [url, state, !!draft]).sort(),
     );
     if (!merge && !activeItems.length && state.seen === seen) return;
+
     const issue = await readIssue(ref);
     if (!issue) return;
+
     const issueRef = issueDisplayRef(ref);
     const problems = issueProblems(issue, requests, issueRef);
     const currentProblems = new Set(problems.map((problem) => problem.id));
@@ -149,10 +159,12 @@ export function createIssueNotifications(
       const targets = await host.targets(state.sessionID, anchor.url);
       const group = targets && relatedTargets(targets).get(state.issue);
       if (!targets || !group || !belongs(anchor.url, group.targets)) return;
+
       resolvedIDs = new Set(
         candidateResolved.filter((item) => belongs(item.url, group.targets)).map((item) => item.id),
       );
     }
+
     const fresh = problems.filter((problem) => !state.problems?.includes(problem.id));
     next.seen = seen;
     next.problems = problems.map((problem) => problem.id);
@@ -184,6 +196,7 @@ export function createIssueNotifications(
         at: allMerged && merge ? merge.at : now(),
       };
     }
+
     await write(key, next);
     if (resolvedIDs.size > 0) await host.prune?.(resolvedIDs);
     await flush(key, next);
@@ -199,17 +212,20 @@ export function createIssueNotifications(
     const issueKey = identity(ref);
     const resolvedIDs = new Set<string>();
     if (!items.length) return resolvedIDs;
+
     // The caller fetched the issue already. Re-read ownership and associations
     // before using that snapshot to settle any of the existing warnings.
     const targets = await host.targets(sessionID, items[0].url);
     const group = targets && relatedTargets(targets).get(issueKey);
     if (!group) return resolvedIDs;
+
     const current = group.targets.map((target) =>
       requests.find((request) => belongs(request.url, [target])),
     );
     if (!current.every((request): request is ReviewRequest => request !== undefined)) {
       return resolvedIDs;
     }
+
     const problems = issueProblems(issue, current, issueDisplayRef(ref));
     const currentProblems = new Set(problems.map((problem) => problem.id));
     const storageKey = `${prefix(sessionID)}${encodeURIComponent(issueKey)}`;
@@ -220,11 +236,13 @@ export function createIssueNotifications(
         await write(storageKey, { ...stored, problems: nextProblems });
       }
     }
+
     for (const item of items) {
       if (belongs(item.url, group.targets) && isIssueItemResolved(item, issue, currentProblems)) {
         resolvedIDs.add(item.id);
       }
     }
+
     return resolvedIDs;
   }
 
@@ -236,7 +254,7 @@ export function createIssueNotifications(
       merged: ReadonlySet<string>,
     ) {
       const groups = relatedTargets(await host.storedTargets(sessionID));
-      const checks: Array<() => Promise<void>> = [];
+      const checks: (() => Promise<void>)[] = [];
       for (const [issue, group] of groups) {
         if (!forges.forHost(group.issue.host, directory)?.issue) continue;
         const current = group.targets.map((ref) =>
@@ -262,6 +280,7 @@ export function createIssueNotifications(
           state = { ...state, merge: { url: transition.url, at: now(), delivery: delivery() } };
           await write(key, state);
         }
+
         if (finalMergeOnly && !state.merge && !state.pending) continue;
         const snapshot = state;
         if (current.every((request) => request !== undefined)) {
@@ -272,6 +291,7 @@ export function createIssueNotifications(
           });
         }
       }
+
       return async () => {
         for (const run of checks) await run().catch(host.error);
       };
@@ -295,6 +315,7 @@ export function createIssueNotifications(
         await (async () => {
           const next = await flush(key, state);
           if (!next.merge) return;
+
           const { merge, ...rest } = next;
           const targets = await host.targets(sessionID, merge.url);
           const group = targets && relatedTargets(targets).get(state.issue);
@@ -302,11 +323,14 @@ export function createIssueNotifications(
             await write(key, rest);
             return;
           }
+
           const settled = await Promise.allSettled(
             group.targets.map((ref) =>
-              forges
-                .forHost(ref.host, directory)
-                ?.findByNumber([{ host: ref.host, path: ref.project }], ref.iid),
+              Promise.resolve(
+                forges
+                  .forHost(ref.host, directory)
+                  ?.findByNumber([{ host: ref.host, path: ref.project }], ref.iid),
+              ),
             ),
           );
           const requests = settled.map((result) =>
@@ -320,6 +344,7 @@ export function createIssueNotifications(
             await write(key, { ...rest, ...(problems ? { problems } : {}) });
             return;
           }
+
           const failure = settled.find((result) => result.status === 'rejected');
           if (failure) throw failure.reason;
           if (requests.every((request) => request !== undefined))

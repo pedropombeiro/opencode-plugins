@@ -53,12 +53,14 @@ export function matchesApproverEvent(
   actual: ReviewerApproval,
 ): boolean {
   if ((expected.bot || expected.automated) && !actual.bot && !actual.automated) return false;
+
   const accountMatch =
     expected.id && actual.id
       ? expected.id === actual.id
       : expected.username.toLowerCase() === actual.username.toLowerCase();
   if (!accountMatch) return false;
   if (expected.reviewID && actual.reviewID !== expected.reviewID) return false;
+
   return true;
 }
 
@@ -68,12 +70,14 @@ export function matchesApproval(
 ): boolean {
   if (item.approverKind && item.approverKind !== 'human' && !approver.bot && !approver.automated)
     return false;
+
   const accountMatch =
     item.approverID && approver.id
       ? approver.id === item.approverID
       : !!item.reviewers?.some((name) => name.toLowerCase() === approver.username.toLowerCase());
   if (!accountMatch) return false;
   if (item.approvalToken && approver.reviewID !== item.approvalToken) return false;
+
   return true;
 }
 
@@ -112,6 +116,7 @@ export function observeApprovals(
       });
       continue;
     }
+
     const currentApprovers = approversOf(request);
     const currentKeys = [...new Set(currentApprovers.map(approverKey))].sort();
     const structured = previous ? isStructuredRecord(previous) : true;
@@ -126,6 +131,7 @@ export function observeApprovals(
         if (!structured) delete nextTokens[legacyApproverKey(entry)];
       }
     }
+
     if (!previous) {
       next.push({
         sessionID,
@@ -141,6 +147,7 @@ export function observeApprovals(
       });
       continue;
     }
+
     const pending = previous.pending.filter(
       (event) =>
         request.state === 'opened' &&
@@ -189,6 +196,7 @@ export function observeApprovals(
         });
       }
     }
+
     next.push({
       sessionID,
       url: request.url,
@@ -202,6 +210,7 @@ export function observeApprovals(
       at: now,
     });
   }
+
   return next;
 }
 
@@ -244,6 +253,7 @@ function reconcileLive(
       at,
     };
   }
+
   if (!approvalsComplete(live)) {
     return droppedID
       ? {
@@ -252,6 +262,7 @@ function reconcileLive(
         }
       : record;
   }
+
   const currentApprovers = approversOf(live);
   const liveKeys = new Set(currentApprovers.map(approverKey));
   const liveLegacy = new Set(currentApprovers.map(legacyApproverKey));
@@ -292,6 +303,7 @@ export function createApprovalWatcher(options: ApprovalWatcherOptions) {
           failure ??= { error };
           continue;
         }
+
         if (outcome === 'defer') continue;
         const beforeIDs = current.pending.map((entry) => entry.id);
         current =
@@ -304,6 +316,7 @@ export function createApprovalWatcher(options: ApprovalWatcherOptions) {
         if (retired.length) await options.retired?.(retired).catch(() => {});
       }
     }
+
     if (failure) throw failure.error;
   }
 
@@ -311,6 +324,7 @@ export function createApprovalWatcher(options: ApprovalWatcherOptions) {
     observe: (sessionID: string, requests: readonly ReviewRequest[]) =>
       queue.run(sessionID, async () => {
         if (requests.length === 0) return;
+
         const stored = new Map(
           (await options.records(sessionID)).map((record) => [record.url, record]),
         );
@@ -326,6 +340,7 @@ export function createApprovalWatcher(options: ApprovalWatcherOptions) {
         )) {
           if (!unchangedApproval(stored.get(record.url), record)) await options.write(record);
         }
+
         await flush(sessionID, new Map(requests.map((request) => [request.url, request])));
       }),
     retry: async () => {
@@ -339,9 +354,11 @@ export function createApprovalWatcher(options: ApprovalWatcherOptions) {
       queue.run(sessionID, async () => {
         const record = (await options.records(sessionID)).find((entry) => entry.url === live.url);
         if (!record || record.at > fetchedAt) return;
+
         const beforeIDs = record.pending.map((entry) => entry.id);
         const next = reconcileLive(record, live, Math.max(record.at, fetchedAt));
         if (unchangedApproval(record, next)) return;
+
         await options.write(next);
         const remaining = new Set(next.pending.map((entry) => entry.id));
         const retired = beforeIDs.filter((id) => !remaining.has(id));
@@ -356,6 +373,7 @@ export function createApprovalWatcher(options: ApprovalWatcherOptions) {
           await options.remove?.(record);
           for (const event of record.pending) retiredIDs.push(event.id);
         }
+
         if (retiredIDs.length) await options.retired?.(retiredIDs).catch(() => {});
       }),
   };

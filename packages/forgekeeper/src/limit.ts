@@ -18,6 +18,7 @@ export async function mapLimit<T, R>(
       results[index] = await fn(items[index]);
     }
   };
+
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
   return results;
 }
@@ -25,7 +26,7 @@ export async function mapLimit<T, R>(
 // Runs at most `limit` tasks at once, in the order they were queued.
 export function createLimiter(limit: number) {
   let running = 0;
-  const queue: Array<() => void> = [];
+  const queue: (() => void)[] = [];
   // A finished task hands its slot to the next queued one, so a task that
   // arrives during the handoff can't take the slot too.
   const release = () => {
@@ -33,6 +34,7 @@ export function createLimiter(limit: number) {
     if (next) next();
     else running--;
   };
+
   return async <T>(task: () => Promise<T>): Promise<T> => {
     if (running >= limit) await new Promise<void>((resolve) => queue.push(resolve));
     else running++;

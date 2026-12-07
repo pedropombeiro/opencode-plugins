@@ -91,6 +91,7 @@ async function benchmark(size: number) {
       await discovery.refresh();
       times.push(performance.now() - start);
     }
+
     times.sort((a, b) => a - b);
     process.stdout.write(
       `${size}\t${coldReads}\t${coldMs.toFixed(1)}\t${sessionReads}\t${contextReads}\t${times[3].toFixed(3)}\n`,

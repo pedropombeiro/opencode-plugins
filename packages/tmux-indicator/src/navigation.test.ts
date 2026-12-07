@@ -46,6 +46,7 @@ describe('waiting session navigation', () => {
     } finally {
       await bridge.close();
     }
+
     expect(existsSync(bridge.socket)).toBe(false);
   });
 
@@ -74,6 +75,7 @@ describe('waiting session navigation', () => {
       open: (sessionID) => {
         if (sessionID === 'ses_missing') return 'not-found';
         if (sessionID === 'ses_other_dir') return 'wrong-directory';
+
         if (sessionID === 'ses_boom') throw new Error('TUI unavailable');
         opened.push(sessionID);
         return 'ok';

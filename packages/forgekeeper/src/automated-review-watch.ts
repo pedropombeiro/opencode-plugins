@@ -17,6 +17,7 @@ export const isReviewRunning = (lookup: Lookup | undefined) =>
 function hasFeedback(review: AutomatedReviewStatus | undefined): boolean {
   if (!review) return false;
   if (review.completed) return review.completed.feedback;
+
   return review.state === 'feedback';
 }
 
@@ -25,10 +26,13 @@ export function finishedReviews(previous: Lookup | undefined, next: Lookup): Rev
   return requests(next).filter((request) => {
     const review = automatedReview(request);
     if (!hasFeedback(review)) return false;
+
     const earlier = before.get(request.url);
     if (!earlier) return false;
+
     const was = automatedReview(earlier);
     if (review?.completed) return review.completed.id !== was?.completed?.id;
+
     return was?.state === 'running';
   });
 }
@@ -64,6 +68,7 @@ export function reviewOutcome(request: ReviewRequest): string {
 export function reviewTitle(requests: ReviewRequest[]): string {
   if (requests.length === 1)
     return `${reviewer(requests[0])} finished reviewing ${reference(requests[0])}`;
+
   return `${reviewers(requests)} finished reviewing ${requests.length} ${nouns(requests)}`;
 }
 
@@ -79,6 +84,7 @@ export function reviewMessage(requests: ReviewRequest[]): string {
       `Fetch ${name}'s new comments and discussion threads on the ${traitsOf(request).noun}, then work through its feedback.`,
     ].join(' ');
   }
+
   const name = reviewers(requests);
   return [
     `${name} finished reviewing ${requests.length} ${nouns(requests)}:`,
@@ -170,6 +176,7 @@ export function createAutomatedReviewWatcher(options: AutomatedReviewWatcherOpti
       current.observed.push(completed.id);
       options.writeHistory?.(sessionID, request.url, current);
     }
+
     return { alreadyObserved, newFeedback: !!history && !alreadyObserved && completed.feedback };
   }
 
@@ -211,6 +218,7 @@ export function createAutomatedReviewWatcher(options: AutomatedReviewWatcherOpti
         if (observation.alreadyObserved && index >= 0) finished.splice(index, 1);
         if (observation.newFeedback && index < 0) finished.push(request);
       }
+
       const due = targets.filter(
         (request) => (pending[notificationKey(sessionID, request)]?.retryAt ?? Infinity) <= at,
       );
@@ -230,6 +238,7 @@ export function createAutomatedReviewWatcher(options: AutomatedReviewWatcherOpti
             history.delivered.push(completed.id);
             options.writeHistory?.(sessionID, request.url, history);
           }
+
           delete pending[keys[index]];
           write(sessionID, request.url);
         });

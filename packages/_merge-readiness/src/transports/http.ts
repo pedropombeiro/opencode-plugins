@@ -43,7 +43,7 @@ export interface HttpTransportOptions {
 
 interface GraphQLPayload {
   data?: object | null;
-  errors?: Array<{ type?: string; message?: unknown }>;
+  errors?: { type?: string; message?: unknown }[];
 }
 
 const isGraphQLPayload = (body: unknown): body is GraphQLPayload =>
@@ -72,18 +72,22 @@ function resolveEndpoint(
   } catch {
     throw new ForgeError('request', `Invalid transport origin: ${originInput}`);
   }
+
   if (!['https:', 'http:'].includes(originUrl.protocol)) {
     throw new ForgeError('request', `Unsupported transport origin protocol: ${originUrl.protocol}`);
   }
+
   if (originUrl.protocol === 'http:' && !allowInsecureHttp && !isLoopbackHost(originUrl.hostname)) {
     throw new ForgeError(
       'auth',
       `Refused insecure http: transport origin "${originUrl.origin}" (use https: or set allowInsecureHttp: true)`,
     );
   }
+
   if (originUrl.username || originUrl.password) {
     throw new ForgeError('request', 'Transport origin must not contain embedded credentials');
   }
+
   const path = endpointPath ?? defaultPath;
   let endpointUrl: URL;
   try {
@@ -91,12 +95,14 @@ function resolveEndpoint(
   } catch {
     throw new ForgeError('request', `Invalid GraphQL endpoint path: ${path}`);
   }
+
   if (endpointUrl.origin !== originUrl.origin) {
     throw new ForgeError(
       'auth',
       `GraphQL endpoint "${path}" escapes bound origin "${originUrl.origin}"`,
     );
   }
+
   const originHost = originUrl.host.toLowerCase();
   const allowedHost = (hostOverride ?? defaultHostForOrigin?.(originHost) ?? originHost)
     .trim()
@@ -104,6 +110,7 @@ function resolveEndpoint(
   if (!allowedHost) {
     throw new ForgeError('request', 'Transport allowed host must not be empty');
   }
+
   return { endpoint: endpointUrl.toString(), allowedHost };
 }
 
@@ -122,21 +129,25 @@ function classifyHttpError(
   ) {
     return new ForgeError('rate-limit', `${forge} rate limit reached`);
   }
+
   if (
     status === 401 ||
     /\b401\b|unauthori[sz]ed|bad credentials|invalid token|token.*expired|authenticate/i.test(clean)
   ) {
     return new ForgeError('auth', `${forge} authentication failed: ${firstLine}`);
   }
+
   if (status === 403) {
     return new ForgeError('auth', `${forge} authorization failed: ${firstLine}`);
   }
+
   return new ForgeError('request', firstLine);
 }
 
 async function readJsonSafely(response: Response): Promise<{ parsed?: unknown; text: string }> {
   const text = await response.text();
   if (!text) return { text: '' };
+
   try {
     return { parsed: JSON.parse(text), text };
   } catch {
@@ -147,6 +158,7 @@ async function readJsonSafely(response: Response): Promise<{ parsed?: unknown; t
 function extractMessage(value: unknown): string {
   if (typeof value === 'string') return value;
   if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+
   return '';
 }
 
@@ -166,18 +178,22 @@ function buildHeaders(
     const lower = key.toLowerCase();
     entries.set(lower, [CANONICAL_HEADERS[lower] ?? key, value]);
   }
+
   entries.set('accept', ['Accept', 'application/json']);
   entries.set('content-type', ['Content-Type', 'application/json']);
   if (!entries.has('user-agent')) {
     entries.set('user-agent', ['User-Agent', 'opencode-merge-readiness']);
   }
+
   if (token) {
     entries.set('authorization', ['Authorization', `Bearer ${token}`]);
   }
+
   const headers: Record<string, string> = {};
   for (const [key, value] of entries.values()) {
     headers[key] = value;
   }
+
   return headers;
 }
 

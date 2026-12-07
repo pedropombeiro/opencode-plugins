@@ -48,6 +48,7 @@ export function createFeedbackSubscriptions(options: {
       entry.abort.abort();
       if (entry.timer !== undefined) clearTimer(entry.timer);
     }
+
     for (const [url, request] of wanted) {
       if (entries.has(url)) continue;
       const subscribe = options.capability
@@ -69,8 +70,10 @@ export function createFeedbackSubscriptions(options: {
         entry.retryAt = now() + delay;
         entry.timer = setTimer(() => void connect(), Math.min(delay, 2_147_483_647));
       };
+
       const connect = async () => {
         if (!live()) return;
+
         entry.timer = undefined;
         entry.retryAt = undefined;
         const remaining = (cooldowns.get(host) ?? 0) - now();
@@ -78,6 +81,7 @@ export function createFeedbackSubscriptions(options: {
           schedule(remaining);
           return;
         }
+
         cooldowns.delete(host);
         try {
           await subscribe(
@@ -87,6 +91,7 @@ export function createFeedbackSubscriptions(options: {
             {
               connected: () => {
                 if (!live()) return;
+
                 entry.connected = true;
                 entry.error = undefined;
                 options.changed(url);
@@ -114,6 +119,7 @@ export function createFeedbackSubscriptions(options: {
           }
         }
       };
+
       void connect();
     }
   }
@@ -121,6 +127,7 @@ export function createFeedbackSubscriptions(options: {
   return {
     update(sessionID: string, requests: ReviewRequest[]) {
       if (stopped) return;
+
       if (requests.length) sessions.set(sessionID, requests);
       else sessions.delete(sessionID);
       reconcile();
@@ -129,8 +136,10 @@ export function createFeedbackSubscriptions(options: {
     inspect(sessionID: string, url: string): SubscriptionStatus {
       const request = sessions.get(sessionID)?.find((request) => request.url === url);
       if (!request) return { state: 'inactive' };
+
       const entry = entries.get(url);
       if (!entry) return { state: 'polling-only' };
+
       const cooldownUntil = cooldowns.get(new URL(url).origin);
       let state: SubscriptionStatus['state'] = 'connecting';
       if (entry.connected) state = 'connected';

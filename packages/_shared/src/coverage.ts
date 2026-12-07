@@ -30,6 +30,7 @@ export interface CoverageComparison {
 
 function toPct(hit: number, found: number): number {
   if (found === 0) return 100;
+
   return Number(((hit / found) * 100).toFixed(2));
 }
 
@@ -85,6 +86,7 @@ export function parseLcov(content: string): CoverageReport {
           packages.set(pkg, existingPkg ? addEntry(existingPkg, entry) : entry);
         }
       }
+
       currentFile = undefined;
       fnf = 0;
       fnh = 0;
@@ -148,6 +150,7 @@ function formatCounts(counts: MetricCounts): string {
 
 function formatDelta(delta: number): string {
   if (delta > 0) return `+${delta.toFixed(2)}%`;
+
   return `${delta.toFixed(2)}%`;
 }
 
@@ -161,6 +164,7 @@ export function compareCoverage(head: CoverageReport, base: CoverageReport): Cov
       `Line coverage dropped from ${formatCounts(base.lines)} to ${formatCounts(head.lines)} (${formatDelta(lines.delta)})`,
     );
   }
+
   if (functions.regressed) {
     regressions.push(
       `Function coverage dropped from ${formatCounts(base.functions)} to ${formatCounts(head.functions)} (${formatDelta(functions.delta)})`,
@@ -178,6 +182,7 @@ export function compareCoverage(head: CoverageReport, base: CoverageReport): Cov
 function formatPackageComparisonCell(head?: MetricCounts, base?: MetricCounts): string {
   if (!head) return '-';
   if (!base) return formatCounts(head);
+
   const delta = Number((head.pct - base.pct).toFixed(2));
   return `${base.pct.toFixed(2)}% -> ${head.pct.toFixed(2)}% (${formatDelta(delta)})`;
 }
