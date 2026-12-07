@@ -28,7 +28,7 @@ import { linkedPermissionDenial } from './linked-permission';
 import { linkedOwner, type DirectorySession } from './linked-session';
 import { ForgeSessionRpc, implement } from './rpc';
 import { closedTargetUrls } from './session-cleanup';
-import { runStartupSweep, type SweepSession } from './startup-sweep';
+import { isOwnedLiveRoot, runStartupSweep, type SweepSession } from './startup-sweep';
 import { scanAll } from './status-server-helpers';
 import { setupStatus, type Status, type StatusDependencies } from './status-server';
 import { summaryPrefix } from './summary-delivery';
@@ -369,9 +369,44 @@ export async function setupServer(
         variant: 'error',
       })
       .catch(() => {});
+
+  async function retireTargets(
+    sessionID: string,
+    closedUrls: ReadonlySet<string>,
+    eligible?: (targets: readonly Target[]) => Promise<ReadonlySet<string>>,
+  ): Promise<number> {
+    let count = 0;
+    await schedule(sessionID, async () => {
+      const session = await ctx.session.get({ sessionID });
+      if (!isOwnedLiveRoot(session, ctx.location.directory) || closing) return;
+      const state = await stateFor(sessionID);
+      if (!state.own || closing) return;
+      const allowed = eligible ? await eligible(state.targets) : closedUrls;
+      const retiring = state.targets.filter(({ url }) => closedUrls.has(url) && allowed.has(url));
+      if (!retiring.length || closing) return;
+      const retiringUrls = new Set(retiring.map(({ url }) => url));
+      const nextTargets = state.targets.filter(({ url }) => !retiringUrls.has(url));
+      const next = {
+        ...state,
+        targets: nextTargets,
+        retired: dedupeTargets([...retiring, ...state.retired]),
+      };
+      await save(sessionID, next);
+      watcher?.targetsChanged(sessionID, nextTargets, next.retired);
+      await instruct(sessionID).catch(() => {});
+      await rpc.events
+        .emit('targetChanged', { sessionID, ...targetOutput(nextTargets) })
+        .catch(() => {});
+      await update(sessionID, { state: next });
+      count = retiring.length;
+    });
+    return count;
+  }
+
   if (status && settings.enabled) {
     watcher = await setupStatus(ctx, settings, status, {
       state: stateFor,
+      retireTargets,
       storedTargets: async (sessionID) => (await readState(sessionID)).targets,
       cleanupTargets: async (sessionID) => {
         const state = await readState(sessionID);
@@ -522,7 +557,7 @@ export async function setupServer(
         retired: result.retired,
       };
       await save(sessionID, next);
-      watcher?.targetsChanged(sessionID, result.targets);
+      watcher?.targetsChanged(sessionID, result.targets, result.retired);
       await instruct(sessionID).catch(() => {});
       await rpc.events.emit('targetChanged', { sessionID, ...targetOutput(result.targets) });
       await update(sessionID, {
@@ -982,39 +1017,9 @@ export async function setupServer(
     getSession: (sessionID) => ctx.session.get({ sessionID }) as Promise<SweepSession | undefined>,
     forges: watcher ? status?.forges : undefined,
     inboxItems: watcher ? async () => (await watcher!.feedbackState()).items : undefined,
+    watchLifecycle: settings.watch.lifecycle,
     updateTitle: (sessionID) => schedule(sessionID),
-    retireTargets: async (sessionID, closedUrls) => {
-      let count = 0;
-      await schedule(sessionID, async () => {
-        const state = await stateFor(sessionID);
-        if (!state.own || closing) return;
-        const retiring = state.targets.filter((target) => closedUrls.has(target.url));
-        if (retiring.length === 0) return;
-        const retiringUrls = new Set(retiring.map((target) => target.url));
-        const nextTargets = state.targets.filter((target) => !retiringUrls.has(target.url));
-        const nextRetired = dedupeTargets([...retiring, ...state.retired]);
-        const next: SessionState = {
-          ...state,
-          targets: nextTargets,
-          retired: nextRetired,
-        };
-        await save(sessionID, next);
-        watcher?.targetsChanged(sessionID, nextTargets);
-        try {
-          await instruct(sessionID);
-        } catch {
-          // Instructions update on the next turn if this write fails.
-        }
-        try {
-          await rpc.events.emit('targetChanged', { sessionID, ...targetOutput(nextTargets) });
-        } catch {
-          // Ignore disconnected RPC clients during startup.
-        }
-        await update(sessionID, { state: next });
-        count = retiring.length;
-      });
-      return count;
-    },
+    retireTargets,
     onRetired: async ({ targets, sessions }) => {
       const targetWord = targets === 1 ? 'target' : 'targets';
       const scope = sessions === 1 ? 'in 1 session' : `across ${sessions} sessions`;

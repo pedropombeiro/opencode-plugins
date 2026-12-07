@@ -1841,6 +1841,9 @@ describe('PR/MR status lifecycle', () => {
       await summaryApp.refresh();
       await settle();
       expect(summaryApp.synthetic).toHaveLength(2);
+      // The delivered merge does not block retirement, but the unread
+      // related-issue warning still does.
+      expect(await summaryApp.target('one')).toMatchObject({ url: ghPr41 });
       const mergeSummary = await summaryApp.request();
       expect(mergeSummary.tools).toEqual({});
       expect(textOf(mergeSummary)).toContain(`<mr-event kind="merged" link="${ghPr41}">`);
@@ -1850,6 +1853,10 @@ describe('PR/MR status lifecycle', () => {
       expect(textOf(issueSummary)).toContain(
         '<mr-detail>All PRs this session tracks for acme/platform#9 have merged, but the issue is still open.</mr-detail>',
       );
+      const [warning] = await issueUpdates(summaryApp);
+      await summaryApp.markFeedbackRead([warning.id]);
+      await settle();
+      expect(await summaryApp.target('one')).toEqual({});
     } finally {
       await summaryApp.cleanup();
     }
@@ -1989,7 +1996,7 @@ describe('PR/MR status lifecycle', () => {
     await passiveApp.cleanup();
   });
 
-  test('resumes the session with an ordinary message when delivery is resume', async () => {
+  test('resumes the session with an ordinary message before retiring the merged target', async () => {
     const forge = new StatusForge();
     forge.set('group/a', '1');
     const { app } = await watchedTargets([projectA], {
@@ -2006,6 +2013,11 @@ describe('PR/MR status lifecycle', () => {
     expect(app.passive[0].text).toContain(projectA);
     expect(app.passive[0].text).not.toContain('merged into');
     expect(app.passive[0].text).not.toContain('without tools');
+    expect(app.sessions.get('one')?.title).toBe('[✔️ !1] Review changes');
+    expect((await app.feedback()).items).toEqual([]);
+    expect((await app.cleanupCandidates()).candidates.map(({ sessionID }) => sessionID)).toEqual([
+      'one',
+    ]);
     await app.cleanup();
   });
 
@@ -2073,6 +2085,10 @@ describe('PR/MR status lifecycle', () => {
     const summary = await app.request();
     expect(summary.tools).toEqual({});
     expect(textOf(summary)).toContain(`<mr-event kind="merged" link="${projectA}">`);
+    expect(app.sessions.get('one')?.title).toBe('[🟡 !1] Review changes');
+    await app.markFeedbackRead([item.id]);
+    await settle();
+    expect(app.sessions.get('one')?.title).toBe('[✔️ !1] Review changes');
     await app.cleanup();
   });
 

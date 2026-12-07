@@ -13,8 +13,8 @@ export function statusPill(
 ): ComposerPillView | undefined {
   const segments = footerSegments(snapshot, defaultForge);
   const ready = cleanupReadyOf(snapshot);
-  const issueClosed = !segments.length && ready?.kind === 'closed-issues';
-  if (!segments.length && !updates && !issueClosed) return undefined;
+  const cleanupOnly = !segments.length && !!ready;
+  if (!segments.length && !updates && !cleanupOnly) return undefined;
   const noun = requestNoun(snapshotForge(snapshot, defaultForge));
   const firstStatus = segments.findIndex((segment) => !segment.essential || !segment.url);
   const referenceCount = firstStatus < 0 ? segments.length : Math.max(1, firstStatus);
@@ -24,7 +24,7 @@ export function statusPill(
       : undefined;
   const tones = [
     ...segments.map((segment) => segment.tone),
-    ...(issueClosed ? (['success'] as const) : []),
+    ...(cleanupOnly ? (['success'] as const) : []),
   ];
   return {
     icon: 'review',
@@ -36,7 +36,7 @@ export function statusPill(
         }))
         .sort((a, b) => a.priority - b.priority)
         .map(({ segment }) => compactLabel(segment, pending)),
-      ...(issueClosed ? [`✓ ${ready.reason}`] : []),
+      ...(cleanupOnly ? [`✓ ${ready.reason}`] : []),
       updates?.replace(/^(\d+) review updates?/, '📥 $1'),
     ]
       .filter(Boolean)

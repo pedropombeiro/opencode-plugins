@@ -1,4 +1,5 @@
 import type { Plugin } from '@opencode/plugin';
+import type { FeedbackItem } from './feedback-inbox';
 import { parseReference, type ForgeCatalog } from './forges';
 import { CONCURRENCY, mapLimit } from './limit';
 import { linkedOwner, type DirectorySession } from './linked-session';
@@ -46,7 +47,8 @@ export interface StartupSweepDependencies {
   }) => Promise<{ data: SweepSession[]; cursor?: { next?: string } }>;
   getSession: (sessionID: string) => Promise<SweepSession | undefined>;
   forges?: ForgeCatalog;
-  inboxItems?: () => Promise<readonly { sessionID: string; url: string; read?: boolean }[]>;
+  inboxItems?: () => Promise<readonly RetirementInboxItem[]>;
+  watchLifecycle?: boolean;
   updateTitle: (sessionID: string) => Promise<void>;
   retireTargets: (sessionID: string, closedUrls: ReadonlySet<string>) => Promise<number>;
   onRetired?: (summary: { targets: number; sessions: number }) => Promise<void> | void;
@@ -66,7 +68,7 @@ type Candidate = {
   prefix: string | undefined;
 };
 
-function isOwnedLiveRoot(
+export function isOwnedLiveRoot(
   session: SweepSession | undefined,
   directory: string,
 ): session is SweepSession {
@@ -111,7 +113,7 @@ function sameChecked(
   return leftKeys.every((key) => left?.[key] === right?.[key]);
 }
 
-function canonicalTargetKey(url: string): string {
+export function canonicalTargetKey(url: string): string {
   const parsed = parseReference(url);
   if (!parsed) return url;
   return JSON.stringify([
@@ -123,13 +125,61 @@ function canonicalTargetKey(url: string): string {
   ]);
 }
 
+type RetirementInboxItem = Pick<
+  FeedbackItem,
+  'sessionID' | 'url' | 'kind' | 'read' | 'delivery' | 'notifiedAt' | 'passiveContext'
+>;
+
+export function retirementInboxKeys(items: readonly RetirementInboxItem[]): Set<string> {
+  return new Set(
+    items.flatMap((item) => {
+      if (item.read) return [];
+      // Resume and summary have already queued the merge in the session. A
+      // passive receipt only makes it available to later turns.
+      if (
+        item.kind === 'merged' &&
+        (item.delivery === 'resume' || item.delivery === 'summary') &&
+        item.notifiedAt !== undefined &&
+        !item.passiveContext
+      )
+        return [];
+      return [`${item.sessionID}\0${canonicalTargetKey(item.url)}`];
+    }),
+  );
+}
+
+export async function filterRetirableTargets(
+  storage: SweepStorage,
+  sessionID: string,
+  targets: readonly Target[],
+  inboxKeys: ReadonlySet<string>,
+  options?: { watchLifecycle?: boolean },
+): Promise<Set<string>> {
+  const encoded = encodeURIComponent(sessionID);
+  const lifecyclePrefix = `status/lifecycle/${encoded}/`;
+  const [issues, lifecycle] = await Promise.all([
+    scanAll(storage, `status/issues/${encoded}/`),
+    scanAll(storage, lifecyclePrefix),
+  ]);
+  const watchLifecycle = options?.watchLifecycle ?? true;
+  return new Set(
+    targets
+      .filter(
+        ({ url }) =>
+          !inboxKeys.has(`${sessionID}\0${canonicalTargetKey(url)}`) &&
+          !hasPendingLifecycle(url, lifecyclePrefix, issues, lifecycle, watchLifecycle),
+      )
+      .map(({ url }) => url),
+  );
+}
+
 function hasPendingLifecycle(
   url: string,
   lifecyclePrefix: string,
-  issueRecords: Array<{ key: string; value: unknown }> | undefined,
-  lifecycleRecords: Array<{ key: string; value: unknown }> | undefined,
+  issueRecords: Array<{ key: string; value: unknown }>,
+  lifecycleRecords: Array<{ key: string; value: unknown }>,
+  watchLifecycle: boolean,
 ): boolean {
-  if (issueRecords === undefined || lifecycleRecords === undefined) return true;
   for (const { value } of issueRecords) {
     const record = value as { pending?: unknown; merge?: unknown } | undefined;
     if (record?.pending || record?.merge) return true;
@@ -148,7 +198,7 @@ function hasPendingLifecycle(
     }
     if (canonicalTargetKey(recordUrl) !== targetKey) continue;
     if (Array.isArray(record.pending) && record.pending.length > 0) return true;
-    if (record.state !== 'merged' && record.state !== 'closed') return true;
+    if (watchLifecycle && record.state !== 'merged' && record.state !== 'closed') return true;
   }
   return false;
 }
@@ -366,13 +416,10 @@ export async function runStartupSweep(deps: StartupSweepDependencies): Promise<v
       const uncheckedSet = new Set(unchecked);
 
       let inboxReady = true;
-      const inboxKeys = new Set<string>();
+      let inboxKeys = new Set<string>();
       if (closedSet.size > 0 && deps.inboxItems) {
         try {
-          for (const item of await deps.inboxItems()) {
-            if (item.read) continue;
-            inboxKeys.add(`${item.sessionID}\0${canonicalTargetKey(item.url)}`);
-          }
+          inboxKeys = retirementInboxKeys(await deps.inboxItems());
         } catch {
           inboxReady = false;
         }
@@ -383,35 +430,24 @@ export async function runStartupSweep(deps: StartupSweepDependencies): Promise<v
         if (deps.isClosing()) return;
         const hasUnchecked = candidate.targets.some((target) => uncheckedSet.has(target.url));
         const candidateClosed = candidate.targets.filter((target) => closedSet.has(target.url));
-        const retirable = new Set<string>();
+        let retirable = new Set<string>();
         let deferred = false;
 
         if (candidateClosed.length > 0) {
           if (!inboxReady) {
             deferred = true;
           } else {
-            const encodedSessionID = encodeURIComponent(candidate.sessionID);
-            const lifecyclePrefix = `status/lifecycle/${encodedSessionID}/`;
-            let issueRecords: Array<{ key: string; value: unknown }> | undefined;
-            let lifecycleRecords: Array<{ key: string; value: unknown }> | undefined;
             try {
-              [issueRecords, lifecycleRecords] = await Promise.all([
-                scanAll(deps.storage, `status/issues/${encodedSessionID}/`),
-                scanAll(deps.storage, lifecyclePrefix),
-              ]);
+              retirable = await filterRetirableTargets(
+                deps.storage,
+                candidate.sessionID,
+                candidateClosed,
+                inboxKeys,
+                { watchLifecycle: deps.watchLifecycle },
+              );
+              deferred = retirable.size < candidateClosed.length;
             } catch {
-              issueRecords = undefined;
-              lifecycleRecords = undefined;
-            }
-            for (const target of candidateClosed) {
-              if (
-                inboxKeys.has(`${candidate.sessionID}\0${canonicalTargetKey(target.url)}`) ||
-                hasPendingLifecycle(target.url, lifecyclePrefix, issueRecords, lifecycleRecords)
-              ) {
-                deferred = true;
-                continue;
-              }
-              retirable.add(target.url);
+              deferred = true;
             }
           }
         }
