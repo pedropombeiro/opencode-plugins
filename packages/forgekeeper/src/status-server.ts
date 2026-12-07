@@ -114,6 +114,9 @@ export interface StatusHost {
   // The stored targets, without updating what `isTarget` knows, for reads
   // that must not change monitoring, such as diagnostics.
   storedTargets: (sessionID: string) => Promise<Target[]>;
+  // Targets considered by `/forge-cleanup`, falling back to retired targets
+  // when all active targets were pruned.
+  cleanupTargets?: (sessionID: string) => Promise<Target[]>;
   isTarget: (sessionID: string, url: string) => boolean;
   publish: (key: string, snapshot: Snapshot) => void;
   notice: (notice: Notice) => void;
@@ -1276,7 +1279,7 @@ export async function setupStatus(
         forges: deps.forges,
         scanID: options?.scanID,
         signal: options?.signal,
-        storedTargets: host.storedTargets,
+        storedTargets: host.cleanupTargets ?? host.storedTargets,
         inboxList: inbox.list,
         inspectWorktrees: () => automationHost.inspectWorktrees(),
         cleanupProgress: host.cleanupProgress,
@@ -1296,7 +1299,7 @@ export async function setupStatus(
         allowClientArchive: options?.allowClientArchive,
         finalizeArchived: options?.finalizeArchived,
         forge: host.forge,
-        storedTargets: host.storedTargets,
+        storedTargets: host.cleanupTargets ?? host.storedTargets,
         invalidateService: (sessionID) => service.invalidate(sessionID),
         forgetReviews: (sessionID) => reviews.forget(sessionID),
         retireApprovals: (sessionID) => reviews.retireApprovals(sessionID),

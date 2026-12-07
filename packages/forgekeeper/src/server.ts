@@ -28,30 +28,44 @@ import { linkedPermissionDenial } from './linked-permission';
 import { linkedOwner, type DirectorySession } from './linked-session';
 import { ForgeSessionRpc, implement } from './rpc';
 import { closedTargetUrls } from './session-cleanup';
+import { runStartupSweep, type SweepSession } from './startup-sweep';
+import { scanAll } from './status-server-helpers';
 import { setupStatus, type Status, type StatusDependencies } from './status-server';
 import { summaryPrefix } from './summary-delivery';
 import { compactedTurn, recordTurn } from './turn-record';
 import type { Snapshot } from './store';
 import {
   applyTargetChange,
+  dedupeTargets,
   includesRequest,
+  matchedPreviousPrefix,
   MAX_TARGETS,
   parseTargetChange,
   targetOutput,
   targetRequest,
   targetsPrefix,
   type Target,
+  type TitleMarks,
 } from './target';
 import { extractIssueNumber, reconcileTitle } from './title';
 
 // Stored per session. `prefix` is the title prefix this plugin last wrote, so
-// it can be replaced without touching text the user added. Before sessions
-// could have several targets, the state held a single `target`.
-type StoredState = { targets?: Target[]; prefix?: string };
-type SessionState = { targets: Target[]; prefix?: string | null };
+// it can be replaced without touching text the user added. `retired` holds
+// targets that prune removed, whose references stay in the prefix. Before
+// sessions could have several targets, the state held a single `target`.
+type StoredState = { targets?: Target[]; retired?: Target[]; prefix?: string };
+type SessionState = {
+  targets: Target[];
+  retired: Target[];
+  prefix?: string | null;
+  own: boolean;
+  sourceID?: string;
+};
 
 const TARGET_KEY = 'forgekeeper-session-target';
 const DIGEST_KEY = 'forgekeeperPassiveDigest';
+const PREFIX_HISTORY_KEY = 'prefix-history/';
+const MAX_PREFIX_HISTORY = 20;
 // How many forks back a session without targets looks for inherited ones.
 const MAX_FORK_DEPTH = 5;
 
@@ -165,11 +179,13 @@ export async function setupServer(
   // A fork without a record of its own reads the nearest ancestor's record.
   // Its next update saves that state as its own, inside the keyed queue, so
   // nothing here can overwrite a concurrent target change.
-  const storedState = async (sessionID: string): Promise<StoredState | undefined> => {
+  const storedState = async (
+    sessionID: string,
+  ): Promise<{ stored: StoredState; own: boolean; sourceID: string } | undefined> => {
     let current = sessionID;
     for (let depth = 0; depth <= MAX_FORK_DEPTH; depth++) {
       const stored = (await ctx.storage.get(`sessions/${current}`)) as StoredState | undefined;
-      if (stored) return stored;
+      if (stored) return { stored, own: depth === 0, sourceID: current };
       const source = await forkSource(current);
       if (!source) break;
       current = source;
@@ -178,12 +194,45 @@ export async function setupServer(
   };
 
   const readState = async (sessionID: string): Promise<SessionState> => {
-    const stored = await storedState(sessionID);
+    const found = await storedState(sessionID);
     return {
-      targets: Array.isArray(stored?.targets) ? stored.targets : [],
-      prefix: stored ? (stored.prefix ?? null) : undefined,
+      targets: Array.isArray(found?.stored.targets) ? found.stored.targets : [],
+      retired: Array.isArray(found?.stored.retired) ? found.stored.retired : [],
+      prefix: found ? (found.stored.prefix ?? null) : undefined,
+      own: found?.own ?? false,
+      ...(found ? { sourceID: found.sourceID } : {}),
     };
   };
+
+  async function readPrefixHistory(sessionID: string): Promise<string[]> {
+    try {
+      const stored = await ctx.storage.get(`${PREFIX_HISTORY_KEY}${sessionID}`);
+      return Array.isArray(stored)
+        ? stored.filter((entry): entry is string => typeof entry === 'string')
+        : [];
+    } catch {
+      return [];
+    }
+  }
+
+  async function recordPreviousPrefix(sessionID: string, previous: string): Promise<void> {
+    if (closing) return;
+    try {
+      const existing = await readPrefixHistory(sessionID);
+      const next = [previous, ...existing.filter((entry) => entry !== previous)].slice(
+        0,
+        MAX_PREFIX_HISTORY,
+      );
+      if (
+        existing.length === next.length &&
+        existing.every((entry, index) => entry === next[index])
+      )
+        return;
+      await ctx.storage.set(`${PREFIX_HISTORY_KEY}${sessionID}`, next);
+    } catch {
+      // Prefix history is a best-effort hint for unmaterialized forks.
+    }
+  }
 
   async function stateFor(sessionID: string): Promise<SessionState> {
     const started = revision(sessionID);
@@ -201,6 +250,7 @@ export async function setupServer(
     try {
       await ctx.storage.set(`sessions/${sessionID}`, {
         ...(state.targets.length ? { targets: state.targets } : {}),
+        ...(state.retired.length ? { retired: state.retired } : {}),
         ...(state.prefix ? { prefix: state.prefix } : {}),
       });
     } finally {
@@ -310,6 +360,8 @@ export async function setupServer(
   );
 
   const settings = statusOptions(ctx.options);
+  const marks = settings.title;
+  let previousMarks: TitleMarks | undefined;
   if (settings.problems.length)
     void rpc.events
       .emit('notice', {
@@ -321,6 +373,10 @@ export async function setupServer(
     watcher = await setupStatus(ctx, settings, status, {
       state: stateFor,
       storedTargets: async (sessionID) => (await readState(sessionID)).targets,
+      cleanupTargets: async (sessionID) => {
+        const state = await readState(sessionID);
+        return state.targets.length ? state.targets : state.retired;
+      },
       isTarget: (sessionID, url) => includesRequest(known.get(sessionID) ?? [], url),
       publish: (key: string, snapshot: Snapshot) =>
         void rpc.events
@@ -344,8 +400,11 @@ export async function setupServer(
 
   async function update(
     sessionID: string,
-    state?: SessionState,
-    observedTitle = false,
+    options?: {
+      state?: SessionState;
+      observedTitle?: boolean;
+      inherited?: SessionState;
+    },
   ): Promise<void> {
     const session = await ctx.session.get({ sessionID });
     if (session.parentID || !session.title || linkedOwner(session as DirectorySession)) return;
@@ -353,14 +412,41 @@ export async function setupServer(
     const directory = session.location.directory;
     if (directory !== ctx.location.directory) return;
 
-    state ??= await stateFor(sessionID);
-    const prefix = targetsPrefix(state.targets);
+    const state = options?.state ?? (await stateFor(sessionID));
+    const prefix = targetsPrefix(state.targets, state.retired, marks);
     if (closing) return;
     if (prefix || state.prefix) {
-      const title = reconcileTitle(session.title, prefix, state.prefix);
+      const matchState = options?.inherited ?? state;
+      const needsHistory =
+        matchState.own === false &&
+        Boolean(matchState.sourceID) &&
+        (!matchState.prefix ||
+          (session.title !== matchState.prefix &&
+            !session.title.startsWith(`${matchState.prefix} `)));
+      const history =
+        needsHistory && matchState.sourceID
+          ? await readPrefixHistory(matchState.sourceID)
+          : undefined;
+      const previous = matchedPreviousPrefix(
+        session.title,
+        matchState,
+        marks,
+        previousMarks,
+        history,
+      );
+      const title = reconcileTitle(session.title, prefix, previous);
       if (title !== session.title) await ctx.session.update({ sessionID, title });
-    } else if (!session.fork && (!observedTitle || state.prefix === null)) return;
-    await save(sessionID, { targets: state.targets, ...(prefix ? { prefix } : {}) });
+    } else if (!session.fork && (!options?.observedTitle || state.prefix === null)) return;
+    if (!options?.inherited && state.own && state.prefix && state.prefix !== prefix) {
+      await recordPreviousPrefix(sessionID, state.prefix);
+    }
+    if (state.own && (prefix ?? null) === state.prefix) return;
+    await save(sessionID, {
+      targets: state.targets,
+      retired: state.retired,
+      own: true,
+      ...(prefix ? { prefix } : {}),
+    });
   }
 
   // Runs one update at a time per session, so a target change and a turn
@@ -389,7 +475,11 @@ export async function setupServer(
 
   async function changeTargets(sessionID: string, input: unknown) {
     const change = parseTargetChange(input);
-    let result: { targets: Target[]; missing: string[] } = { targets: [], missing: [] };
+    let result: { targets: Target[]; retired: Target[]; missing: string[] } = {
+      targets: [],
+      retired: [],
+      missing: [],
+    };
     let pruned: { closed: string[]; unchecked: string[] } | undefined;
     await schedule(sessionID, async () => {
       const session = await ctx.session.get({ sessionID });
@@ -406,20 +496,39 @@ export async function setupServer(
         if (!catalog)
           throw new Error('Pruning needs forge access, which this checkout does not have.');
         pruned = await closedTargetUrls(state.targets, catalog, ctx.location.directory);
-        result = applyTargetChange(state.targets, {
-          operation: 'remove',
-          targets: pruned.closed.map((url) => ({ url })),
-        });
+        result = applyTargetChange(
+          state.targets,
+          { operation: 'remove', targets: pruned.closed.map((url) => ({ url })) },
+          state.retired,
+        );
+        // Closed targets stop being watched but keep their references: they
+        // join the front of the retired list so newest references stay visible.
+        const closed = new Set(pruned.closed);
+        result = {
+          ...result,
+          retired: dedupeTargets([
+            ...state.targets.filter((target) => closed.has(target.url)),
+            ...result.retired,
+          ]),
+        };
       } else {
-        result = applyTargetChange(state.targets, change);
+        result = applyTargetChange(state.targets, change, state.retired);
       }
       await inferIssues(result.targets, state.targets);
-      const next = { ...state, targets: result.targets };
+      const next: SessionState = {
+        ...state,
+        own: true,
+        targets: result.targets,
+        retired: result.retired,
+      };
       await save(sessionID, next);
       watcher?.targetsChanged(sessionID, result.targets);
       await instruct(sessionID).catch(() => {});
       await rpc.events.emit('targetChanged', { sessionID, ...targetOutput(result.targets) });
-      await update(sessionID, next);
+      await update(sessionID, {
+        state: next,
+        ...(state.own ? {} : { inherited: state }),
+      });
     });
     return toolResult(result.targets, result.missing, pruned);
   }
@@ -583,8 +692,9 @@ export async function setupServer(
   // A tag counts unless the context shows a user prompt, which may quote one.
   async function orphanedStep(event: SummaryRequest): Promise<boolean> {
     if (!taggedInput(event.messages)) {
-      const records = await ctx.storage.scan({ prefix: summaryPrefix(event.sessionID) });
-      if (!records.entries.length) return false;
+      // Scans are paginated, so one page is not the whole list.
+      const records = await scanAll(ctx.storage, summaryPrefix(event.sessionID));
+      if (!records.length) return false;
     }
     try {
       const messages = await ctx.session.context({ sessionID: event.sessionID });
@@ -791,8 +901,14 @@ export async function setupServer(
       const sessionID = (event.data as { sessionID?: string } | undefined)?.sessionID;
       if (sessionID) {
         if (type === 'session.created' || type === 'session.renamed') {
-          void schedule(sessionID, () => update(sessionID, undefined, true)).catch(() => {});
-        } else if (type === 'session.execution.succeeded') {
+          void schedule(sessionID, () => update(sessionID, { observedTitle: true })).catch(
+            () => {},
+          );
+        } else if (
+          type === 'session.execution.succeeded' ||
+          type === 'session.unarchived' ||
+          type === 'session.moved'
+        ) {
           void schedule(sessionID).catch(() => {});
         }
       }
@@ -842,12 +958,85 @@ export async function setupServer(
       .catch(() => {});
   });
 
+  // Reconciles titles that earlier runs wrote when marks change, and batches
+  // forge lookups for active targets to retire ones that merged or closed.
+  // Only live, non-archived root sessions with their own record take part;
+  // archived sessions keep their titles until they are unarchived.
+  const listSessions = (
+    ctx.session as {
+      list?: (input: {
+        directory?: string;
+        parentID?: string | null;
+        archived?: boolean;
+        limit?: number;
+        cursor?: string;
+      }) => Promise<{ data: SweepSession[]; cursor?: { next?: string } }>;
+    }
+  ).list?.bind(ctx.session);
+
+  const sweepTask = runStartupSweep({
+    directory: ctx.location.directory,
+    marks,
+    storage: ctx.storage,
+    listSessions,
+    getSession: (sessionID) => ctx.session.get({ sessionID }) as Promise<SweepSession | undefined>,
+    forges: watcher ? status?.forges : undefined,
+    inboxItems: watcher ? async () => (await watcher!.feedbackState()).items : undefined,
+    updateTitle: (sessionID) => schedule(sessionID),
+    retireTargets: async (sessionID, closedUrls) => {
+      let count = 0;
+      await schedule(sessionID, async () => {
+        const state = await stateFor(sessionID);
+        if (!state.own || closing) return;
+        const retiring = state.targets.filter((target) => closedUrls.has(target.url));
+        if (retiring.length === 0) return;
+        const retiringUrls = new Set(retiring.map((target) => target.url));
+        const nextTargets = state.targets.filter((target) => !retiringUrls.has(target.url));
+        const nextRetired = dedupeTargets([...retiring, ...state.retired]);
+        const next: SessionState = {
+          ...state,
+          targets: nextTargets,
+          retired: nextRetired,
+        };
+        await save(sessionID, next);
+        watcher?.targetsChanged(sessionID, nextTargets);
+        try {
+          await instruct(sessionID);
+        } catch {
+          // Instructions update on the next turn if this write fails.
+        }
+        try {
+          await rpc.events.emit('targetChanged', { sessionID, ...targetOutput(nextTargets) });
+        } catch {
+          // Ignore disconnected RPC clients during startup.
+        }
+        await update(sessionID, { state: next });
+        count = retiring.length;
+      });
+      return count;
+    },
+    onRetired: async ({ targets, sessions }) => {
+      const targetWord = targets === 1 ? 'target' : 'targets';
+      const scope = sessions === 1 ? 'in 1 session' : `across ${sessions} sessions`;
+      await rpc.events.emit('notice', {
+        message: `Retired ${targets} merged or closed ${targetWord} ${scope}.`,
+        variant: 'info',
+      });
+    },
+    onPreviousMarks: (stored) => {
+      previousMarks = stored;
+    },
+    isClosing: () => closing,
+    signal: controller.signal,
+    now: status?.now,
+  });
+
   // Stops new work, waits for running title updates and target changes, then
   // stops the status watchers.
   return async () => {
     closing = true;
     controller.abort();
-    await drain(pending.tasks(), DRAIN_TIME);
+    await drain([...pending.tasks(), sweepTask], DRAIN_TIME);
     await watcher?.dispose();
     await commands?.dispose();
     await tools.dispose();

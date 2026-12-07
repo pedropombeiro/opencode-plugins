@@ -3,7 +3,11 @@ import type { Plugin } from '@opencode/plugin';
 import type { ForgeCatalog } from './forges';
 import type { CleanupProgress } from './rpc';
 import type { WorktreeCleanupCandidate } from './session-cleanup';
-import { missingSession, runSessionCleanupCandidates } from './status-server-helpers';
+import {
+  buildStoredTargetsMap,
+  missingSession,
+  runSessionCleanupCandidates,
+} from './status-server-helpers';
 
 describe('missingSession', () => {
   test('matches SessionNotFoundError tags, Error messages, strings, and RPC failure messages', () => {
@@ -72,5 +76,20 @@ describe('runSessionCleanupCandidates', () => {
     expect(progress.some((event) => event.scanID === 'scan-1' && event.phase === 'worktrees')).toBe(
       true,
     );
+  });
+});
+
+describe('buildStoredTargetsMap', () => {
+  test('prefers active targets and falls back to retired targets when active targets are empty', () => {
+    const active = { url: 'https://gitlab.com/team/project/-/merge_requests/1' };
+    const retired = { url: 'https://gitlab.com/team/project/-/merge_requests/2' };
+    const map = buildStoredTargetsMap([
+      { key: 'sessions/both', value: { targets: [active], retired: [retired] } },
+      { key: 'sessions/retired-only', value: { retired: [retired] } },
+      { key: 'sessions/detached', value: {} },
+    ]);
+    expect(map.get('both')).toEqual([active]);
+    expect(map.get('retired-only')).toEqual([retired]);
+    expect(map.get('detached')).toEqual([]);
   });
 });
