@@ -614,8 +614,9 @@ export async function setupServer(
   // A tag counts unless the context shows a user prompt, which may quote one.
   async function orphanedStep(event: SummaryRequest): Promise<boolean> {
     if (!taggedInput(event.messages)) {
-      const records = await ctx.storage.scan({ prefix: summaryPrefix(event.sessionID) });
-      if (!records.entries.length) return false;
+      // Scans are paginated, so one page is not the whole list.
+      const records = await scanAll(ctx.storage, summaryPrefix(event.sessionID));
+      if (!records.length) return false;
     }
     try {
       const messages = await ctx.session.context({ sessionID: event.sessionID });
