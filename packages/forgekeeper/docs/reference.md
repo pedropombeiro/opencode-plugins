@@ -133,6 +133,11 @@ mark, such as `[🟡 !101, ✔️ !456, !789]`. Setting a retired URL as a targe
 it, and `target: "none"` and `operation: "remove"` clear retired references, so a deliberate
 detach still removes the prefix.
 
+At startup, the server renames the title prefixes it wrote earlier, so titles from a version
+before the marks show the current format. Only sessions with a record the server stored take
+part: a prefix that you wrote yourself is left alone, a fork without a record of its own is
+not renamed, and archived sessions keep their titles until their next update.
+
 A call can arrive without its `target` or `targets` field: a model's tool-call generation can
 drop the field and then repeat the same broken shape (seen with z-ai GLM-5.3-flash through
 OpenRouter; see [agent-friction#75](https://github.com/pedropombeiro/agent-friction/issues/75)).

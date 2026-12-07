@@ -721,6 +721,82 @@ describe('session targets', () => {
   });
 });
 
+describe('startup sweep', () => {
+  test('renames the prefixes of earlier runs to the current format on startup', async () => {
+    const sessions = defaultSessions();
+    sessions.get('one')!.title = '[!456] Review changes';
+    const storage = new Map<string, unknown>([
+      ['sessions/one', { targets: [{ url: mr }], prefix: '[!456]' }],
+    ]);
+    const app = await harness({ sessions, storage });
+    await settle();
+    expect(app.sessions.get('one')?.title).toBe('[🟡 !456] Review changes');
+    expect(app.storage.get('sessions/one')).toEqual({
+      targets: [{ url: mr }],
+      prefix: '[🟡 !456]',
+    });
+    await app.cleanup();
+
+    // The next startup finds the new format and renames nothing.
+    const reloaded = await harness({ sessions, storage });
+    await settle();
+    expect(reloaded.sessions.get('one')?.title).toBe('[🟡 !456] Review changes');
+    expect(reloaded.renames()).toBe(0);
+    await reloaded.cleanup();
+  });
+
+  test('skips a fork that has no record of its own', async () => {
+    const sessions = defaultSessions();
+    sessions.get('one')!.title = '[!456] Review changes';
+    sessions.set('fork', {
+      title: '[!456] Review changes (fork #1)',
+      location: { directory: '/repo' },
+      parentID: undefined,
+      fork: { sessionID: 'one' },
+    });
+    const storage = new Map<string, unknown>([
+      ['sessions/one', { targets: [{ url: mr }], prefix: '[!456]' }],
+    ]);
+    const app = await harness({ sessions, storage });
+    await settle();
+    expect(app.sessions.get('one')?.title).toBe('[🟡 !456] Review changes');
+    // The fork keeps the prefix it copied, and no record is saved for it.
+    expect(app.sessions.get('fork')?.title).toBe('[!456] Review changes (fork #1)');
+    expect(app.storage.get('sessions/fork')).toBeUndefined();
+    await app.cleanup();
+  });
+
+  test('skips archived sessions', async () => {
+    const sessions = defaultSessions();
+    const one = sessions.get('one')! as { title: string; time?: { archived?: number } };
+    one.title = '[!456] Review changes';
+    one.time = { archived: 1 };
+    const storage = new Map<string, unknown>([
+      ['sessions/one', { targets: [{ url: mr }], prefix: '[!456]' }],
+    ]);
+    const app = await harness({ sessions, storage });
+    await settle();
+    expect(app.sessions.get('one')?.title).toBe('[!456] Review changes');
+    expect(app.storage.get('sessions/one')).toEqual({ targets: [{ url: mr }], prefix: '[!456]' });
+    await app.cleanup();
+  });
+
+  test('renames every owned session across scan pages', async () => {
+    const sessions = defaultSessions();
+    sessions.get('one')!.title = '[!456] Review changes';
+    sessions.get('two')!.title = '[!789] Other session';
+    const storage = new Map<string, unknown>([
+      ['sessions/one', { targets: [{ url: mr }], prefix: '[!456]' }],
+      ['sessions/two', { targets: [{ url: nextMr }], prefix: '[!789]' }],
+    ]);
+    const app = await harness({ sessions, storage, scanPageSize: 1 });
+    await settle();
+    expect(app.sessions.get('one')?.title).toBe('[🟡 !456] Review changes');
+    expect(app.sessions.get('two')?.title).toBe('[🟡 !789] Other session');
+    await app.cleanup();
+  });
+});
+
 describe('state shared across instances and reloads', () => {
   // Two sessions in two checkouts, whose instances share storage.
   function sharedSessions() {

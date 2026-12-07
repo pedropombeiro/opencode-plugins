@@ -47,7 +47,10 @@ Forgekeeper title prefix and PR/MR status. The agent can also clear all targets 
 `set_session_target({ target: "none" })`, or drop the ones that merged or closed with
 `set_session_target({ operation: "prune" })`. Pruned targets move to a retired list that keeps
 their references in the prefix, headed with `✔️` instead of the active `🟡`, such as
-`[🟡 !101, ✔️ !456]`. Child sessions aren't renamed.
+`[🟡 !101, ✔️ !456]`. Child sessions aren't renamed. At startup, the server renames the title
+prefixes it wrote earlier, so titles from a Forgekeeper version without the marks match too.
+It leaves sessions it has no record for, such as those whose prefix you wrote yourself, and
+archived sessions, alone.
 
 See the reference for [target rules](https://github.com/pedropombeiro/opencode-plugins/blob/main/packages/forgekeeper/docs/reference.md#session-targets).
 

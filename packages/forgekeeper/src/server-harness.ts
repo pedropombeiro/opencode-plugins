@@ -62,6 +62,8 @@ export interface Options {
   // The signed-in account. Defaults to `me`, who wrote every PR/MR.
   viewerID?: (ref: ReviewRef) => Promise<string | undefined>;
   storage?: Map<string, unknown>;
+  // Entries per storage scan page; unset scans everything at once.
+  scanPageSize?: number;
   branch?: { current: string; default: string };
   sourceBranches?: Map<string, string>;
   failingSession?: boolean;
@@ -458,11 +460,21 @@ export async function harness(options: Options = {}) {
         storage.set(key, structuredClone(value));
       },
       remove: async (key: string) => void storage.delete(key),
-      scan: async ({ prefix }: { prefix: string }) => ({
-        entries: [...storage]
-          .filter(([key]) => key.startsWith(prefix))
-          .map(([key, value]) => ({ key, value: structuredClone(value) })),
-      }),
+      // Without `scanPageSize`, one page holds every entry. With it, the
+      // cursor is the last key of the page, like a durable store.
+      scan: async ({ prefix, after }: { prefix: string; after?: string }) => {
+        const keys = [...storage]
+          .map(([key]) => key)
+          .filter((key) => key.startsWith(prefix))
+          .sort();
+        const start = after === undefined ? 0 : keys.indexOf(after) + 1;
+        const size = options.scanPageSize ?? keys.length;
+        const page = keys.slice(start, start + size);
+        return {
+          entries: page.map((key) => ({ key, value: structuredClone(storage.get(key)) })),
+          ...(start + size < keys.length ? { next: page.at(-1) } : {}),
+        };
+      },
     },
     session: {
       wait: async () => {},

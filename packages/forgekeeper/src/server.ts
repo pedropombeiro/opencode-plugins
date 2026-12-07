@@ -28,6 +28,7 @@ import { linkedPermissionDenial } from './linked-permission';
 import { linkedOwner, type DirectorySession } from './linked-session';
 import { ForgeSessionRpc, implement } from './rpc';
 import { closedTargetUrls } from './session-cleanup';
+import { scanAll } from './status-server-helpers';
 import { setupStatus, type Status, type StatusDependencies } from './status-server';
 import { summaryPrefix } from './summary-delivery';
 import { compactedTurn, recordTurn } from './turn-record';
@@ -871,6 +872,24 @@ export async function setupServer(
       })
       .catch(() => {});
   });
+
+  // Renames the titles that earlier runs wrote, so their prefixes match the
+  // current format, such as after a mark change. Only sessions with their own
+  // record take part: a fork without one inherits its ancestor's record, and
+  // an update would save that record as its own. Archived sessions keep their
+  // titles until they are unarchived. The keyed queue keeps each rename from
+  // interleaving with a target change.
+  void (async () => {
+    const records = await scanAll(ctx.storage, 'sessions/');
+    for (const { key } of records) {
+      const sessionID = key.slice('sessions/'.length);
+      void schedule(sessionID, async () => {
+        const session = await ctx.session.get({ sessionID }).catch(() => undefined);
+        if (!session || session.time?.archived !== undefined) return;
+        await update(sessionID, undefined, false, marks);
+      }).catch(() => {});
+    }
+  })().catch(() => {});
 
   // Stops new work, waits for running title updates and target changes, then
   // stops the status watchers.
