@@ -13,6 +13,7 @@ export function duoFindings(snapshot: FeedbackSnapshot): FeedbackSnapshot {
 
 export function duoReady(snapshot: FeedbackSnapshot, now: number): boolean {
   const comments = snapshot.comments.filter((comment) => !comment.resolved);
+
   return comments.every(
     (comment) =>
       now - comment.editedAt >= SETTLE_TIME &&

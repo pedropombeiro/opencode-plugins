@@ -8,6 +8,7 @@ const REQUIRED_LABELS = [
   { name: 'group', prefixes: ['group::'] },
   { name: 'type', prefixes: ['maintenance::', 'bug::', 'feature::'] },
 ];
+
 export const ISSUE_LABEL_PREFIXES = REQUIRED_LABELS.flatMap(({ prefixes }) => prefixes);
 
 export interface IssueProblem {
@@ -22,6 +23,7 @@ export function issueProblems(
   issueLabel?: string,
 ): IssueProblem[] {
   if (!issue.open) return [];
+
   const problems: IssueProblem[] = [];
 
   if (issue.forge === 'github') {
@@ -31,10 +33,12 @@ export function issueProblems(
         text: `All PRs this session tracks for ${issueLabel ?? 'this issue'} have merged, but the issue is still open`,
       });
     }
+
     return problems;
   }
 
   const open = requests.filter((request) => request.state === 'opened');
+
   if (requests.length > 0 && requests.every((request) => request.state === 'merged')) {
     problems.push({
       id: 'merged',
@@ -47,6 +51,7 @@ export function issueProblems(
       current === undefined ||
       (STATUS_LADDER.includes(current) &&
         STATUS_LADDER.indexOf(current) < STATUS_LADDER.indexOf(expected.toLowerCase()));
+
     if (
       behind &&
       issue.availableStatuses?.some((name) => name.toLowerCase() === expected.toLowerCase())
@@ -61,12 +66,14 @@ export function issueProblems(
   if (issue.assignees.length === 0) problems.push({ id: 'unassigned', text: 'no assignee' });
   for (const { name, prefixes } of REQUIRED_LABELS) {
     const available = prefixes.filter((prefix) => issue.availableLabelPrefixes?.includes(prefix));
+
     if (
       available.length &&
       !issue.labels.some((label) => prefixes.some((prefix) => label.startsWith(prefix)))
     )
       problems.push({ id: `label:${name}`, text: `no ${name} label (${available.join(', ')})` });
   }
+
   if (!issue.milestone && issue.hasActiveMilestones)
     problems.push({ id: 'milestone', text: 'no milestone' });
   return problems;

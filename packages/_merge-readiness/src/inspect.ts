@@ -38,12 +38,16 @@ function resolveSource(
         `Source forge "${sourceOrMap.forge}" does not match target URL forge "${ref.forge}"`,
       );
     }
+
     return sourceOrMap;
   }
+
   const source = sourceOrMap[ref.forge];
+
   if (!source) {
     throw new ForgeError('request', `No readiness source configured for forge "${ref.forge}"`);
   }
+
   return source;
 }
 
@@ -51,6 +55,7 @@ function sameViewer(a: ViewerIdentity | undefined, b: ViewerIdentity | undefined
   if (!a || !b) return false;
   if (a.id && b.id) return a.id === b.id;
   if (a.username && b.username) return a.username.toLowerCase() === b.username.toLowerCase();
+
   return false;
 }
 
@@ -60,8 +65,9 @@ export async function inspectMergeReadiness(
   options: InspectOptions = {},
 ): Promise<MergeReadiness | undefined> {
   const ref = typeof refOrUrl === 'string' ? parseReviewUrl(refOrUrl) : refOrUrl;
+
   if (!ref) {
-    throw new ForgeError('request', `Unsupported merge/pull request URL: ${String(refOrUrl)}`);
+    throw new ForgeError('request', `Unsupported merge/pull request URL: ${refOrUrl as string}`);
   }
 
   const source = resolveSource(sourceOrMap, ref);
@@ -71,10 +77,12 @@ export async function inspectMergeReadiness(
     source.fetchRequest(ref),
     source.viewer(ref.host).catch(() => undefined),
   ]);
+
   if (!request) return undefined;
 
   let viewer: ViewerIdentity | undefined = authViewer;
   let viewerMatchesAuthenticated: boolean | undefined;
+
   if (options.viewer) {
     viewerMatchesAuthenticated = sameViewer(options.viewer, authViewer);
     viewer = viewerMatchesAuthenticated ? { ...authViewer, ...options.viewer } : options.viewer;
@@ -83,10 +91,12 @@ export async function inspectMergeReadiness(
   }
 
   let discussions: { complete: boolean; items: readonly UnresolvedDiscussion[] } | undefined;
+
   if (tier === 'deep') {
     if (request.unresolvedThreads > 0 || request.threadsComplete === false) {
       // Deep thread details are advisory; fall back to incomplete discussions if hydration fails.
       const loaded = await source.unresolvedDiscussions(ref).catch(() => undefined);
+
       discussions = loaded
         ? { complete: loaded.complete, items: loaded.discussions }
         : { complete: false, items: [] };

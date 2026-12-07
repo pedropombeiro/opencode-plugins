@@ -1,6 +1,8 @@
 export function parseConcatenatedJson<T>(raw: string): T {
   const trimmed = raw.trim();
+
   if (!trimmed) return {} as T;
+
   try {
     return JSON.parse(trimmed) as T;
   } catch (firstError) {
@@ -8,12 +10,14 @@ export function parseConcatenatedJson<T>(raw: string): T {
     let index = 0;
 
     while (index < trimmed.length) {
-      while (index < trimmed.length && /\s/.test(trimmed[index]!)) {
+      while (index < trimmed.length && /\s/.test(trimmed[index])) {
         index += 1;
       }
+
       if (index >= trimmed.length) break;
 
       const startChar = trimmed[index];
+
       if (startChar !== '[' && startChar !== '{') {
         throw firstError;
       }
@@ -24,7 +28,8 @@ export function parseConcatenatedJson<T>(raw: string): T {
       let end = index;
 
       for (; end < trimmed.length; end += 1) {
-        const ch = trimmed[end]!;
+        const ch = trimmed[end];
+
         if (inString) {
           if (escaped) {
             escaped = false;
@@ -33,8 +38,10 @@ export function parseConcatenatedJson<T>(raw: string): T {
           } else if (ch === '"') {
             inString = false;
           }
+
           continue;
         }
+
         switch (ch) {
           case '"':
             inString = true;
@@ -51,8 +58,10 @@ export function parseConcatenatedJson<T>(raw: string): T {
               end += 1;
               break;
             }
+
             break;
         }
+
         if (depth === 0 && (ch === ']' || ch === '}')) break;
       }
 
@@ -69,10 +78,12 @@ export function parseConcatenatedJson<T>(raw: string): T {
     }
 
     const items: unknown[] = [];
+
     for (const value of values) {
-      if (Array.isArray(value)) items.push(...value);
+      if (Array.isArray(value)) items.push(...(value as unknown[]));
       else items.push(value);
     }
+
     return items as unknown as T;
   }
 }
@@ -100,12 +111,14 @@ export function describeClosedMatch(
       `or \`"create"\` (file a new item that links the closed one).${pin}`
     );
   }
+
   if (labels.some((label) => reopenLabels.includes(label))) {
     return (
       `${intro} It was closed without a confirmed fix, so this occurrence is new evidence. ` +
       `${ask} with \`onClosedMatch: "reopen"\`.${pin}`
     );
   }
+
   return (
     `${intro} It was closed with a resolution, so a recurrence is likely a regression. ` +
     `${ask} with \`onClosedMatch: "create"\` to file a new item that links it.${pin}`

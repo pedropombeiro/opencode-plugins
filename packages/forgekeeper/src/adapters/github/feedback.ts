@@ -57,11 +57,12 @@ interface Connection<Item> {
 type Data<Field extends string, Item> = {
   viewer?: { id: string } | null;
   repository?: {
-    pullRequest?: { [Name in Field]?: Connection<Item> | null } | null;
+    pullRequest?: Partial<Record<Field, Connection<Item> | null>> | null;
   } | null;
 };
 
 const PAGE_SIZE = 100;
+
 export const MAX_COMMENT_PAGES = 20;
 const MAX_FETCH_REQUESTS = 200;
 
@@ -107,13 +108,15 @@ const THREAD_COMMENTS_QUERY = query<{
 
 const REVIEW_STATES = new Set(['COMMENTED', 'CHANGES_REQUESTED']);
 
-const time = (...values: Array<string | null | undefined>) => {
+const time = (...values: (string | null | undefined)[]) => {
   const value = values.find((candidate) => candidate);
+
   return value ? Date.parse(value) : NaN;
 };
 
 const activity = (lastEditedAt: string | null, postedAt: number) => {
   const edited = lastEditedAt ? Date.parse(lastEditedAt) : NaN;
+
   return Number.isFinite(edited) ? Math.max(edited, postedAt) : postedAt;
 };
 
@@ -141,7 +144,9 @@ function build({
     !Number.isFinite(editedAt)
   )
     return undefined;
+
   const { __typename, login } = node.author;
+
   return {
     id: node.id,
     order: postedAt,
@@ -158,6 +163,7 @@ function build({
 
 export function toIssueComment(node: IssueCommentNode): ReviewComment | undefined {
   const postedAt = time(node.publishedAt, node.createdAt);
+
   return build({
     node,
     postedAt,
@@ -169,7 +175,9 @@ export function toIssueComment(node: IssueCommentNode): ReviewComment | undefine
 
 export function toReview(node: ReviewNode): ReviewComment | undefined {
   if (!REVIEW_STATES.has(node.state) || !node.body.trim()) return undefined;
+
   const postedAt = time(node.submittedAt);
+
   return build({
     node,
     postedAt,
@@ -185,6 +193,7 @@ export function toInlineComment(
   threadID?: string,
 ): ReviewComment | undefined {
   if (node.state === 'PENDING') return undefined;
+
   const postedAt = time(node.publishedAt, node.createdAt);
   const comment = build({
     node,
@@ -194,7 +203,9 @@ export function toInlineComment(
     resolvable: true,
     discussionID: threadID,
   });
+
   if (!comment) return undefined;
+
   return node.pullRequestReview?.state
     ? { ...comment, reviewState: node.pullRequestReview.state }
     : comment;
@@ -230,17 +241,23 @@ async function readList<Field extends string, Item>(
     viewer,
     complete,
   });
+
   for (let count = 0; count < limit.pages; count++) {
     const variables = before ? { ...base, before } : base;
     const data = await graphql(host, text, variables);
+
     viewer ??= data.viewer?.id ?? undefined;
     const connection = data.repository?.pullRequest?.[field];
+
     if (!connection) return count === 0 ? { viewer, complete: false } : result(false);
+
     pages.push(connection.nodes);
     if (!connection.pageInfo.hasPreviousPage) return result(true);
+
     before = connection.pageInfo.startCursor ?? undefined;
     if (!before) return result(false);
   }
+
   return result(limit.completeAtLimit);
 }
 
@@ -250,16 +267,21 @@ async function readOlderComments(
   thread: ThreadNode,
 ): Promise<{ comments: InlineCommentNode[]; complete: boolean }> {
   if (!thread.comments) return { comments: [], complete: false };
+
   const pages: InlineCommentNode[][] = [];
   let before = thread.comments?.pageInfo.hasPreviousPage
     ? (thread.comments.pageInfo.startCursor ?? undefined)
     : undefined;
+
   if (thread.comments?.pageInfo.hasPreviousPage && !before)
     return { comments: [], complete: false };
+
   for (let count = 1; before && count < MAX_COMMENT_PAGES; count++) {
     const data = await graphql(host, THREAD_COMMENTS_QUERY, { id: thread.id, before });
     const connection = data.node?.comments;
+
     if (!connection) return { comments: pages.toReversed().flat(), complete: false };
+
     pages.push(connection.nodes);
     before = connection.pageInfo.hasPreviousPage
       ? (connection.pageInfo.startCursor ?? undefined)
@@ -267,6 +289,7 @@ async function readOlderComments(
     if (connection.pageInfo.hasPreviousPage && !before)
       return { comments: pages.toReversed().flat(), complete: false };
   }
+
   return { comments: pages.toReversed().flat(), complete: true };
 }
 
@@ -288,7 +311,7 @@ interface DetailNode {
 // `gh` passes only string and number variables, so the IDs are written into
 // the query. Node IDs are base64url-like, and anything else is dropped.
 const detailsQuery = (ids: string[]) =>
-  query<{ nodes?: Array<DetailNode | null> | null }>(`query {
+  query<{ nodes?: (DetailNode | null)[] | null }>(`query {
   nodes(ids: ${JSON.stringify(ids)}) {
     __typename
     ... on IssueComment { id url body author { __typename login ... on User { id } ... on Bot { id } } }
@@ -314,8 +337,10 @@ export async function fetchDetails(
   const graphql = typed<Variables>(transport);
   const details: CommentDetail[] = [];
   const valid = ids.filter((id) => NODE_ID.test(id));
+
   for (let start = 0; start < valid.length; start += DETAIL_BATCH) {
     const data = await graphql(host, detailsQuery(valid.slice(start, start + DETAIL_BATCH)), {});
+
     for (const node of data.nodes ?? []) {
       if (!node?.id || !node.url || !node.author || node.body === undefined) continue;
       if (node.__typename === 'PullRequestReview' && node.state === 'APPROVED') continue;
@@ -335,11 +360,13 @@ export async function fetchDetails(
         : [];
       const isBot = node.author.__typename === 'Bot' || node.author.login.endsWith('[bot]');
       let reviewState: string | undefined;
+
       if (node.__typename === 'PullRequestReviewComment') {
         reviewState = node.pullRequestReview?.state ?? undefined;
       } else if (node.__typename === 'PullRequestReview') {
         reviewState = node.state ?? undefined;
       }
+
       details.push({
         id: node.id,
         url: node.url,
@@ -355,6 +382,7 @@ export async function fetchDetails(
       });
     }
   }
+
   return details;
 }
 
@@ -367,6 +395,7 @@ export async function fetchComments(
   let requests = 0;
   const graphql = typed<Variables>(async (...args) => {
     if (requests++ >= MAX_FETCH_REQUESTS) return {};
+
     return transport(...args);
   });
   const [owner, repo] = project.split('/');
@@ -376,25 +405,33 @@ export async function fetchComments(
     readList(graphql, host, base, REVIEWS_QUERY, 'reviews'),
     readList(graphql, host, base, THREADS_QUERY, 'reviewThreads', allThreads),
   ]);
+
   if (!conversation.items || !reviews.items || !threads.items) return undefined;
+
   const viewerID = conversation.viewer ?? reviews.viewer ?? threads.viewer;
   let threadsComplete = threads.complete;
   const inline: ReviewComment[] = [];
+
   for (const thread of threads.items) {
     const older = await readOlderComments(graphql, host, thread);
+
     threadsComplete &&= older.complete;
     for (const node of [...older.comments, ...(thread.comments?.nodes ?? [])]) {
       const comment = toInlineComment(node, thread.isResolved, thread.id);
+
       if (comment) inline.push(comment);
     }
+
     inline.sort((a, b) => b.order - a.order);
     inline.splice(PAGE_SIZE * MAX_COMMENT_PAGES);
   }
+
   const comments = [
     ...conversation.items.map(toIssueComment),
     ...reviews.items.map(toReview),
     ...inline.sort((a, b) => a.order - b.order).slice(-PAGE_SIZE * MAX_COMMENT_PAGES),
   ].flatMap((comment) => comment ?? []);
+
   return {
     complete:
       conversation.complete && reviews.complete && threadsComplete && viewerID !== undefined,

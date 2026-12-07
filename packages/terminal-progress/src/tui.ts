@@ -7,12 +7,15 @@ type Terminal = 'iterm2' | 'wezterm' | 'windows-terminal' | 'ghostty' | 'kitty';
 
 async function detectTerminal(): Promise<Terminal | undefined> {
   const env = process.env;
+
   if (isKittyHost(env)) {
     return (await detectKitty(env)) ? 'kitty' : undefined;
   }
+
   if (env['TERM_PROGRAM'] === 'ghostty') {
     return 'ghostty';
   }
+
   if (
     env['TERM_PROGRAM'] === 'iTerm.app' ||
     env['LC_TERMINAL'] === 'iTerm2' ||
@@ -20,12 +23,15 @@ async function detectTerminal(): Promise<Terminal | undefined> {
   ) {
     return 'iterm2';
   }
+
   if (env['TERM_PROGRAM'] === 'WezTerm' || env['WEZTERM_EXECUTABLE']) {
     return 'wezterm';
   }
+
   if (env['WT_SESSION']) {
     return 'windows-terminal';
   }
+
   return undefined;
 }
 
@@ -37,14 +43,17 @@ interface Osc {
 function createOsc(): Osc | undefined {
   const inTmux = !!process.env['TMUX'];
   let fd: number;
+
   try {
     fd = openSync('/dev/tty', 'w');
   } catch {
     return undefined;
   }
+
   return {
     write(payload) {
       const esc = inTmux ? `\x1bPtmux;\x1b\x1b]${payload}\x07\x1b\\` : `\x1b]${payload}\x07`;
+
       try {
         writeSync(fd, esc);
       } catch {
@@ -65,11 +74,15 @@ export default {
   id: 'opencode-terminal-progress',
   async setup(context) {
     const progressEnv = process.env['OPENCODE_TERMINAL_PROGRESS'];
+
     if (progressEnv && /^(0|false|no)$/i.test(progressEnv)) return;
+
     const terminal = await detectTerminal();
+
     if (!terminal) return;
 
     const osc = createOsc();
+
     if (!osc) return;
 
     const progress = (code: string): void => osc.write(`9;4;${code}`);

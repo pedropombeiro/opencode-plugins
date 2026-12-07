@@ -18,9 +18,11 @@ describe('review execution history', () => {
   test('a started preparation survives compaction and host reload', async () => {
     const messages = [message('compaction', 'compact', 20)];
     const f = await fixture(messages);
+
     try {
       expect(await f.make().preparationFor('one')).toEqual(record);
       const restored = f.make();
+
       expect(await restored.preparationFor('one')).toEqual(record);
       expect(await restored.host.outcome(claim)).toBe('running');
       messages.push(message('idle', 'idle', 30, { outcome: 'succeeded' }));
@@ -41,6 +43,7 @@ describe('review execution history', () => {
       ],
       60,
     );
+
     try {
       expect(await f.make().host.outcome(claim)).toBe('pending');
       await f.claims.records.save({ ...record, ended: { outcome: 'failed', at: 20 } }, record);
@@ -56,6 +59,7 @@ describe('review execution history', () => {
       30,
       { ...record, ended: { outcome: 'succeeded', at: 30 } },
     );
+
     try {
       expect(await f.make().host.outcome(claim)).toBe('unknown');
     } finally {
@@ -69,6 +73,7 @@ describe('review execution history', () => {
       50,
       { ...record, ended: { outcome: 'succeeded', at: 30 } },
     );
+
     try {
       expect(await f.make().host.outcome(claim)).toBe('completed');
     } finally {
@@ -80,6 +85,7 @@ describe('review execution history', () => {
     'a %s attempt stays with its own turn when a later task compacts',
     async (state) => {
       const f = await fixture([message('compaction', 'later', 50)], 30, { ...record, state });
+
       try {
         expect(await f.make().preparationFor('one')).toBeUndefined();
       } finally {
@@ -90,6 +96,7 @@ describe('review execution history', () => {
 
   test('a compacted attempt whose end was not recorded stays pending, not completed', async () => {
     const f = await fixture([message('compaction', 'compact', 20)], 30);
+
     try {
       expect(await f.make().host.outcome(claim)).toBe('pending');
     } finally {
@@ -103,6 +110,7 @@ describe('review execution history', () => {
       message('synthetic', 'reminder', 20),
       message('idle', 'idle', 30, { outcome: 'succeeded' }),
     ]);
+
     try {
       expect(await f.make().host.outcome(claim)).toBe('completed');
     } finally {
@@ -123,6 +131,7 @@ describe('review execution history', () => {
         ],
         30,
       );
+
       try {
         expect(await f.make().host.outcome(claim)).toBe('unknown');
       } finally {
@@ -141,6 +150,7 @@ describe('review execution history', () => {
         ],
         30,
       );
+
       try {
         expect(await f.make().preparationFor('one')).toBeUndefined();
         expect(await f.make().host.outcome(claim)).toBe('unknown');
@@ -159,6 +169,7 @@ describe('review execution history', () => {
       const messages = [...history, message('user', 'steering', 20)];
       const running = await fixture(messages, 5);
       const stopped = await fixture(messages, 30);
+
       try {
         expect(await running.make().host.outcome(claim)).toBe('running');
         expect(await stopped.make().host.outcome(claim)).toBe('unknown');
@@ -195,6 +206,7 @@ describe('review execution history', () => {
       report: () => {},
       signal: new AbortController().signal,
     }).host;
+
     try {
       expect(await host.exists('one')).toBe(true);
       failure = missing;
@@ -235,6 +247,7 @@ describe('review execution history', () => {
       report: () => {},
       signal: new AbortController().signal,
     }).host;
+
     try {
       expect(await host.model('one')).toBe('gitlab/session');
       delete session.model;
@@ -266,6 +279,7 @@ describe('verified review findings', () => {
       details: async (_target: unknown, ids: string[]) =>
         ids.map((id) => {
           let authorID = 'id-human';
+
           if (id === '1') authorID = 'id-duo';
           else if (id === '2') authorID = 'id-bot';
           return {
@@ -288,6 +302,7 @@ describe('verified review findings', () => {
       (await readVerifiedFindings(ctx, deps, env, batch, only, tagged)).map(
         (finding) => `${finding.id}:${finding.reviewer ?? '-'}`,
       );
+
     expect(await reviewers(['duo', 'bot'])).toEqual(['1:duo', '2:bot']);
     expect(await reviewers(['bot'], ['duo'])).toEqual(['2:bot']);
     expect(await reviewers(undefined, ['duo'])).toEqual(['1:duo', '2:-', '3:-']);

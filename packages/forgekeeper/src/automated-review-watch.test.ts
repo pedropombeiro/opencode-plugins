@@ -67,12 +67,14 @@ describe('isReviewRunning', () => {
 describe('finishedReviews', () => {
   test('detects a completed review while the next request remains pending', () => {
     const pending = pr({ requested: true, reviewID: 'R_2', comments: 2 });
+
     expect(finishedReviews(found(commented('R_1')), found(pending))).toEqual([pending]);
     expect(finishedReviews(found(pending), found(commented('R_2')))).toEqual([]);
   });
 
   test('ignores a dismissed latest review instead of announcing an older one', () => {
     const dismissed = pr({ requested: false, reviewID: 'R_2', comments: 2, dismissed: true });
+
     expect(finishedReviews(found(commented('R_1')), found(dismissed))).toEqual([]);
     expect(automatedReview(dismissed)?.state).toBe('settled');
   });
@@ -120,6 +122,7 @@ describe('finishedReviews', () => {
 
   test("doesn't report a review again when a new request is canceled", () => {
     const again = pr({ requested: true, reviewID: 'R_1', comments: 2 });
+
     expect(finishedReviews(found(again), found(commented('R_1')))).toEqual([]);
     expect(finishedReviews(found(again), found(commented('R_2')))).toEqual([commented('R_2')]);
   });
@@ -140,6 +143,7 @@ describe('finishedReviews', () => {
 describe('reviewMessage', () => {
   test('names the reviewer, the MR, and its final state', () => {
     const message = reviewMessage([mr('REQUESTED_CHANGES')]);
+
     expect(message).toStartWith('GitLab Duo finished reviewing !4281');
     expect(message).toContain("GitLab Duo's new comments and discussion threads on the MR");
     expect(reviewTitle([mr('REVIEWED')])).toBe('GitLab Duo finished reviewing !4281');
@@ -149,6 +153,7 @@ describe('reviewMessage', () => {
 
   test('lists every review that finished together, with its URL and state', () => {
     const requests = [mr('REVIEWED', '1'), mr('REQUESTED_CHANGES', '2')];
+
     expect(reviewTitle(requests)).toBe('GitLab Duo finished reviewing 2 MRs');
     expect(reviewMessage(requests)).toBe(
       [
@@ -189,7 +194,7 @@ describe('createAutomatedReviewWatcher', () => {
     now = () => 1_000,
     pending,
   }: Options = {}) {
-    const sent: Array<[string, string[]]> = [];
+    const sent: [string, string[]][] = [];
     // Stored deliveries, by notification key.
     const stored = new Map<string, PendingDelivery>(Object.entries(pending ?? {}));
     const errors: string[] = [];
@@ -208,16 +213,19 @@ describe('createAutomatedReviewWatcher', () => {
         Object.fromEntries([...stored].filter(([, delivery]) => delivery.sessionID === sessionID)),
       write: (sessionID, url, delivery) => {
         const key = notificationKey(sessionID, { url });
+
         if (delivery) stored.set(key, delivery);
         else stored.delete(key);
       },
       now,
     });
+
     return { watcher, sent, stored, errors, state };
   }
 
   test('notifies about a review that finished with feedback', async () => {
     const { watcher, sent } = harness();
+
     await watcher.observe('ses_1', found(mr('REVIEW_STARTED')), found(mr('REQUESTED_CHANGES')));
     expect(sent).toEqual([['ses_1', ['4281 requested changes']]]);
     // The same feedback without a new transition sends nothing.
@@ -227,6 +235,7 @@ describe('createAutomatedReviewWatcher', () => {
 
   test('notifies about a Copilot review that finished between two polls, once', async () => {
     const { watcher, sent } = harness();
+
     await watcher.observe('ses_1', found(pr()), found(commented('R_1')));
     expect(sent).toEqual([['ses_1', ['7 commented']]]);
     await watcher.observe('ses_1', found(commented('R_1')), found(commented('R_1')));
@@ -237,6 +246,7 @@ describe('createAutomatedReviewWatcher', () => {
 
   test('does not replay a previously observed review when it reappears', async () => {
     const { watcher, sent } = harness();
+
     await watcher.observe('ses_1', undefined, found(commented('R_1')));
     await watcher.observe('ses_1', found(commented('R_1')), found(commented('R_2')));
     await watcher.observe('ses_1', found(commented('R_2')), found(commented('R_1')));
@@ -256,9 +266,11 @@ describe('createAutomatedReviewWatcher', () => {
         },
       });
     const first = create();
+
     await first.observe('ses_1', undefined, found(commented('R_1')));
     await first.observe('ses_1', found(commented('R_1')), found(commented('R_2')));
     const restarted = create();
+
     await restarted.observe('ses_1', undefined, found(commented('R_2')));
     await restarted.observe('ses_1', undefined, found(commented('R_3')));
     expect(sent).toEqual(['R_2', 'R_3']);
@@ -267,12 +279,14 @@ describe('createAutomatedReviewWatcher', () => {
 
   test('describes completed feedback even while another review is requested', () => {
     const pending = pr({ requested: true, reviewID: 'R_2', comments: 2 });
+
     expect(reviewMessage([pending])).toContain('the state "commented"');
     expect(reviewToast([pending]).message).toBe('Commented. Sent to the agent.');
   });
 
   test('describes a Copilot review in its notification', () => {
     const message = reviewMessage([commented('R_1')]);
+
     expect(message).toStartWith('GitHub Copilot finished reviewing #7');
     expect(message).toContain("GitHub Copilot's new comments and discussion threads on the PR");
     expect(reviewToast([commented('R_1')]).message).toBe('Commented. Sent to the agent.');
@@ -290,6 +304,7 @@ describe('createAutomatedReviewWatcher', () => {
       mr('REVIEW_STARTED', '2'),
       mr('REQUESTED_CHANGES', '3'),
     );
+
     await watcher.observe('ses_1', before, after);
     expect(sent).toEqual([['ses_1', ['1 reviewed', '3 requested changes']]]);
     await watcher.observe('ses_1', after, found(mr('REVIEWED', '1'), mr('REVIEWED', '2')));
@@ -298,6 +313,7 @@ describe('createAutomatedReviewWatcher', () => {
 
   test('skips PRs/MRs that are no longer targets', async () => {
     const { watcher, sent } = harness({ targets: (url) => !url.endsWith('/2') });
+
     await watcher.observe(
       'ses_1',
       found(mr('REVIEW_STARTED', '1'), mr('REVIEW_STARTED', '2')),
@@ -308,6 +324,7 @@ describe('createAutomatedReviewWatcher', () => {
 
   test('ignores approvals and running reviews', async () => {
     const { watcher, sent } = harness();
+
     await watcher.observe('ses_1', found(mr('REVIEW_STARTED')), found(mr('APPROVED')));
     await watcher.observe('ses_1', undefined, found(mr('REVIEW_STARTED')));
     expect(sent).toEqual([]);
@@ -316,6 +333,7 @@ describe('createAutomatedReviewWatcher', () => {
   test('retries a failed send while the review still has feedback', async () => {
     let clock = 1_000;
     const { watcher, sent, errors, stored, state } = harness({ fail: true, now: () => clock });
+
     await watcher.observe('ses_1', found(mr('REVIEW_STARTED')), found(mr('REVIEWED')));
     expect(errors).toEqual(['server busy']);
     expect(watcher.hasPending('ses_1')).toBe(true);
@@ -340,11 +358,13 @@ describe('createAutomatedReviewWatcher', () => {
       [key]: { sessionID: 'ses_1', url: mr().url, since: 1_000, retryAt: 0 },
     };
     const restarted = harness({ pending });
+
     await restarted.watcher.observe('ses_1', found(mr('REVIEWED')), found(mr('REVIEW_STARTED')));
     expect(restarted.watcher.hasPending('ses_1')).toBe(false);
     expect(restarted.sent).toEqual([]);
 
     const removed = harness({ pending, targets: () => false });
+
     await removed.watcher.observe('ses_1', found(mr('REVIEWED')), found(mr('REVIEWED')));
     expect(removed.watcher.hasPending('ses_1')).toBe(false);
     expect(removed.sent).toEqual([]);
@@ -352,6 +372,7 @@ describe('createAutomatedReviewWatcher', () => {
 
   test('ignores reviews of merged or closed PRs/MRs, and drops their pending sends', async () => {
     const { watcher, sent } = harness();
+
     await watcher.observe(
       'ses_1',
       found(mr('REVIEW_STARTED')),
@@ -363,6 +384,7 @@ describe('createAutomatedReviewWatcher', () => {
     const closed = harness({
       pending: { [key]: { sessionID: 'ses_1', url: mr().url, since: 1_000, retryAt: 0 } },
     });
+
     await closed.watcher.observe('ses_1', undefined, found(mr('REVIEWED', '4281', 'closed')));
     expect(closed.sent).toEqual([]);
     expect(closed.stored.size).toBe(0);
@@ -379,6 +401,7 @@ describe('createAutomatedReviewWatcher', () => {
       },
       now: () => 1_000,
     });
+
     await watcher.observe('ses_1', undefined, found(mr('REVIEWED')));
     await watcher.observe('ses_1', undefined, found(mr('REVIEWED')));
     expect(reads).toBe(1);
@@ -393,6 +416,7 @@ describe('createAutomatedReviewWatcher', () => {
     const { watcher, sent } = harness({
       pending: { [key]: { sessionID: 'ses_1', url: mr().url, since: 1_000, retryAt: 0 } },
     });
+
     await watcher.observe('ses_1', undefined, found(mr('REQUESTED_CHANGES')));
     expect(sent).toEqual([['ses_1', ['4281 requested changes']]]);
   });
@@ -430,6 +454,7 @@ describe('automated review capability', () => {
 
   test('ignores a PR that Copilot never reviewed', () => {
     const pull = pr();
+
     expect(automatedReview(pull)).toBeUndefined();
     expect(isReviewRunning(found(pull))).toBe(false);
     expect(finishedReviews(found(pull), found(pull))).toEqual([]);

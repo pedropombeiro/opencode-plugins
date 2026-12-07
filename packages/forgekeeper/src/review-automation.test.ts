@@ -16,18 +16,22 @@ import { deferred, until } from './testing';
 describe('review automation', () => {
   test('matches exact hosts and project patterns, applying excludeProjects per rule', () => {
     const ref = { forge: 'gitlab' as const, host: 'gitlab.com', project: 'team/project', iid: '1' };
+
     expect(automationReviewers([rule], ref)).toEqual(['gitlabduo']);
     expect(automationReviewers([rule], { ...ref, host: 'other.example.com' })).toEqual([]);
     expect(automationReviewers([rule], { ...ref, project: 'team/project-fork' })).toEqual([]);
     const wildcard = { ...rule, projects: ['*'], excludeProjects: ['team/secret'] };
     const secretRef = { ...ref, project: 'team/secret' };
+
     expect(automationReviewers([wildcard], secretRef)).toEqual([]);
     const groupRule = { ...rule, projects: ['team/*'], reviewers: ['otherbot'] };
+
     expect(automationReviewers([wildcard, groupRule], secretRef)).toEqual(['otherbot']);
   });
 
   test('does nothing without explicit automation rules', async () => {
     const f = fixture({ rules: [] });
+
     expect(await f.automation.selectAutomatic(item)).toBe(false);
     expect(f.records.size).toBe(0);
     expect(f.submits()).toBe(0);
@@ -35,6 +39,7 @@ describe('review automation', () => {
 
   test('enabling automation does not start older inbox updates', async () => {
     const f = fixture();
+
     expect(await f.automation.selectAutomatic({ ...item, automationAllowed: undefined })).toBe(
       false,
     );
@@ -43,6 +48,7 @@ describe('review automation', () => {
 
   test('prepares one settled batch and never replays completed work', async () => {
     const f = fixture();
+
     expect(await f.automation.selectAutomatic(item)).toBe(true);
     await f.settled();
     expect(f.record().state).toBe('completed');
@@ -56,6 +62,7 @@ describe('review automation', () => {
   test('counts inactive and disabled associations, and keeps an ambiguous batch skipped', async () => {
     let sessions = ['one', 'inactive-disabled'];
     const f = fixture({ associations: async () => sessions });
+
     expect(await f.automation.selectAutomatic(item)).toBe(false);
     expect(f.record().state).toBe('skipped');
     sessions = ['one'];
@@ -74,6 +81,7 @@ describe('review automation', () => {
         return [finding];
       },
     });
+
     expect(await f.automation.selectAutomatic(item)).toBe(false);
     expect(f.record().state).toBe('skipped');
     sessions = ['one'];
@@ -86,9 +94,11 @@ describe('review automation', () => {
   test('feedback with different comments gets a fresh ownership check after ambiguity', async () => {
     let sessions = ['one', 'two'];
     const f = fixture({ associations: async () => sessions });
+
     await f.automation.selectAutomatic(item);
     sessions = ['one'];
     const next = { ...item, commentIDs: ['2'], postedAt: 200 };
+
     await f.automation.selectAutomatic(next);
     await f.settled();
     expect(f.records.get(automationBatch(next))?.state).toBe('completed');
@@ -98,6 +108,7 @@ describe('review automation', () => {
 
   test('counts each association once', async () => {
     const f = fixture({ associations: async () => ['one', 'one'] });
+
     await f.automation.selectAutomatic(item);
     await f.settled();
     expect(f.record().state).toBe('completed');
@@ -109,6 +120,7 @@ describe('review automation', () => {
     async (action) => {
       const gate = deferred();
       const f = fixture({ wait: () => gate.promise });
+
       await f.automation.selectAutomatic(item);
       f[action]();
       gate.resolve();
@@ -123,6 +135,7 @@ describe('review automation', () => {
     const gate = deferred();
     let sessions = ['one'];
     const f = fixture({ wait: () => gate.promise, associations: async () => sessions });
+
     await f.automation.selectAutomatic(item);
     sessions = ['one', 'two'];
     gate.resolve();
@@ -137,6 +150,7 @@ describe('review automation', () => {
         throw new Error('Cannot enumerate sessions');
       },
     });
+
     await expect(f.automation.selectAutomatic(item)).rejects.toThrow('Cannot enumerate');
     expect(f.records.size).toBe(0);
     expect(f.submits()).toBe(0);
@@ -150,6 +164,7 @@ describe('review automation', () => {
         return [];
       },
     });
+
     expect(await f.automation.selectAutomatic(item)).toBe(false);
     expect(await f.automation.selectAutomatic(item)).toBe(false);
     expect(f.record().state).toBe('skipped');
@@ -167,6 +182,7 @@ describe('review automation', () => {
       },
     });
     const second = createReviewAutomation(f.host);
+
     await Promise.all([f.automation.selectAutomatic(item), second.selectAutomatic(item)]);
     await until(() => f.record().state === 'running');
     expect(f.claim()?.batch).toBe(automationBatch(item));
@@ -187,14 +203,18 @@ describe('review automation', () => {
       },
     });
     const start = f.host.start;
+
     f.host.start = async (record, expected) => {
       const won = await start(record, expected);
+
       if (!won) await late.promise;
       return won;
     };
+
     const queued = await f.seed('queued');
     const first = createReviewAutomation(f.host);
     const second = createReviewAutomation(f.host);
+
     first.restore([queued]);
     second.restore([queued]);
     await until(() => f.record().state === 'running');
@@ -211,6 +231,7 @@ describe('review automation', () => {
   test('a prompt that cannot be built fails before admission and frees the PR/MR', async () => {
     let body = 'x'.repeat(MAX_PREPARATION_PROMPT);
     const f = fixture({ rules: [], findings: async () => [{ ...finding, body }] });
+
     await f.automation.act(item);
     await f.settled();
     expect(f.record().state).toBe('failed');
@@ -226,6 +247,7 @@ describe('review automation', () => {
 
   test('a running record is reconciled after reload without replaying an uncertain task', async () => {
     const f = fixture({ outcome: async () => 'unknown' });
+
     f.automation.restore([await f.seed('running')]);
     await f.settled();
     expect(f.record().state).toBe('failed');
@@ -236,6 +258,7 @@ describe('review automation', () => {
 
   test('a running record that finished during the reload is completed, freeing the PR/MR', async () => {
     const f = fixture();
+
     f.automation.restore([await f.seed('running')]);
     await f.settled();
     expect(f.record().state).toBe('completed');
@@ -253,6 +276,7 @@ describe('review automation', () => {
       },
     });
     const running = await f.seed('running');
+
     f.acknowledge();
     f.automation.restore([running]);
     await f.settled();
@@ -269,6 +293,7 @@ describe('review automation', () => {
         sleeps++;
       },
     });
+
     f.automation.restore([await f.seed('running')]);
     await f.settled();
     expect(f.record().state).toBe('failed');
@@ -279,6 +304,7 @@ describe('review automation', () => {
   test('abandoning a turn refused before its first request frees the PR/MR', async () => {
     const f = fixture();
     const running = await f.seed('running');
+
     await f.automation.abandon(running, 'The review findings changed');
     expect(f.record().state).toBe('failed');
     expect(f.record().reason).toBe('The review findings changed');
@@ -289,6 +315,7 @@ describe('review automation', () => {
     let outcome: ExecutionOutcome = 'pending';
     const f = fixture({ outcome: async () => outcome });
     const admitted = await f.seed('running');
+
     f.automation.restore([admitted]);
     await f.settled();
     expect(f.record().state).toBe('failed');
@@ -313,6 +340,7 @@ describe('review automation', () => {
       },
       error: () => {},
     });
+
     await automation.act(item);
     await Promise.all(automation.tasks());
     expect(f.record().state).toBe('completed');
@@ -330,6 +358,7 @@ describe('review automation', () => {
         return 'completed';
       },
     });
+
     f.automation.restore([await f.seed('running')]);
     await f.settled();
     expect(f.record().state).toBe('completed');
@@ -348,6 +377,7 @@ describe('review automation', () => {
         },
         error: () => {},
       });
+
       f.automation.restore([await f.seed('running')]);
       await f.settled();
       expect(f.record()).toMatchObject({ state: 'failed' });
@@ -369,6 +399,7 @@ describe('review automation', () => {
     const next = { ...item, id: 'next', commentIDs: ['2'], postedAt: 200 };
     let outcome: ExecutionOutcome = 'unknown';
     const f = fixture({ outcome: async () => outcome });
+
     f.automation.restore([await f.seed('running')]);
     await f.settled();
     expect(f.record().state).toBe('failed');
@@ -388,6 +419,7 @@ describe('review automation', () => {
     const gate = deferred();
     const f = fixture({ submit: () => gate.promise });
     const next = { ...item, id: 'next', commentIDs: ['2'], postedAt: 200 };
+
     f.setItems([item, next]);
     await f.automation.selectAutomatic(item);
     await until(() => f.record()?.state === 'running');
@@ -401,6 +433,7 @@ describe('review automation', () => {
   test('an explicit retry never frees the claim of a turn that is still running', async () => {
     const next = { ...item, id: 'next', commentIDs: ['2'], postedAt: 200 };
     const f = fixture({ outcome: async () => 'unknown' });
+
     f.automation.restore([await f.seed('running')]);
     await f.settled();
     f.host.outcome = async () => 'running';
@@ -413,6 +446,7 @@ describe('review automation', () => {
   test('records only the first turn end after a running attempt started', async () => {
     const f = fixture();
     const running = { ...(await f.seed('running')), startedAt: 50 };
+
     f.records.set(running.batch, running);
     await f.automation.turnEnded('one', 'succeeded', 40);
     expect(f.record().ended).toBeUndefined();
@@ -437,10 +471,12 @@ describe('review automation', () => {
           saving.resolve();
           await release.promise;
         }
+
         return save(record, expected);
       },
     });
     const queued = await f.seed('queued');
+
     stale.restore([queued]);
     await saving.promise;
     f.automation.restore([queued]);
@@ -457,6 +493,7 @@ describe('review automation', () => {
   test('a stale coordinator cannot reopen a finished attempt', async () => {
     const f = fixture();
     const queued = await f.seed('queued');
+
     await f.seed('completed');
     f.automation.restore([queued]);
     await f.settled();
@@ -466,6 +503,7 @@ describe('review automation', () => {
 
   test('manual action works without rules, and retry is explicit', async () => {
     const f = fixture({ rules: [] });
+
     await f.automation.act(item);
     await f.settled();
     expect(f.record().state).toBe('completed');
@@ -480,6 +518,7 @@ describe('review automation', () => {
   test('manual action starts a skipped batch without retry, and still checks ownership', async () => {
     let sessions = ['one', 'two'];
     const f = fixture({ associations: async () => sessions });
+
     await f.automation.selectAutomatic(item);
     expect(f.record().state).toBe('skipped');
     await f.automation.act(item);
@@ -494,9 +533,11 @@ describe('review automation', () => {
   test('manual action moves a skipped batch to the session that now owns the PR/MR', async () => {
     let sessions = ['one', 'two'];
     const f = fixture({ associations: async () => sessions });
+
     await f.automation.selectAutomatic(item);
     expect(f.record().state).toBe('skipped');
     const other = { ...item, id: 'other', sessionID: 'two' };
+
     f.host.inbox = async () => ({ items: [other], paused: false });
     sessions = ['two'];
     expect(await f.automation.selectAutomatic(other)).toBe(false);
@@ -510,9 +551,11 @@ describe('review automation', () => {
 
   test('a batch that ran stays with its session while that session exists', async () => {
     const f = fixture({ rules: [] });
+
     await f.automation.act(item);
     await f.settled();
     const other = { ...item, id: 'other', sessionID: 'two' };
+
     f.host.inbox = async () => ({ items: [other], paused: false });
     f.host.associations = async () => ['two'];
     await expect(f.automation.act(other, true)).rejects.toThrow('belongs to another session');
@@ -536,6 +579,7 @@ describe('review automation', () => {
         associations: async () => ['two'],
       });
       const seeded = await f.seed('running');
+
       if (state === 'failed') f.records.set(seeded.batch, { ...seeded, state: 'failed' });
       f.host.inbox = async () => ({ items: [next], paused: false });
       await f.automation.act(next);
@@ -554,6 +598,7 @@ describe('review automation', () => {
         throw new Error('Session store unavailable');
       },
     });
+
     await f.seed('running');
     f.host.inbox = async () => ({ items: [next], paused: false });
     await expect(f.automation.act(next, true)).rejects.toThrow('unavailable');
@@ -569,6 +614,7 @@ describe('review automation', () => {
         return { placement: 'session', rules: [rule] };
       },
     });
+
     expect(await f.automation.selectAutomatic(item)).toBe(false);
     expect(f.record()).toMatchObject({ state: 'skipped', reason: 'You did not write this PR/MR' });
     expect(f.submits()).toBe(0);
@@ -588,8 +634,9 @@ describe('review automation', () => {
       { ...rule, reviewers: ['bot'] },
       { ...rule, projects: ['team/elsewhere'], reviewers: ['bot'], allowedModels: ['x/y'] },
     ];
-    const by = (...reviewers: Array<string | undefined>) =>
+    const by = (...reviewers: (string | undefined)[]) =>
       reviewers.map((reviewer) => ({ ...finding, reviewer }));
+
     expect(allowedModelsFor(rules, ref, by('gitlabduo'))).toEqual([
       'gitlab/strong',
       'gitlab/other',
@@ -602,6 +649,7 @@ describe('review automation', () => {
     expect(modelRefusal(['gitlab/strong'], 'gitlab/strong', 'act')).toBeUndefined();
     const needs =
       'Review automation needs one of these models: gitlab/strong. This session uses gitlab/cheap.';
+
     expect(modelRefusal(['gitlab/strong'], 'gitlab/cheap', 'act')).toBe(
       `${needs} Switch models, then use Act on feedback.`,
     );
@@ -621,6 +669,7 @@ describe('review automation', () => {
       findings: async () => [{ ...finding, reviewer: 'gitlabduo' }],
       model: async () => model,
     });
+
     expect(await f.automation.selectAutomatic(item)).toBe(false);
     expect(f.record().state).toBe('skipped');
     expect(f.record().reason).toContain('This session uses gitlab/cheap');
@@ -632,7 +681,7 @@ describe('review automation', () => {
   });
 
   test("manual action reads everyone's findings and honors restricted reviewers' models", async () => {
-    const reads: Array<[string[] | undefined, readonly string[] | undefined]> = [];
+    const reads: [string[] | undefined, readonly string[] | undefined][] = [];
     const f = fixture({
       rules: [
         { ...rule, allowedModels: ['gitlab/strong'] },
@@ -647,6 +696,7 @@ describe('review automation', () => {
       },
       model: async () => 'gitlab/cheap',
     });
+
     await f.automation.act(item);
     await f.settled();
     expect(f.record().state).toBe('skipped');
@@ -664,6 +714,7 @@ describe('review automation', () => {
       model: async () => model,
       wait: () => gate.promise,
     });
+
     expect(await f.automation.selectAutomatic(item)).toBe(true);
     model = 'gitlab/cheap';
     gate.resolve();
@@ -682,6 +733,7 @@ describe('review automation', () => {
       }),
       findings: async () => [{ ...finding, reviewer: 'gitlabduo' }],
     });
+
     expect(await f.automation.selectAutomatic(item)).toBe(false);
     expect(f.record()).toMatchObject({ state: 'skipped' });
     expect(f.record().reason).toContain('needs one of these models: gitlab/other');
@@ -691,7 +743,7 @@ describe('review automation', () => {
   test("reads findings from the reviewers of the rules that cover the PR/MR's author", async () => {
     const listing = { ...rule, authors: ['service-bot'] };
     const other = { ...rule, reviewers: ['alice'], allowedModels: ['gitlab/other'] };
-    const read: Array<string[] | undefined> = [];
+    const read: (string[] | undefined)[] = [];
     const f = fixture({
       rules: [listing, other],
       validate: async (_item, automatic) => ({
@@ -703,6 +755,7 @@ describe('review automation', () => {
         return [{ ...finding, reviewer: 'gitlabduo' }];
       },
     });
+
     expect(await f.automation.selectAutomatic(item)).toBe(true);
     await f.settled();
     expect(read).toEqual([['gitlabduo'], ['gitlabduo']]);
@@ -715,6 +768,7 @@ describe('review automation', () => {
         throw new Error('The forge API is unavailable');
       },
     });
+
     await expect(f.automation.selectAutomatic(item)).rejects.toThrow('unavailable');
     expect(f.records.size).toBe(0);
   });
@@ -729,6 +783,7 @@ describe('review automation', () => {
         return { placement: 'session', rules: [rule] };
       },
     });
+
     expect(await f.automation.selectAutomatic(item)).toBe(true);
     eligible = false;
     gate.resolve();
@@ -740,6 +795,7 @@ describe('review automation', () => {
 
   test('an attempt that failed before its turn started hands the update back to delivery', async () => {
     const f = fixture({ findings: async () => [{ ...finding, body: 'x'.repeat(100_000) }] });
+
     expect(await f.automation.selectAutomatic(item)).toBe(true);
     await f.settled();
     expect(f.record().state).toBe('failed');
@@ -750,6 +806,7 @@ describe('review automation', () => {
   test('an attempt whose turn started keeps delivery, even when it fails', async () => {
     const f = fixture({ outcome: async () => 'failed' });
     const running = { ...(await f.seed('running')), startedAt: 50 };
+
     f.records.set(running.batch, running);
     f.automation.restore([running]);
     await f.settled();

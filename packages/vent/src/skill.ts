@@ -9,6 +9,7 @@ function formatInlineCodes(items: readonly string[]): string {
 
 function describeChangeRequestPolicy(config: DestinationConfig): string {
   if (!config.changeRequest) return '';
+
   return config.changeRequest.approval === 'auto'
     ? ' Fixes must land through a PR/MR, opened without asking.'
     : ' Fixes must land through a PR/MR, opened after the user approves.';
@@ -25,6 +26,7 @@ function describeLabelScheme(config: IssueDestinationConfig): string {
   const allowed = config.allowedLabelPrefixes
     ? `, allowed label prefixes ${formatInlineCodes(Object.keys(config.allowedLabelPrefixes))}`
     : '';
+
   return `${category}${allowed}`;
 }
 
@@ -41,8 +43,10 @@ function describeDestinationLocation(name: string, config: DestinationConfig): s
       config.reopenLabels && config.reopenLabels.length > 0
         ? `, reopen labels ${formatInlineCodes(config.reopenLabels)}`
         : '';
+
     return `- **${name}** (GitLab \`${config.host}\`): ${confidentiality}issues/work items in \`${config.project}\`${epic}${labels}${scheme}${resolutionPrefix}${reopen}.`;
   }
+
   if (config.type === 'github') {
     const labels = config.labels.length > 0 ? `, labeled ${formatInlineCodes(config.labels)}` : '';
     const scheme = describeLabelScheme(config);
@@ -53,13 +57,16 @@ function describeDestinationLocation(name: string, config: DestinationConfig): s
       config.reopenLabels && config.reopenLabels.length > 0
         ? `, reopen labels ${formatInlineCodes(config.reopenLabels)}`
         : '';
+
     return `- **${name}** (GitHub \`${config.host}\`): issues in \`${config.repo}\`${labels}${scheme}${resolutionPrefix}${reopen}.`;
   }
+
   return `- **${name}** (Markdown file): sections in \`${config.path}\`.`;
 }
 
 function summarizeDestinationExamples(destinations: Record<string, DestinationConfig>): string {
   const examples: string[] = [];
+
   for (const config of Object.values(destinations)) {
     if (config.type === 'gitlab') {
       examples.push(`\`${config.project}\` GitLab issues/work items`);
@@ -69,7 +76,9 @@ function summarizeDestinationExamples(destinations: Record<string, DestinationCo
       examples.push(`\`${config.path}\` entries`);
     }
   }
+
   if (examples.length === 0) return '';
+
   return `, such as ${examples.join(' or ')}`;
 }
 
@@ -81,6 +90,7 @@ function describeClosedDuplicateGuidance(
   const issueDestinations = Object.entries(destinations).filter(
     (entry): entry is [string, IssueDestinationConfig] => entry[1].type !== 'file',
   );
+
   if (issueDestinations.length === 0) {
     return [];
   }
@@ -94,11 +104,13 @@ function describeClosedDuplicateGuidance(
     const prefixNote = config.resolutionLabelPrefix
       ? `removing its \`${config.resolutionLabelPrefix}*\` labels`
       : 'keeping its existing labels';
+
     if (config.reopenLabels && config.reopenLabels.length > 0) {
       const reopen = config.reopenLabels.map((label) => `\`${label}\``).join(' or ');
       const otherExamples = config.resolutionLabelPrefix
         ? ` (such as \`${config.resolutionLabelPrefix}fixed\` or \`${config.resolutionLabelPrefix}intended\`)`
         : '';
+
       lines.push(
         `   - **${name}**: ${reopen} marks an item closed without a confirmed fix, so the new report is additional evidence. Ask the user, then reopen it (\`vent\` with \`onClosedMatch: "reopen"\` and \`closedMatchUrl\`, or manually reopen, ${prefixNote}, and comment with the new evidence). Other closed items${otherExamples} indicate a likely regression: file a new item that links the closed one (\`onClosedMatch: "create"\` and \`closedMatchUrl\`) and check why the earlier fix or documentation did not hold.`,
       );
@@ -142,8 +154,10 @@ function describeChangeRequestApproval(destinations: Record<string, DestinationC
     '     authorizes these steps only: still ask before merging, or before posting',
     '     anywhere else.',
   ];
+
   if (auto.length === 0) return askLine;
   if (ask.length === 0) return autoLine;
+
   return [
     `   - For ${formatNames(ask)}: draft the branch name, commit message, PR/MR title`,
     '     and description, and the vent item comment, then ask once with the',
@@ -158,11 +172,14 @@ function describeChangeRequestApproval(destinations: Record<string, DestinationC
 
 function describeChangeRequestStep(destinations: Record<string, DestinationConfig>): string[] {
   const names = changeRequestDestinationNames(destinations);
+
   if (names.length === 0) return [];
+
   const scope =
     names.length === Object.keys(destinations).length
       ? 'For every vent item'
       : `For vent items in ${formatNames(names)}`;
+
   return [
     `1. **Open a PR or MR.** ${scope}, a resolution that changes files must land`,
     '   through a GitHub pull request or GitLab merge request, so the fix is',
@@ -221,6 +238,7 @@ function describeCloseOutSteps(destinations: Record<string, DestinationConfig>):
 
   if (issueDestinations.length === 0 && fileDestinations.length > 0) {
     const paths = fileDestinations.map(([, config]) => `\`${config.path}\``).join(' or ');
+
     return [
       '1. **Close out after approval.** Once the fix is in place:',
       ...waitForMerge,
@@ -258,6 +276,7 @@ function describeCloseOutSteps(destinations: Record<string, DestinationConfig>):
         return `Pick the resolution label (${configuredPrefixes.map((prefix) => `\`${prefix}<name>\``).join(' or ')}, matching the destination's configured prefix) and native close reason:`;
     }
   };
+
   const prefixHeading = formatPrefixHeading();
 
   return [

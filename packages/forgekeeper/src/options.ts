@@ -176,9 +176,12 @@ class Reader {
   modelList(value: unknown): string[] | { reason: string } {
     if (!Array.isArray(value) || value.length === 0)
       return { reason: 'must be a nonempty list of "provider/model" IDs' };
+
     const invalid = value.filter((entry) => typeof entry !== 'string' || !MODEL.test(entry));
+
     if (invalid.length)
       return { reason: `has ${JSON.stringify(invalid)}, but entries must be "provider/model" IDs` };
+
     return [...new Set(value as string[])];
   }
 
@@ -186,11 +189,14 @@ class Reader {
   // dropped, so the rules that name it are too.
   modelGroups(value: unknown): Map<string, string[]> {
     const groups = new Map<string, string[]>();
+
     if (value === undefined) return groups;
+
     if (!isObject(value)) {
       this.ignore('automation.modelGroups', 'must map group names to model lists', 'no groups');
       return groups;
     }
+
     for (const [name, models] of Object.entries(value)) {
       if (!GROUP.test(name)) {
         this.ignore(
@@ -200,13 +206,17 @@ class Reader {
         );
         continue;
       }
+
       const parsed = this.modelList(models);
+
       if (!Array.isArray(parsed)) {
         this.ignore(`automation.modelGroups.${name}`, parsed.reason, 'no group');
         continue;
       }
+
       groups.set(name, parsed);
     }
+
     return groups;
   }
 
@@ -218,13 +228,17 @@ class Reader {
     groups: ReadonlyMap<string, string[]>,
   ): string[] | undefined | null {
     const { allowedModels: listed, allowedModelGroup: group } = rule;
+
     if (listed !== undefined && group !== undefined) {
       this.ignore(path, 'can set allowedModels or allowedModelGroup, not both', 'no rule');
       return null;
     }
+
     if (group !== undefined) {
       const models = typeof group === 'string' ? groups.get(group) : undefined;
+
       if (models) return models;
+
       this.ignore(
         path,
         `names allowed model group ${JSON.stringify(group)}, which automation.modelGroups doesn't define`,
@@ -232,9 +246,13 @@ class Reader {
       );
       return null;
     }
+
     if (listed === undefined) return undefined;
+
     const parsed = this.modelList(listed);
+
     if (Array.isArray(parsed)) return parsed;
+
     this.ignore(path, `allowedModels ${parsed.reason}`, 'no rule');
     return null;
   }
@@ -243,16 +261,20 @@ class Reader {
   // when they're invalid, which drops the rule, so a mistake never widens it.
   authors(path: string, rule: Source): string[] | undefined | null {
     if (rule.authors === undefined) return undefined;
+
     if (exactList(rule.authors, ACCOUNT))
       return [...new Set(rule.authors.map((name) => name.toLowerCase()))];
+
     this.ignore(path, 'authors must be a nonempty list of exact usernames', 'no rule');
     return null;
   }
 
   execution(path: string, value: unknown): AutomationExecutionMode | null {
     if (value === undefined) return 'session';
+
     if (EXECUTIONS.includes(value as AutomationExecutionMode))
       return value as AutomationExecutionMode;
+
     this.ignore(path, `execution must be one of ${quoted(EXECUTIONS)}`, 'no rule');
     return null;
   }
@@ -260,18 +282,24 @@ class Reader {
   automation(value: unknown): { rules: AutomationRule[] } {
     const source = this.object('automation', value, ['rules', 'modelGroups']);
     const groups = this.modelGroups(source.modelGroups);
+
     if (source.rules === undefined) return { rules: [] };
+
     if (!Array.isArray(source.rules)) {
       this.ignore('automation.rules', 'must be a list', 'no rules');
       return { rules: [] };
     }
+
     const rules: AutomationRule[] = [];
+
     source.rules.forEach((rule: unknown, index: number) => {
       const path = `automation.rules[${index}]`;
+
       if (!isObject(rule) || (rule.on !== 'review' && rule.on !== 'job-failed')) {
         this.ignore(path, 'must set "on" to "review" or "job-failed"', 'no rule');
         return;
       }
+
       if ('checkout' in rule) {
         this.ignore(
           path,
@@ -280,10 +308,12 @@ class Reader {
         );
         return;
       }
+
       const exact =
         typeof rule.host === 'string' &&
         HOST.test(rule.host.toLowerCase()) &&
         exactList(rule.projects, PROJECT_PATTERN);
+
       if (rule.on === 'job-failed') {
         if (
           Object.keys(rule).some((key) => !RULE_KEYS.includes(key)) ||
@@ -297,12 +327,17 @@ class Reader {
           );
           return;
         }
+
         const allowedModels = this.allowedModels(path, rule, groups);
         const authors = this.authors(path, rule);
         const excluded = this.excludeProjects(path, rule);
+
         if (allowedModels === null || authors === null || excluded === null) return;
+
         const execution = this.execution(path, rule.execution);
+
         if (execution === null) return;
+
         rules.push({
           on: 'job-failed',
           host: (rule.host as string).toLowerCase(),
@@ -317,6 +352,7 @@ class Reader {
         });
         return;
       }
+
       if (
         Object.keys(rule).some((key) => ![...RULE_KEYS, 'reviewers'].includes(key)) ||
         !exact ||
@@ -330,12 +366,17 @@ class Reader {
         );
         return;
       }
+
       const allowedModels = this.allowedModels(path, rule, groups);
       const authors = this.authors(path, rule);
       const excluded = this.excludeProjects(path, rule);
+
       if (allowedModels === null || authors === null || excluded === null) return;
+
       const execution = this.execution(path, rule.execution);
+
       if (execution === null) return;
+
       rules.push({
         on: 'review',
         host: (rule.host as string).toLowerCase(),
@@ -354,8 +395,10 @@ class Reader {
   // The rule's exact `excludeProjects`, lowercase, undefined when unset, null when invalid.
   excludeProjects(path: string, rule: Source): string[] | undefined | null {
     if (rule.excludeProjects === undefined) return undefined;
+
     if (exactList(rule.excludeProjects, PROJECT))
       return [...new Set(rule.excludeProjects.map((project) => project.toLowerCase()))];
+
     this.ignore(path, 'excludeProjects must be a nonempty list of exact projects', 'no rule');
     return null;
   }
@@ -377,10 +420,12 @@ class Reader {
   // its defaults.
   object(path: string, value: unknown, known: readonly string[]): Source {
     if (value === undefined) return {};
+
     if (!isObject(value)) {
       this.ignore(path, 'must be an object', 'the defaults');
       return {};
     }
+
     this.unknown(path, value, known);
     return value;
   }
@@ -388,6 +433,7 @@ class Reader {
   boolean(path: string, value: unknown, fallback: boolean): boolean {
     if (value === undefined) return fallback;
     if (typeof value === 'boolean') return value;
+
     this.ignore(path, 'must be true or false', String(fallback));
     return fallback;
   }
@@ -395,6 +441,7 @@ class Reader {
   choice<T extends string>(path: string, value: unknown, choices: readonly T[], fallback: T): T {
     if (value === undefined) return fallback;
     if (choices.includes(value as T)) return value as T;
+
     this.ignore(path, `must be one of ${quoted(choices)}`, `"${fallback}"`);
     return fallback;
   }
@@ -402,6 +449,7 @@ class Reader {
   pollSeconds(value: unknown): number {
     if (value === undefined) return DEFAULT_POLL_SECONDS;
     if (typeof value === 'number' && Number.isFinite(value) && value > 0) return value;
+
     this.ignore('pollSeconds', 'must be a positive number', String(DEFAULT_POLL_SECONDS));
     return DEFAULT_POLL_SECONDS;
   }
@@ -410,12 +458,14 @@ class Reader {
   mark(path: string, value: unknown, fallback: string): string {
     if (value === undefined) return fallback;
     if (typeof value === 'string') return value;
+
     this.ignore(path, 'must be a string', `"${fallback}"`);
     return fallback;
   }
 
   hosts(path: string, value: unknown) {
     if (value === undefined) return;
+
     if (!Array.isArray(value) || value.some((host) => typeof host !== 'string'))
       this.ignore(path, 'must be a list of host names', 'the host names in it');
   }
@@ -423,56 +473,78 @@ class Reader {
   // A list replaces the defaults, and an invalid value keeps them.
   reviewBots(value: unknown): ReviewBots {
     if (value === undefined) return DEFAULT_REVIEW_BOTS;
+
     const fail = (reason: string) => {
       this.ignore('reviewBots', reason, 'the defaults');
       return DEFAULT_REVIEW_BOTS;
     };
+
     if (!isObject(value))
       return fail('must map hosts to lists of usernames, such as {"gitlab.com": ["name"]}');
+
     const bots: Record<string, string[]> = {};
+
     for (const [key, names] of Object.entries(value)) {
       const host = key.toLowerCase();
+
       if (!HOST.test(host)) return fail(`has ${JSON.stringify(key)}, which isn't a host name`);
+
       if (!Array.isArray(names) || names.some((name) => typeof name !== 'string'))
         return fail(`must list usernames for ${key}`);
+
       const wanted = (names as string[]).map((name) => name.toLowerCase());
       const invalid = wanted.filter((name) => !USERNAME.test(name));
+
       if (invalid.length)
         return fail(
           `lists ${JSON.stringify(invalid)} for ${key}, but usernames must be exact, without wildcards`,
         );
+
       bots[host] = [...new Set([...(bots[host] ?? []), ...wanted])];
     }
+
     return bots;
   }
 
   policy(event: keyof LifecycleExecution, value: unknown): EventPolicy {
     const path = `lifecycleExecution.${event}`;
+
     if (value === undefined) return NOTIFY;
+
     const fail = (reason: string) => {
       this.ignore(path, reason, '"notify"');
       return NOTIFY;
     };
+
     if (!isObject(value)) return fail('must be an object, such as {"mode": "notify"}');
+
     this.unknown(path, value, ['mode', 'actions']);
     if (!MODES.includes(value.mode as ExecutionMode))
       return fail(`mode must be one of ${quoted(MODES)}`);
+
     const mode = value.mode as ExecutionMode;
     const listed = value.actions ?? [];
+
     if (!Array.isArray(listed)) return fail('actions must be a list');
+
     const unsupported = listed.filter(
       (action) => !ACTIONS[event].includes(action as ExecutionAction),
     );
+
     if (unsupported.length)
       return fail(
         `actions has ${JSON.stringify(unsupported)}, but supports only ${quoted(ACTIONS[event])}`,
       );
+
     const actions = [...new Set(listed as ExecutionAction[])];
+
     if (mode === 'notify') {
       if (actions.length) this.ignore(path, 'mode "notify" takes no actions', 'no actions');
       return NOTIFY;
     }
+
     if (!actions.length) return fail(`mode "${mode}" needs at least one action`);
+
     return { mode, actions };
   }
 }
@@ -480,6 +552,7 @@ class Reader {
 export function statusOptions(options: unknown): StatusOptions {
   const read = new Reader();
   const source = isObject(options) ? options : {};
+
   read.unknown('', source, OPTIONS);
   const watch = read.object('watch', source.watch, Object.keys(DEFAULT_WATCH));
   const delivery = read.object('delivery', source.delivery, Object.keys(DEFAULT_DELIVERY));
@@ -488,6 +561,7 @@ export function statusOptions(options: unknown): StatusOptions {
     source.lifecycleExecution,
     Object.keys(ACTIONS),
   );
+
   read.hosts('hosts', source.hosts);
   read.hosts('githubHosts', source.githubHosts);
   const watched = (key: keyof Watch) =>
@@ -495,6 +569,7 @@ export function statusOptions(options: unknown): StatusOptions {
   const delivered = (key: keyof Delivery) =>
     read.choice(`delivery.${key}`, delivery[key], DELIVERIES, DEFAULT_DELIVERY[key]);
   const title = read.object('title', source.title, ['active', 'retired']);
+
   return {
     enabled: read.boolean('status', source.status, true),
     inbox: read.boolean('inbox', source.inbox, false),
@@ -531,11 +606,15 @@ export function coversProject(
   project: string,
 ): boolean {
   const path = project.toLowerCase();
+
   if (rule.excludeProjects?.some((entry) => entry.toLowerCase() === path)) return false;
+
   return rule.projects.some((raw) => {
     const entry = raw.toLowerCase();
+
     if (entry === '*') return true;
     if (entry.endsWith('/*')) return path.startsWith(entry.slice(0, -1));
+
     return entry === path;
   });
 }

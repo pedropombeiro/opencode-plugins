@@ -15,9 +15,11 @@ export async function mapLimit<T, R>(
   const worker = async () => {
     while (next < items.length) {
       const index = next++;
+
       results[index] = await fn(items[index]);
     }
   };
+
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
   return results;
 }
@@ -25,14 +27,16 @@ export async function mapLimit<T, R>(
 // Runs at most `limit` tasks at once, in the order they were queued.
 export function createLimiter(limit: number) {
   let running = 0;
-  const queue: Array<() => void> = [];
+  const queue: (() => void)[] = [];
   // A finished task hands its slot to the next queued one, so a task that
   // arrives during the handoff can't take the slot too.
   const release = () => {
     const next = queue.shift();
+
     if (next) next();
     else running--;
   };
+
   return async <T>(task: () => Promise<T>): Promise<T> => {
     if (running >= limit) await new Promise<void>((resolve) => queue.push(resolve));
     else running++;
@@ -51,6 +55,7 @@ export function createLimiter(limit: number) {
 export function limitExec(run: Exec, limit = CONCURRENCY, signal?: AbortSignal): Exec {
   const limited = createLimiter(limit);
   const cancelled = { stdout: '', stderr: 'The plugin stopped', code: -1 };
+
   return (file, args, cwd) =>
     limited(async () => (signal?.aborted ? cancelled : run(file, args, cwd)));
 }

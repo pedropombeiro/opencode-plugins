@@ -12,12 +12,13 @@ import { discussions, node, repository } from './testing';
 
 describe('GitLabForge.findByBranch', () => {
   test('counts unresolved threads across pages and filters other source projects', async () => {
-    const calls: Array<Record<string, string>> = [];
+    const calls: Record<string, string>[] = [];
     const graphql: GraphQL = async (_host, query, variables) => {
       calls.push(variables);
       if (query.includes('discussions(') && query.includes('$after')) {
         if (variables.after === 'c1')
           return { project: { mergeRequest: { discussions: discussions([[true, false]], 'c2') } } };
+
         return {
           project: {
             mergeRequest: {
@@ -29,6 +30,7 @@ describe('GitLabForge.findByBranch', () => {
           },
         };
       }
+
       return {
         p0: { mergeRequests: { nodes: [] } },
         p1: {
@@ -52,6 +54,7 @@ describe('GitLabForge.findByBranch', () => {
     };
 
     const result = await new GitLabForge(graphql).findByBranch(repository);
+
     expect(calls[0]).toEqual({ branch: 'feature', p0: 'me/project', p1: 'group/project' });
     expect(result).toHaveLength(1);
     expect(result[0]).toMatchObject({
@@ -68,6 +71,7 @@ describe('GitLabForge.findByBranch', () => {
 
   test('returns an empty list without an MR and handles a missing pipeline', async () => {
     const empty: GraphQL = async () => ({ p0: { mergeRequests: { nodes: [] } }, p1: null });
+
     expect(await new GitLabForge(empty).findByBranch(repository)).toEqual([]);
 
     const noPipeline: GraphQL = async () => ({
@@ -78,6 +82,7 @@ describe('GitLabForge.findByBranch', () => {
       },
     });
     const [mr] = await new GitLabForge(noPipeline).findByBranch(repository);
+
     expect(mr.pipeline).toBeUndefined();
   });
 
@@ -86,6 +91,7 @@ describe('GitLabForge.findByBranch', () => {
       p0: { mergeRequests: { nodes: [node({ iid: '5', updatedAt: '2026-09-01T00:00:00Z' })] } },
       p1: { mergeRequests: { nodes: [node({ iid: '7', updatedAt: '2026-10-02T00:00:00Z' })] } },
     });
+
     expect((await new GitLabForge(graphql).findByBranch(repository)).map((mr) => mr.iid)).toEqual([
       '7',
       '5',
@@ -128,6 +134,7 @@ describe('GitLabForge title lookups', () => {
         },
       };
     };
+
     expect(await new GitLabForge(graphql).findNumberByBranch(repository)).toBe('7');
     expect(seen?.variables).toEqual({ branch: 'feature', p0: 'me/project', p1: 'group/project' });
     expect(seen?.query).not.toContain('discussions');
@@ -143,7 +150,9 @@ describe('GitLabForge title lookups', () => {
       expect(query).toBe(SOURCE_BRANCH_QUERY);
       return { project: { mergeRequest: { sourceBranch: '12-fix' } } };
     };
+
     const ref = { forge: 'gitlab' as const, host: 'gitlab.com', project: 'g/p', iid: '4' };
+
     expect(await new GitLabForge(graphql).sourceBranch(ref)).toBe('12-fix');
     expect(seen).toEqual({ project: 'g/p', iid: '4' });
     expect(
@@ -193,6 +202,7 @@ describe('GitLabForge.issue', () => {
         },
       };
     };
+
     expect(await new GitLabForge(graphql).issue(ref)).toEqual({
       forge: 'gitlab',
       open: true,
@@ -211,6 +221,7 @@ describe('GitLabForge.issue', () => {
     const closed = async () => ({
       project: { workItems: { nodes: [{ state: 'CLOSED', widgets: [{ status: null }] }] } },
     });
+
     expect(await new GitLabForge(closed).issue(ref)).toEqual({
       forge: 'gitlab',
       open: false,
@@ -224,6 +235,7 @@ describe('GitLabForge.issue', () => {
 
   test('is undefined for an issue that does not exist', async () => {
     const none = async () => ({ project: { workItems: { nodes: [] } } });
+
     expect(await new GitLabForge(none).issue(ref)).toBeUndefined();
     expect(await new GitLabForge(async () => ({ project: null })).issue(ref)).toBeUndefined();
   });
@@ -241,9 +253,11 @@ describe('GitLabForge.issue', () => {
           },
         };
       }
+
       expect(variables).toEqual({ project: ref.project, prefix: 'group::', after: 'next' });
       return { project: { labels: { nodes: [{ title: 'group::example' }] } } };
     };
+
     expect(await new GitLabForge(graphql).issue(ref)).toMatchObject({
       availableLabelPrefixes: ['group::'],
     });
@@ -262,6 +276,7 @@ describe('glabGraphQL', () => {
     } catch (error) {
       return error as ForgeError;
     }
+
     throw new Error('Expected the lookup to fail');
   };
 
@@ -271,6 +286,7 @@ describe('glabGraphQL', () => {
       seen = args;
       return { stdout: '{"data":{"ok":true}}', stderr: '', code: 0 };
     };
+
     expect(await glabGraphQL(exec, '/repo')('gitlab.com', 'query', { branch: '123' })).toEqual({
       ok: true,
     });
@@ -291,6 +307,7 @@ describe('glabGraphQL', () => {
     expect((await failure(run('', 'spawn glab ENOENT', -1))).kind).toBe('missing-glab');
     expect((await failure(run('', 'glab: 429 Too Many Requests', 1))).kind).toBe('rate-limit');
     const graphqlError = await failure(run('{"errors":[{"message":"Field missing"}]}', '', 1));
+
     expect(graphqlError).toBeInstanceOf(ForgeError);
     expect(graphqlError.message).toBe('Field missing');
   });
@@ -298,6 +315,7 @@ describe('glabGraphQL', () => {
   test('fails the lookup when a field errored, even next to data', async () => {
     // A timed-out field is `null` next to its error, which isn't a missing MR.
     const partial = '{"data":{"p0":null},"errors":[{"message":"request timed out","path":["p0"]}]}';
+
     expect(await failure(run(partial))).toMatchObject({
       kind: 'request',
       message: 'request timed out',
@@ -316,11 +334,12 @@ describe('glabGraphQL', () => {
   });
 
   test('requestStates and issueStates batch IIDs and split on request errors', async () => {
-    const mrQueries: Array<Record<string, string>> = [];
+    const mrQueries: Record<string, string>[] = [];
     const mrForge = new GitLabForge(async (_host, _query, variables) => {
       mrQueries.push(variables);
       if ('i1' in variables) throw new ForgeError('request', 'Request timed out');
       const iid = variables.i0;
+
       if (iid === '3') throw new ForgeError('request', 'Single item failed');
       return {
         project: {
@@ -343,6 +362,7 @@ describe('glabGraphQL', () => {
       '2',
       '3',
     ]);
+
     expect(mrStates.get('1')).toEqual({
       iid: '1',
       title: 'MR 1',
@@ -371,6 +391,7 @@ describe('glabGraphQL', () => {
       '11',
       '12',
     ]);
+
     expect(issueStates.get('10')).toEqual({ iid: '10', open: false });
     expect(issueStates.get('11')).toEqual({ iid: '11', open: true });
     expect(issueStates.has('12')).toBe(false);
@@ -382,6 +403,7 @@ describe('glabGraphQL', () => {
         attempts++;
         throw new ForgeError(kind, `${kind} failed`);
       });
+
       await expect(
         failForge.requestStates({ host: 'gitlab.com', path: 'g/p' }, ['1', '2', '3']),
       ).rejects.toMatchObject({ kind });
@@ -390,7 +412,7 @@ describe('glabGraphQL', () => {
   });
 
   test('unresolvedDiscussions paginates resolvable open threads and resolveDiscussion toggles resolution', async () => {
-    const calls: Array<{ query: string; variables: Record<string, unknown> }> = [];
+    const calls: { query: string; variables: Record<string, unknown> }[] = [];
     const forge = new GitLabForge(async (_host, query, variables) => {
       calls.push({ query, variables });
       if (query.includes('discussionToggleResolve')) {
@@ -401,6 +423,7 @@ describe('glabGraphQL', () => {
           },
         };
       }
+
       if (query.includes('note(id: $note)')) {
         const notes = Array.from({ length: 21 }, (_, index) => ({
           id: `gid://gitlab/Note/${101 + index}`,
@@ -410,6 +433,7 @@ describe('glabGraphQL', () => {
               ? null
               : { username: 'gitlab-bot', bot: true },
         }));
+
         return {
           note: {
             discussion: {
@@ -430,6 +454,7 @@ describe('glabGraphQL', () => {
           },
         };
       }
+
       return {
         project: {
           mergeRequest: {
@@ -473,6 +498,7 @@ describe('glabGraphQL', () => {
     });
     const ref = { forge: 'gitlab' as const, host: 'gitlab.com', project: 'g/p', iid: '275286' };
     const unresolved = await forge.unresolvedDiscussions(ref);
+
     expect(unresolved).toMatchObject({
       complete: true,
       discussions: [
@@ -489,6 +515,7 @@ describe('glabGraphQL', () => {
       await forge.discussion(ref, { id: 'gid://gitlab/Discussion/disc-bot', anchor: 'foreign' }),
     ).toBeUndefined();
     const id = 'gid://gitlab/Discussion/disc-bot';
+
     expect(await forge.discussion(ref, { id, anchor: 'partial' })).toMatchObject({
       incomplete: true,
     });

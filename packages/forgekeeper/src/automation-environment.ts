@@ -65,6 +65,7 @@ export function environmentProvider(
 ): AutomationEnvironmentProvider {
   const id = record?.execution?.provider ?? environments?.default;
   const provider = environments?.providers.find((entry) => entry.id === id);
+
   if (!provider)
     throw new Error(`Execution environment provider ${id ?? '(unset)'} is unavailable`);
   if (record?.execution && record.execution.version !== provider.version)

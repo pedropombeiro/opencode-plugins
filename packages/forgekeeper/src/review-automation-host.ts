@@ -22,13 +22,7 @@ import {
   isJobFailure,
   sameUpdate,
 } from './job-investigation';
-import {
-  freshPresence,
-  linkedOwner,
-  placeholderMessageID,
-  presenceKey,
-  type DirectorySession,
-} from './linked-session';
+import { freshPresence, linkedOwner, placeholderMessageID, presenceKey } from './linked-session';
 import { createLocalEnvironment, localRunnerOf as runnerOf } from './local-automation-environment';
 import type { AutomationRule } from './options';
 import {
@@ -121,6 +115,7 @@ export async function ownerPolicy(ctx: Context, owner: SessionInfo) {
     agentID: owner.agent,
     location: { directory: owner.location.directory },
   });
+
   return {
     agent: owner.agent,
     permissions: [...agent.data.permissions, ...(owner.permissions ?? [])],
@@ -139,6 +134,7 @@ export function pushNotice(sourceBranch: string, remote: string | undefined) {
   const fence = '`'.repeat(
     Math.max(3, ...(command.match(/`+/g) ?? []).map((run) => run.length + 1)),
   );
+
   return [
     `The worktree has a detached HEAD. To publish commits made there, run this in it${remote ? '' : ", with the source project's remote for <remote>"}:`,
     `${fence}sh\n${command}\n${fence}`,
@@ -157,23 +153,23 @@ export async function findAssociatedRootSessions(
   url: string,
 ): Promise<string[]> {
   const ids = new Set<string>();
+
   for (const { key, value } of await env.scan('sessions/')) {
     if (!includesRequest((value as { targets?: Target[] }).targets ?? [], url)) continue;
     const sessionID = key.slice('sessions/'.length);
     let session;
+
     try {
       session = await ctx.session.get({ sessionID });
     } catch (error) {
       if (env.missingSession(error)) continue;
       throw error;
     }
-    if (
-      !session.parentID &&
-      session.time.archived === undefined &&
-      !linkedOwner(session as DirectorySession)
-    )
+
+    if (!session.parentID && session.time.archived === undefined && !linkedOwner(session))
       ids.add(sessionID);
   }
+
   return [...ids];
 }
 
@@ -189,31 +185,41 @@ export async function transcriptOutcome(
   const attempt = record?.messageID === claim.messageID ? record : undefined;
   // A linked session runs the turn for the owning session, which holds the claim.
   const sessionID = attempt ? runnerOf(attempt) : claim.sessionID;
+
   if (!sessionID) throw new Error('The execution has no local session');
   const messages = await ctx.session.context({ sessionID });
   // Input during the attempt's turn makes its outcome uncertain, but while
   // the session hasn't been idle since that input, the turn is still going.
   const steered = async (input: { time: { created: number } }): Promise<ExecutionOutcome> => {
     const idle = (await ctx.session.get({ sessionID })).time.idle;
+
     return idle === undefined || idle < input.time.created ? 'running' : 'unknown';
   };
+
   const index = messages.findIndex((message) => message.id === claim.messageID);
+
   if (index >= 0) {
     for (const message of messages.slice(index + 1)) {
       if (isTurnInput(message)) return steered(message);
       if (message.type === 'idle') return message.outcome === 'succeeded' ? 'completed' : 'failed';
     }
+
     const session = await ctx.session.get({ sessionID });
+
     if (
       session.time.idle !== undefined &&
       session.time.idle >= messages[index].time.created &&
       session.outcome
     )
       return session.outcome === 'succeeded' ? 'completed' : 'failed';
+
     return 'running';
   }
+
   const startedAt = attempt?.startedAt;
+
   if (startedAt === undefined) return 'pending';
+
   // Input during the attempt's turn makes it uncertain. Input after its
   // recorded end starts a later turn.
   const ended = attempt!.ended;
@@ -223,11 +229,15 @@ export async function transcriptOutcome(
       message.time.created >= startedAt &&
       !(ended && message.time.created > ended.at),
   );
+
   if (input) return ended ? 'unknown' : steered(input);
   if (ended) return ended.outcome === 'succeeded' ? 'completed' : 'failed';
+
   const session = await ctx.session.get({ sessionID });
+
   // Not idle since the attempt started, so its turn is still going.
   if (session.time.idle === undefined || session.time.idle < startedAt) return 'running';
+
   // The turn ended, but its end isn't recorded yet, or was missed.
   return 'pending';
 }
@@ -246,6 +256,7 @@ export function createAutomationHost(
     if (env.closing()) throw new Error('The plugin stopped');
     return claims.records.save(record, expected);
   };
+
   const associations = (url: string) => findAssociatedRootSessions(ctx, env, url);
   const exists = async (sessionID: string) => {
     try {
@@ -253,9 +264,11 @@ export function createAutomationHost(
       return true;
     } catch (error) {
       if (env.missingSession(error)) return false;
+
       throw error;
     }
   };
+
   const findings = (
     item: FeedbackItem,
     reviewers: readonly string[] | undefined,
@@ -273,13 +286,17 @@ export function createAutomationHost(
     agent?: string;
   }): Promise<ModelRef | undefined> => {
     if (session.model) return session.model;
+
     const agent = session.agent
       ? (await ctx.agent.get({ agentID: session.agent })).data.model
       : undefined;
+
     return agent ?? (await ctx.model.default()).data ?? undefined;
   };
+
   const model = async (sessionID: string) => {
     const found = await modelOf(await ctx.session.get({ sessionID }));
+
     return found ? modelKey(found) : undefined;
   };
 
@@ -289,9 +306,12 @@ export function createAutomationHost(
     requested: string,
   ) {
     const ref = parseUrl(record.item.url);
+
     if (!ref) return;
+
     for (const project of record.downstreamProjects ?? []) {
       const allowed = investigationModels(configured, downstreamRef(ref, project));
+
       if (allowed && !allowed.includes(requested))
         throw new Error(
           'The downstream project’s model policy changed or this turn switched models. Retry feedback work to refresh the investigation.',
@@ -316,6 +336,7 @@ export function createAutomationHost(
         `The session no longer targets this ${requestNoun(parseReference(item.url)?.ref.forge)} here`,
       );
     const session = await ctx.session.get({ sessionID: item.sessionID });
+
     if (session.parentID) throw new Ineligible('Subagents cannot own review automation');
     const policy = await resolvePolicy(deps, directory, configured, resolveAuthor, item, automatic);
     const { rules } = policy;
@@ -323,15 +344,18 @@ export function createAutomationHost(
       ? undefined
       : await checkoutMismatch(deps, directory, policy, isJobFailure(item));
     let placement: Placement = 'session';
+
     if (mismatch) {
       if (!environmentExecution(rules, policy.ref, item)) throw new Ineligible(mismatch);
       placement = 'environment';
     }
+
     // An investigation changes nothing, so a read-only agent may run it.
     if (session.agent === 'plan' && !isJobFailure(item))
       throw new Ineligible('Switch the owning session to a coding agent before acting on feedback');
     return { placement, rules };
   }
+
   const validate = (item: FeedbackItem, automatic: boolean) =>
     validateWith(item, automatic, env.rules);
 
@@ -343,6 +367,7 @@ export function createAutomationHost(
     const state = (await ctx.storage.get(
       `feedback-inbox/${encodeURIComponent(ownerDirectory)}`,
     )) as InboxState | undefined;
+
     if (
       env.closing() ||
       !state ||
@@ -351,16 +376,19 @@ export function createAutomationHost(
     )
       throw canceled();
     let owner;
+
     try {
       owner = await ctx.session.get({ sessionID: item.sessionID });
     } catch (error) {
       if (env.missingSession(error)) throw canceled();
       throw error;
     }
+
     if (owner.time.archived !== undefined || owner.location.directory !== ownerDirectory)
       throw canceled();
     const stored = (await ctx.storage.get(`sessions/${item.sessionID}`)) as
       { targets?: Target[] } | undefined;
+
     if (!includesRequest(stored?.targets ?? [], item.url)) throw canceled();
   }
 
@@ -386,18 +414,21 @@ export function createAutomationHost(
     pushNotice,
   });
   const environments = { default: local.id, providers: [local] };
+
   // What the first-request checks read from where the turn runs. In the
   // owning session, they're this instance's. For a linked session, they're
   // the owning instance's current rules and checks, so the turn never runs
   // under the worktree's own configuration.
   function startContext(record: AutomationRecord): StartContext {
     const execution = record.execution;
+
     if (!execution)
       return {
         pending: assertPending,
         rules: async () => env.rules,
         async check(item, automatic, configured) {
           const { placement, rules } = await validateWith(item, automatic, configured);
+
           if (placement !== 'session')
             throw new Ineligible(
               `The checkout does not match the ${requestNoun(parseReference(item.url)?.ref.forge)} source project and branch`,
@@ -406,12 +437,14 @@ export function createAutomationHost(
         },
         admit: async () => {},
       };
+
     if (execution.stage !== 'submitting') throw new Error('Review automation is no longer running');
     return environmentProvider(environments, record).startContext(record as LinkedRecord);
   }
 
   function linkedStartContext(record: LinkedRecord): Omit<StartContext, 'admit'> {
     const execution = record.execution;
+
     if (
       !execution.ownerDirectory ||
       !execution.head ||
@@ -420,10 +453,12 @@ export function createAutomationHost(
     )
       throw new Error('The local execution source is unavailable');
     const ownerDirectory = execution.ownerDirectory;
+
     return {
       pending: (item) => assertOwnerPending(item, ownerDirectory),
       async rules() {
         const owner = freshPresence(await ctx.storage.get(presenceKey(ownerDirectory)), now());
+
         if (!owner)
           throw new Error(
             `Forgekeeper isn't running in ${execution.ownerDirectory}, which owns this turn, so its rules couldn't be checked.`,
@@ -439,6 +474,7 @@ export function createAutomationHost(
           item,
           automatic,
         );
+
         if (!environmentExecution(rules, ref, item))
           throw new Error('The automation rules no longer let this turn run in an environment');
         if (request.headSha !== execution.head)
@@ -458,9 +494,12 @@ export function createAutomationHost(
   ): string {
     if (phase === 'started') {
       const action = job ? 'investigating failed jobs for' : 'preparing review fixes for';
+
       return `Forgekeeper: ${action} ${label}`;
     }
+
     const kind = job ? 'failed-job investigation' : 'review preparation';
+
     return `Forgekeeper: ${kind} ${state} for ${label}`;
   }
 
@@ -474,20 +513,26 @@ export function createAutomationHost(
   ): string[] {
     if (phase === 'started') {
       const noun = requestNoun(parseReference(url)?.ref.forge);
+
       return [
         `Forgekeeper is ${task} ${url} in a linked session, because this checkout isn't at the ${noun}'s head commit.`,
         ...details,
       ];
     }
+
     const suffix = reason ? ` ${reason}` : '';
+
     return [`Forgekeeper's linked session for ${url} ended: ${state}.${suffix}`, ...details];
   }
+
   async function notify(record: AutomationRecord, phase: 'started' | 'ended') {
     if (!record.execution) return;
+
     const provider = environmentProvider(environments, record);
     const owner = await ctx.session
       .get({ sessionID: record.item.sessionID })
       .catch(() => undefined);
+
     if (owner && owner.time?.archived === undefined) {
       const details = await provider.describe(record, phase).catch(() => []);
       const job = isJobFailure(record.item);
@@ -503,10 +548,13 @@ export function createAutomationHost(
         details,
       );
       const description = linkedNotifyDescription(phase, job, label, record.state);
+
       await env.relay(record.item.sessionID, description, lines.join('\n\n'), true);
     }
+
     if (phase === 'ended' && record.state === 'completed' && provider.archive) {
       const archived = await provider.archive(record).catch(() => undefined);
+
       if (typeof archived === 'string') {
         env.sessionsCleanedUp?.([archived]);
       } else if (archived) {
@@ -520,6 +568,7 @@ export function createAutomationHost(
 
   async function assertPending(item: FeedbackItem) {
     const state = await env.inbox.list();
+
     if (
       env.closing() ||
       state.paused ||
@@ -531,12 +580,14 @@ export function createAutomationHost(
 
   async function assertSoleOwner(item: FeedbackItem) {
     const sessions = await associations(item.url);
+
     if (sessions.length !== 1 || sessions[0] !== item.sessionID)
       throw new Error('Review automation ownership changed before the coding turn');
   }
 
   async function pipelineDone(item: FeedbackItem) {
     const request = await currentRequest(deps, directory, item.url);
+
     return (
       !request ||
       request.state !== 'opened' ||
@@ -548,6 +599,7 @@ export function createAutomationHost(
   // The attempt with its turn started now, under `models`.
   const startedRecord = (record: AutomationRecord, models: string[] | undefined) => {
     const started: AutomationRecord = { ...record, startedAt: now() };
+
     if (models) started.models = models;
     else delete started.models;
     return started;
@@ -558,12 +610,15 @@ export function createAutomationHost(
     ((ms: number) =>
       new Promise<void>((resolve) => {
         if (env.signal.aborted) return resolve();
+
         const finish = () => {
           clearTimeout(timer);
           env.signal.removeEventListener('abort', finish);
           resolve();
         };
+
         const timer = setTimeout(finish, ms);
+
         timer.unref?.();
         env.signal.addEventListener('abort', finish, { once: true });
       }));
@@ -600,8 +655,10 @@ export function createAutomationHost(
       if (env.closing()) throw new Error('The plugin stopped');
       if (expected.state === 'running' && record.execution && record.startedAt !== undefined) {
         const provider = environmentProvider(environments, record);
+
         await provider.finalize?.(record).catch(() => {});
       }
+
       return claims.records.finish(record, expected);
     },
     async status(item, record) {
@@ -615,7 +672,9 @@ export function createAutomationHost(
       };
       // A failed-job batch's status goes to the update that replaced its own.
       const current = (await env.inbox.list()).items.find((entry) => sameUpdate(entry, item));
+
       if (!current || sameStatus(current.automation, status)) return;
+
       await env.inbox.automation(current.id, status);
     },
     inbox: env.inbox.list,
@@ -628,8 +687,11 @@ export function createAutomationHost(
     async failures(item) {
       const failures = await readFailures(deps, directory, item);
       const ref = parseUrl(item.url);
+
       if (ref?.forge !== 'gitlab') return failures;
+
       let selected: Promise<string | undefined> | undefined;
+
       return {
         ...failures,
         gitlab: await inspectGitLabPipeline(
@@ -640,8 +702,11 @@ export function createAutomationHost(
           ref.project,
           async (project) => {
             const allowed = investigationModels(env.rules, downstreamRef(ref, project));
+
             if (!allowed) return true;
+
             const requested = await (selected ??= model(item.sessionID).catch(() => undefined));
+
             return requested !== undefined && allowed.includes(requested);
           },
         ),
@@ -659,12 +724,14 @@ export function createAutomationHost(
       // A prompt still runs in an archived session, which stays archived, so
       // refuse rather than start a turn there.
       const owner = await ctx.session.get({ sessionID: record.item.sessionID });
+
       if (owner.time?.archived !== undefined)
         throw new PromptRefused(
           "The session was archived, so Forgekeeper couldn't deliver the update there.",
         );
       let forgekeeper: 'job-investigate' | 'review-approval' | 'review-unblock' | 'review-prepare' =
         'review-prepare';
+
       if (isJobFailure(record.item)) forgekeeper = 'job-investigate';
       else if (isApproval(record.item)) forgekeeper = 'review-approval';
       else if (isMergeBlocked(record.item)) forgekeeper = 'review-unblock';
@@ -673,6 +740,7 @@ export function createAutomationHost(
         ? 'a review of blocking threads'
         : 'a feedback follow-up';
       const heading = `Forgekeeper: You requested ${action} on ${record.item.url}.`;
+
       await ctx.session.prompt({
         sessionID: record.item.sessionID,
         id: record.messageID,
@@ -706,6 +774,7 @@ export function createAutomationHost(
     // The task instructions for the attempt's turn.
     instructions: (record: AutomationRecord) => {
       let base = PREPARATION_INSTRUCTIONS;
+
       if (isJobFailure(record.item)) base = INVESTIGATION_INSTRUCTIONS;
       else if (isApproval(record.item)) base = APPROVAL_INSTRUCTIONS;
       else if (isMergeBlocked(record.item)) base = UNBLOCK_INSTRUCTIONS;
@@ -720,9 +789,11 @@ export function createAutomationHost(
     async authorizeStart(record: AutomationRecord, requested: string): Promise<AutomationRecord> {
       if (record.state !== 'running') throw new Error('Review automation is no longer running');
       const start = startContext(record);
+
       await start.pending(record.item);
       await assertSoleOwner(record.item);
       const ref = parseUrl(record.item.url);
+
       if (isJobFailure(record.item)) {
         // A job that fails before this first request replaces the batch's
         // update, so the request waits out the quiet time again, unless
@@ -731,6 +802,7 @@ export function createAutomationHost(
         for (;;) {
           if (env.closing()) throw new Error('The plugin stopped');
           const current = await read(record.batch);
+
           if (
             current?.state !== 'running' ||
             current.messageID !== record.messageID ||
@@ -744,15 +816,19 @@ export function createAutomationHost(
             await sleep(RECHECK_INTERVAL);
             continue;
           }
+
           const configured = await start.rules();
+
           if (!ref || (!current.manual && !investigatesJobs(configured, ref)))
             throw new Error('The failed-job automation rule is no longer enabled');
           const rules = await start.check(current.item, !current.manual, configured);
+
           // The pipeline must still fail. Jobs that failed after the prompt
           // was written don't stop the turn, which reads the pipeline itself.
           await readFailures(deps, directory, current.item);
           const models = investigationModels(rules, ref);
           const refusal = modelRefusal(models, requested, 'retry');
+
           if (refusal) throw new Error(refusal);
           checkDownstreamModels(current, configured, requested);
           await start.pending(current.item);
@@ -760,19 +836,24 @@ export function createAutomationHost(
           await assertSoleOwner(current.item);
           await start.admit();
           const started = startedRecord(current, models);
+
           if (await save(started, current)) {
             if (started.execution) await notify(started, 'started').catch(() => {});
             return started;
           }
         }
       }
+
       if (isApproval(record.item)) {
         return authorizeApprovalStart(approvalTurnHost, start, record, ref, requested);
       }
+
       if (isMergeBlocked(record.item)) {
         return authorizeUnblockStart(approvalTurnHost, start, record, ref);
       }
+
       const configured = await start.rules();
+
       if (!ref || (!record.manual && automationReviewers(configured, ref).length === 0))
         throw new Error('The review automation rule is no longer enabled');
       const rules = await start.check(record.item, !record.manual, configured);
@@ -781,16 +862,19 @@ export function createAutomationHost(
         record.manual ? undefined : automationReviewers(rules, ref),
         record.manual ? restrictedReviewers(configured, ref) : undefined,
       );
+
       if (findingsDigest(current) !== record.digest)
         throw new Error(
           'The review findings changed after the task was queued. Explicitly retry to act on the current findings.',
         );
       const models = allowedModelsFor(rules, ref, current);
       const refusal = modelRefusal(models, requested, 'retry');
+
       if (refusal) throw new Error(refusal);
       await start.pending(record.item);
       await start.admit();
       const started = startedRecord(record, models);
+
       if (!(await save(started, record)))
         throw new Error('Review automation changed before the coding turn');
       if (started.execution) await notify(started, 'started').catch(() => {});
@@ -826,9 +910,11 @@ export function createAutomationHost(
     // queued and running ones whose session is here.
     async restorable(): Promise<AutomationRecord[]> {
       const records: AutomationRecord[] = [];
+
       for (const record of await claims.records.list()) {
         if (!record.item || (record.state !== 'running' && record.state !== 'queued')) continue;
         let session;
+
         try {
           session = await ctx.session.get({ sessionID: record.item.sessionID });
         } catch (error) {
@@ -838,8 +924,10 @@ export function createAutomationHost(
           if (record.execution?.ownerDirectory === directory) records.push(record);
           continue;
         }
+
         if (session.location.directory === directory) records.push(record);
       }
+
       return records;
     },
 
@@ -852,8 +940,11 @@ export function createAutomationHost(
     // Inspects leftover Forgekeeper worktrees across providers for `/forge-cleanup`.
     async inspectWorktrees() {
       const results = await Promise.all(
-        environments.providers.map((provider) => provider.inspectWorktrees?.() ?? []),
+        environments.providers.map((provider) =>
+          Promise.resolve(provider.inspectWorktrees?.() ?? []),
+        ),
       );
+
       return results.flat();
     },
 
@@ -863,16 +954,19 @@ export function createAutomationHost(
       const archivedSessions: string[] = [];
       const needsClientArchive: string[] = [];
       const sessionDirectories: Record<string, string> = {};
-      const failed: Array<{ directory: string; reason: string }> = [];
+      const failed: { directory: string; reason: string }[] = [];
+
       for (const provider of environments.providers) {
         if (!provider.removeWorktrees) continue;
         const result = await provider.removeWorktrees(directories);
+
         removed.push(...result.removed);
         archivedSessions.push(...result.archivedSessions);
         if (result.needsClientArchive) needsClientArchive.push(...result.needsClientArchive);
         if (result.sessionDirectories) Object.assign(sessionDirectories, result.sessionDirectories);
         failed.push(...result.failed);
       }
+
       return {
         removed,
         archivedSessions,
@@ -895,6 +989,7 @@ export function createAutomationHost(
       current?: AutomationRecord,
     ) {
       if (!Array.isArray(event.messages)) return;
+
       const linkedTask = (record: AutomationRecord | undefined) =>
         record?.execution?.stage === 'submitting' &&
         record.startedAt !== undefined &&
@@ -911,51 +1006,62 @@ export function createAutomationHost(
           : undefined;
       const directMessageID = (message: { id?: unknown; metadata?: Record<string, unknown> }) => {
         const fromMetadata = message.metadata?.messageID;
+
         if (typeof fromMetadata === 'string' && preparationBatch(fromMetadata)) return fromMetadata;
         if (typeof message.id === 'string' && preparationBatch(message.id)) return message.id;
+
         return undefined;
       };
-      const textOf = (parts: Array<{ text?: unknown }>) =>
+
+      const textOf = (parts: { text?: unknown }[]) =>
         parts.map((part) => (typeof part?.text === 'string' ? part.text : '')).join('\n');
       let restored = false;
       const injected = new Set<string>();
       // User messages without a prompt's message ID, such as a text
       // compaction's checkpoint, which keeps recent prompts only as text.
-      const unmatched: Array<{ parts: Array<{ type?: unknown; text?: unknown }>; text: string }> =
-        [];
-      for (const message of event.messages as Array<{
+      const unmatched: { parts: { type?: unknown; text?: unknown }[]; text: string }[] = [];
+
+      for (const message of event.messages as {
         id?: unknown;
         role?: unknown;
         content?: unknown;
         metadata?: Record<string, unknown>;
-      }>) {
+      }[]) {
         if (message?.role !== 'user' || !Array.isArray(message.content)) continue;
-        const text = textOf(message.content as Array<{ text?: unknown }>);
+        const text = textOf(message.content as { text?: unknown }[]);
         const placeholderID = placeholderMessageID(text);
+
         if (placeholderID) {
           const batch = preparationBatch(placeholderID);
+
           if (!batch) continue;
           const record = placeholderID === current?.messageID ? current : await read(batch);
           const prompt = record?.messageID === placeholderID ? linkedTask(record) : undefined;
+
           if (!prompt) continue;
           message.content = [{ type: 'text', text: prompt }];
           if (record!.messageID === current?.messageID) restored = true;
           continue;
         }
-        const parts = message.content as Array<{ type?: unknown; text?: unknown }>;
+
+        const parts = message.content as { type?: unknown; text?: unknown }[];
         const messageID = directMessageID(message);
         const batch = messageID && preparationBatch(messageID);
+
         if (!batch) {
           unmatched.push({ parts, text });
           continue;
         }
+
         const record = messageID === current?.messageID ? current : await read(batch);
         const payload = record?.messageID === messageID ? directPayload(record) : undefined;
+
         if (!payload) continue;
         if (!text.includes(payload)) parts.push({ type: 'text', text: payload });
         injected.add(messageID);
         if (record!.messageID === current?.messageID) restored = true;
       }
+
       // Finds each started attempt's prompt by its visible text, and adds
       // its payload after the message that holds it, once per request.
       const retained = unmatched.length
@@ -967,18 +1073,23 @@ export function createAutomationHost(
               directPayload(record) !== undefined,
           )
         : [];
+
       for (const { parts, text } of unmatched) {
         const found = retained
           .filter((record) => !injected.has(record.messageID!) && text.includes(record.promptText!))
           .sort((a, b) => text.indexOf(a.promptText!) - text.indexOf(b.promptText!));
+
         for (const record of found) {
           const payload = directPayload(record)!;
+
           if (!text.includes(payload)) parts.push({ type: 'text', text: payload });
           injected.add(record.messageID!);
           if (record.messageID === current?.messageID) restored = true;
         }
       }
+
       const prompt = linkedTask(current) ?? directPayload(current);
+
       if (prompt && !restored)
         event.messages.unshift({
           role: 'user',

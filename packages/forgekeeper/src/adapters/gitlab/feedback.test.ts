@@ -42,6 +42,7 @@ describe('toComment', () => {
       status: 'FINISHED',
       workflowDefinition: 'code_review/v1',
     };
+
     expect(
       toComment(node('5', { author, position: { newPath: 'src/a.ts' }, duoCreatedSession }))
         ?.automated,
@@ -116,6 +117,7 @@ describe('fetchComments', () => {
         throw new Error("Field 'duoCreatedSession' doesn't exist on type 'Note'");
       return page([node('1')]);
     };
+
     expect((await fetchComments(transport, 'gitlab.com', 'g/p', '1'))?.complete).toBe(true);
     expect(queries).toHaveLength(2);
     expect(queries[1]).not.toContain('duoCreatedSession');
@@ -136,7 +138,9 @@ describe('fetchComments', () => {
       calls.push(variables);
       return variables.before ? page([node('1'), node('2')]) : page([node('3'), node('4')], 'c3');
     };
+
     const snapshot = await fetchComments(graphql, 'gitlab.com', 'g/p', '1');
+
     expect(snapshot?.complete).toBe(true);
     expect(snapshot?.viewerID).toBe('gid://gitlab/User/1');
     expect(snapshot?.comments.map((n) => n.id)).toEqual(['1', '2', '3', '4']);
@@ -151,6 +155,7 @@ describe('fetchComments', () => {
       currentUser: { id: 'u' },
       project: { mergeRequest: null },
     });
+
     expect(await fetchComments(graphql, 'gitlab.com', 'g/p', '1')).toBeUndefined();
   });
 
@@ -161,7 +166,9 @@ describe('fetchComments', () => {
       calls++;
       return page([node(String(1000 - calls))], `c${calls}`);
     };
+
     const snapshot = await fetchComments(graphql, 'gitlab.com', 'g/p', '1');
+
     expect(calls).toBe(MAX_COMMENT_PAGES);
     expect(snapshot?.complete).toBe(true);
     expect(snapshot?.comments.at(0)?.id).toBe(String(1000 - MAX_COMMENT_PAGES));
@@ -171,6 +178,7 @@ describe('fetchComments', () => {
   test('marks a snapshot incomplete when an older page disappears', async () => {
     const graphql: GraphQL = async (_host, _query, variables) =>
       variables.before ? { project: null } : page([node('2')], 'c2');
+
     expect((await fetchComments(graphql, 'gitlab.com', 'g/p', '1'))?.complete).toBe(false);
   });
 
@@ -183,11 +191,13 @@ describe('fetchComments', () => {
         },
       },
     });
+
     expect((await fetchComments(graphql, 'gitlab.com', 'g/p', '1'))?.complete).toBe(false);
   });
 
   test("marks a snapshot incomplete without the viewer's ID", async () => {
     const graphql: GraphQL = async () => page([node('1')], undefined, null);
+
     expect((await fetchComments(graphql, 'gitlab.com', 'g/p', '1'))?.complete).toBe(false);
   });
 });
@@ -213,9 +223,12 @@ describe('fetchDetails', () => {
     const transport: GraphQL = async (_host, query) => {
       queries.push(query);
       if (query.includes('blobs(')) return blobs(query);
+
       const ids = [...query.matchAll(/(n\d+): note\(id: "gid:\/\/gitlab\/Note\/(\d+)"\)/g)];
+
       return Object.fromEntries(ids.map(([, alias, id]) => [alias, notes[id] ?? null]));
     };
+
     return { transport, queries };
   }
 
@@ -252,6 +265,7 @@ describe('fetchDetails', () => {
         },
       }),
     };
+
     for (let id = 10; id < 40; id++) notes[String(id)] = note(String(id));
     // Commits are queried in the order the notes name them: head, then base.
     const { transport, queries } = forge(notes, () => ({
@@ -266,11 +280,13 @@ describe('fetchDetails', () => {
     ];
     const details = await fetchDetails(transport, 'gitlab.com', 'g/p', ids);
     const noteQueries = queries.filter((query) => query.includes('note(id:'));
+
     expect(noteQueries).toHaveLength(4);
     for (const noteQuery of noteQueries)
       expect(noteQuery.match(/note\(id:/g)!.length).toBeLessThanOrEqual(DETAIL_BATCH);
     expect(queries.join('')).not.toContain('{ x }');
     const blobQuery = queries.find((query) => query.includes('blobs('))!;
+
     expect(blobQuery).toContain(`ref: "${head}"`);
     expect(blobQuery).toContain('fullPath: "g/p"');
     expect(details).toHaveLength(32);
@@ -313,6 +329,7 @@ describe('fetchDetails', () => {
       },
     );
     const [detail] = await fetchDetails(transport, 'gitlab.com', 'g/p', ['2']);
+
     expect(detail).toMatchObject({ id: '2', body: 'Body 2', line: 1 });
     expect(detail).not.toHaveProperty('code');
   });

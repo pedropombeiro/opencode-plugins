@@ -61,12 +61,13 @@ describe('GitLab destination', () => {
   });
 
   test('comments on matching open epic issue instead of creating a duplicate', async () => {
-    const calls: Array<{ file: string; args: string[]; stdin?: string }> = [];
+    const calls: { file: string; args: string[]; stdin?: string }[] = [];
     const mockExec: Exec = async (file, args, options?: ExecOptions): Promise<ExecResult> => {
       calls.push({ file, args, stdin: options?.stdin });
       if (args.includes('--method')) {
         return { stdout: JSON.stringify({ id: 555 }), stderr: '', code: 0 };
       }
+
       return {
         stdout: JSON.stringify([
           {
@@ -111,14 +112,14 @@ describe('GitLab destination', () => {
     });
 
     expect(calls).toHaveLength(2);
-    expect(calls[0]!.args).toEqual([
+    expect(calls[0].args).toEqual([
       'api',
       '--hostname',
       'gitlab.com',
       '--paginate',
       'groups/gitlab-org/epics/100/issues?state=opened&per_page=100',
     ]);
-    expect(calls[1]!.args).toEqual([
+    expect(calls[1].args).toEqual([
       'api',
       '--hostname',
       'gitlab.com',
@@ -130,18 +131,19 @@ describe('GitLab destination', () => {
       '-',
       'projects/278964/issues/42/notes',
     ]);
-    expect(JSON.parse(calls[1]!.stdin!).body).toContain(
+    expect(JSON.parse(calls[1].stdin!).body).toContain(
       'Additional occurrence reported on 2026-11-20.',
     );
   });
 
   test('creates a confidential issue under the epic when no existing issue matches', async () => {
-    const calls: Array<{ args: string[]; stdin?: string }> = [];
+    const calls: { args: string[]; stdin?: string }[] = [];
     const mockExec: Exec = async (_file, args, options?: ExecOptions): Promise<ExecResult> => {
       calls.push({ args, stdin: options?.stdin });
       if (!args.includes('--method')) {
         return { stdout: '[]', stderr: '', code: 0 };
       }
+
       if (args.at(-1)?.includes('/issues') && options?.stdin) {
         return {
           stdout: JSON.stringify({
@@ -156,6 +158,7 @@ describe('GitLab destination', () => {
           code: 0,
         };
       }
+
       return { stdout: '{}', stderr: '', code: 0 };
     };
 
@@ -183,7 +186,8 @@ describe('GitLab destination', () => {
     });
 
     expect(calls).toHaveLength(3);
-    const payload = JSON.parse(calls[2]!.stdin!) as Record<string, unknown>;
+    const payload = JSON.parse(calls[2].stdin!) as Record<string, unknown>;
+
     expect(payload.confidential).toBe(true);
     expect(payload.labels).toBe('workflow,permissions,agent-friction');
     expect(payload.description).toContain('/epic https://gitlab.com/groups/gitlab-org/-/epics/100');
@@ -193,8 +197,10 @@ describe('GitLab destination', () => {
     const endpoints: string[] = [];
     const mockExec: Exec = async (_file, args, options?: ExecOptions): Promise<ExecResult> => {
       const endpoint = args.at(-1)!;
+
       endpoints.push(endpoint);
       if (!args.includes('--method')) return { stdout: '[]', stderr: '', code: 0 };
+
       if (options?.stdin) {
         return {
           stdout: JSON.stringify({
@@ -208,6 +214,7 @@ describe('GitLab destination', () => {
           code: 0,
         };
       }
+
       return { stdout: '{}', stderr: '', code: 0 };
     };
 
@@ -245,6 +252,7 @@ describe('GitLab destination', () => {
       if (args.at(-1)?.includes('state=opened')) {
         return { stdout: '[]', stderr: '', code: 0 };
       }
+
       expect(args).toContain('--paginate');
       expect(args.at(-1)).toBe('groups/org/epics/42/issues?state=closed&per_page=100');
       return {
@@ -267,6 +275,7 @@ describe('GitLab destination', () => {
         code: 0,
       };
     };
+
     const result = await ventToGitLab(
       'gitlab',
       {
@@ -281,6 +290,7 @@ describe('GitLab destination', () => {
       sampleMetadata,
       { exec: mockExec, threshold: 0.45 },
     );
+
     expect(result).toMatchObject({
       action: 'closed-match',
       url,
@@ -295,6 +305,7 @@ describe('GitLab destination', () => {
     const mockExec: Exec = async (_file, args): Promise<ExecResult> => {
       endpoints.push(args.at(-1)!);
       if (!args.includes('--method')) return { stdout: '[]', stderr: '', code: 0 };
+
       return {
         stdout: JSON.stringify({
           id: 9999,
@@ -329,7 +340,7 @@ describe('GitLab destination', () => {
   });
 
   test('ignores non-confidential or out-of-project epic issues when destination is confidential', async () => {
-    const calls: Array<{ args: string[]; stdin?: string }> = [];
+    const calls: { args: string[]; stdin?: string }[] = [];
     const mockExec: Exec = async (_file, args, options?: ExecOptions): Promise<ExecResult> => {
       calls.push({ args, stdin: options?.stdin });
       if (!args.includes('--method')) {
@@ -370,6 +381,7 @@ describe('GitLab destination', () => {
             code: 0,
           };
         }
+
         return {
           stdout: JSON.stringify([
             {
@@ -396,6 +408,7 @@ describe('GitLab destination', () => {
           code: 0,
         };
       }
+
       return {
         stdout: JSON.stringify({
           id: 2000,
@@ -460,6 +473,7 @@ describe('GitLab destination', () => {
         expect(args).toContain('--paginate');
         return { stdout: `${page1}\n${page2}`, stderr: '', code: 0 };
       }
+
       return { stdout: JSON.stringify({ id: 777 }), stderr: '', code: 0 };
     };
 

@@ -51,11 +51,13 @@ describe('lastStep', () => {
       assistant('a2', tokens(20, 5), 3000),
       { type: 'assistant', id: 'a3', model: opus, time: { created: 4000 } },
     ];
+
     expect(lastStep(messages)?.id).toBe('a2');
   });
 
   test('prefers the locally observed start time', () => {
     const messages = [assistant('a1', tokens(10, 5), 1000)];
+
     expect(lastStep(messages, (id) => (id === 'a1' ? 5000 : undefined))?.started).toBe(5000);
   });
 
@@ -64,6 +66,7 @@ describe('lastStep', () => {
       assistant('a1', tokens(10, 5)),
       { type: 'compaction', id: 'c1', status: 'completed', time: { created: 2000 } },
     ];
+
     expect(lastStep(messages)).toBeUndefined();
   });
 
@@ -72,11 +75,13 @@ describe('lastStep', () => {
       { ...assistant('a1', tokens(10, 5), 1000), time: { created: 1000, completed: 1500 } },
       assistant('a2', tokens(20, 5), 3000),
     ];
+
     expect(lastStep(messages, undefined, 'a2')).toMatchObject({ id: 'a1', ended: 1500 });
   });
 
   test('skips steps without tokens', () => {
     const messages = [assistant('a1', tokens(10, 5)), assistant('a2', tokens(0, 0))];
+
     expect(lastStep(messages)?.id).toBe('a1');
   });
 });
@@ -140,6 +145,7 @@ describe('contextCeiling', () => {
 
   test('uses the lowest of several price tiers', () => {
     const costs: Cost[] = [...tiered, { tier: { type: 'context', size: 50_000 }, ...flat[0] }];
+
     expect(contextCeiling({ costs })?.tokens).toBe(50_000);
   });
 
@@ -197,6 +203,7 @@ describe('cacheState', () => {
   test('flags warming without counting on it', () => {
     const warming = { interval: 240_000, duration: 1_800_000 };
     const value = { ...step(tokens(10, 5)), ended: 2000 };
+
     expect(cacheState({ ...base, now: 100_000, step: value, warming })).toMatchObject({
       kind: 'warm',
       warming: true,
@@ -277,6 +284,7 @@ describe('indicator', () => {
 test('nextCost reads while warm and writes while cold', () => {
   const price = { input: 4, output: 20, read: 0.2, write: 5 };
   const value = step(tokens(240_000, 10_000));
+
   expect(
     nextCost({ kind: 'warm', step: value, remaining: 1, warming: false }, 250_000, price).cost,
   ).toBe(0.05);
@@ -301,6 +309,7 @@ test('details describe estimated cache retention and the last request', () => {
     stepModel: 'Claude Opus 5.5',
     sessionCost: 3.21,
   });
+
   expect(lines).toEqual([
     'Cache: likely warm, about 3:42 left in the estimate',
     'Estimated cache lifetime: 5m from the start of each request',
@@ -321,8 +330,10 @@ test('details do not claim that expiry or cache reuse is confirmed', () => {
     ...input,
     state: { kind: 'cold', step: value, reason: 'expired' },
   });
+
   expect(cold[0]).toBe('Cache: assumed cold, estimated lifetime elapsed');
   expect(cold).toContain('Next message estimate: writes ~100K tokens to a new cache');
   const running = details({ ...input, state: { kind: 'running', step: value } });
+
   expect(running[0]).toBe('Cache: request running, cache reuse not yet confirmed');
 });

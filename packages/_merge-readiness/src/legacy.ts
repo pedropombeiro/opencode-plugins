@@ -27,11 +27,13 @@ export const forgeCiNoun = (forge: ForgeKind): string =>
 
 export function isAutomatedReviewRunning(request: ReviewRequest): boolean {
   if (request.forge === 'gitlab') return request.duoReviewState === 'REVIEW_STARTED';
+
   return request.copilotReview?.requested === true;
 }
 
 export function hasRequestedChanges(request: ReviewRequest): boolean | undefined {
   if (request.forge === 'gitlab') return request.changesRequested;
+
   return request.changesRequested === true || request.reviewDecision === 'CHANGES_REQUESTED'
     ? true
     : request.changesRequested;
@@ -53,6 +55,7 @@ export function gitlabApprovalStatusFields(request: GitLabMergeRequest): Record<
 
 export function forgeApprovalStatus(request: ReviewRequest): Record<string, unknown> {
   if (request.forge === 'gitlab') return gitlabApprovalStatusFields(request);
+
   return { reviewDecision: request.reviewDecision ?? 'unknown' };
 }
 
@@ -65,8 +68,10 @@ export function autoMergeCandidate(request: GitLabMergeRequest): boolean | undef
     request.mergeTrainIndex != null
   )
     return false;
+
   if (!request.conflictsKnown || !approvalsComplete(request) || request.autoMergeEnabled !== false)
     return undefined;
+
   if (
     !approvalsSatisfied(request) ||
     request.conflicts ||
@@ -74,18 +79,22 @@ export function autoMergeCandidate(request: GitLabMergeRequest): boolean | undef
     request.duoReviewState === 'REVIEW_STARTED'
   )
     return false;
+
   if (
     mergeBlocker(request) ||
     pipelineFails(request.pipeline) ||
     request.pipeline?.status === 'FAILED'
   )
     return false;
+
   if (
     !request.threadsComplete ||
     (request.unresolvedThreads > 0 && request.discussionResolutionRequired !== false)
   )
     return undefined;
+
   if (!request.mergeStatus) return undefined;
+
   return (
     request.mergeStatus === 'MERGEABLE' ||
     (request.mergeStatus === 'CI_STILL_RUNNING' && pipelineRunning(request.pipeline))
@@ -96,20 +105,26 @@ export function readyToMergeState(
   request: GitLabMergeRequest,
 ): ReadyToMergeMode | 'none' | undefined {
   const candidate = autoMergeCandidate(request);
+
   if (candidate === false) return 'none';
   if (candidate === undefined) return undefined;
   if (request.autoMergeAvailable === true) return 'auto-merge';
+
   if (request.mergeStatus === 'MERGEABLE') {
     if (request.canMerge === true) return 'merge';
     if (request.canMerge === false) return 'maintainer-merge';
   }
+
   if (request.autoMergeAvailable === false) return 'none';
+
   return undefined;
 }
 
 export function readyToMerge(request: GitLabMergeRequest): boolean | undefined {
   const state = readyToMergeState(request);
+
   if (state === undefined) return undefined;
+
   return state !== 'none';
 }
 
@@ -149,9 +164,11 @@ export function hasUnresolvedThreads(request: GitLabMergeRequest): boolean {
 
 export function autoMergeDetail(request: GitLabMergeRequest): string {
   if (hasUnresolvedThreads(request)) return 'Auto-merge: set (blocked by unresolved threads)';
+
   if (gitlabMergeStatusBlocker(request.mergeStatus) && request.mergeStatus) {
     return `Auto-merge: set (blocked: ${humanize(request.mergeStatus)})`;
   }
+
   return 'Auto-merge: set';
 }
 
@@ -182,6 +199,7 @@ function needsApproval(request: GitLabMergeRequest): boolean {
 
 export function approvalsSatisfied(request: GitLabMergeRequest): boolean {
   if (needsApproval(request)) return false;
+
   // An assigned reviewer can still be pending after GitLab's approval rules are satisfied.
   return (
     request.approvalRequirementsSatisfied ??
@@ -191,11 +209,13 @@ export function approvalsSatisfied(request: GitLabMergeRequest): boolean {
 
 export function requestApprovalsSatisfied(request: ReviewRequest): boolean {
   if (request.forge === 'gitlab') return approvalsSatisfied(request);
+
   return request.approved && request.awaitingReviewers.length === 0;
 }
 
 export function mergeBlocker(request: GitLabMergeRequest): MergeBlockerReason | undefined {
   if (hasUnresolvedThreads(request)) return 'threads';
+
   return gitlabMergeStatusBlocker(request.mergeStatus);
 }
 
@@ -213,8 +233,11 @@ function hasAutoMergeReadyApprovals(request: GitLabMergeRequest): boolean {
 
 export function approvalCount(request: GitLabMergeRequest): Indicator | undefined {
   const left = request.approvalsLeft ?? 0;
+
   if (left <= 0 || request.approvalRequirementsSatisfied === true) return undefined;
+
   const given = approversOf(request).filter((approver) => !approver.bot).length;
+
   return {
     text: given
       ? `${given} approval${given === 1 ? '' : 's'} · ${left} more needed`
@@ -229,6 +252,7 @@ export function waitingOn(request: GitLabMergeRequest): Indicator | undefined {
   const awaiting = request.awaitingReviewers.length
     ? { text: awaitingText(request.awaitingReviewers), tone: 'muted' as const }
     : undefined;
+
   if (awaiting && !approvalsSatisfied(request)) return awaiting;
   if (request.draft || request.changesRequested === true) return awaiting;
 
@@ -237,6 +261,7 @@ export function waitingOn(request: GitLabMergeRequest): Indicator | undefined {
   if (canProceedToMerge(request)) {
     if (request.mergeTrainIndex != null)
       return { text: `merge train #${request.mergeTrainIndex + 1}`, tone: 'muted', optional: true };
+
     if (hasAutoMergeReadyApprovals(request)) {
       if (hasUnresolvedThreads(request) || statusBlocker)
         return {
@@ -245,6 +270,7 @@ export function waitingOn(request: GitLabMergeRequest): Indicator | undefined {
           tone: 'warning',
           optional: true,
         };
+
       return awaiting ?? { text: 'auto-merge set', tone: 'success', optional: true };
     }
   }
@@ -253,26 +279,33 @@ export function waitingOn(request: GitLabMergeRequest): Indicator | undefined {
     if (canProceedToMerge(request) && !needsApproval(request)) {
       if (hasUnresolvedThreads(request))
         return { text: 'merge blocked', tone: 'warning', optional: true };
+
       return manualBlockerIndicator(statusBlocker) ?? awaiting;
     }
+
     return awaiting;
   }
+
   const missingRules = request.missingRules ?? [];
   const rule = missingRules.find((item) => item.type === 'CODE_OWNER' || item.type === 'REGULAR');
+
   if (rule)
     return {
       text: rule.type === 'CODE_OWNER' ? 'needs a code owner' : 'needs an approver',
       tone: 'warning',
       optional: true,
     };
+
   if (request.reviewersComplete && needsApproval(request))
     return { text: 'needs a reviewer', tone: 'muted', optional: true };
+
   return undefined;
 }
 
 export function reviewIndicators(request: GitLabMergeRequest): Indicator[] {
   const count = approvalCount(request);
   const next = waitingOn(request);
+
   return [
     ...(count ? [count] : []),
     ...(request.changesRequested === true
@@ -287,8 +320,10 @@ export function reviewIndicators(request: GitLabMergeRequest): Indicator[] {
 
 export function discussionBlocker(request: ReviewRequest): 'threads' | 'none' | undefined {
   if (request.discussionResolutionRequired === false) return 'none';
+
   if (request.unresolvedThreads > 0)
     return request.discussionResolutionRequired === true ? 'threads' : undefined;
+
   return request.threadsComplete ? 'none' : undefined;
 }
 
@@ -296,15 +331,20 @@ export function mergeBlockedState(request: ReviewRequest): MergeBlockerReason | 
   if (request.state !== 'opened' || request.draft) return 'none';
   if (!approvalsComplete(request) || !request.conflictsKnown) return undefined;
   if (isAutomatedReviewRunning(request)) return undefined;
+
   const satisfied = requestApprovalsSatisfied(request);
+
   if (!satisfied || request.conflicts || changesRequestedState(request) === true) return 'none';
   if (pipelineFails(request.pipeline) || request.pipeline?.status === 'FAILED') return 'none';
+
   const forgeBlocker = request.forge === 'gitlab' ? mergeBlocker(request) : undefined;
+
   return forgeBlocker ?? discussionBlocker(request);
 }
 
 export function mergeBlockedReason(request: ReviewRequest): MergeBlockerReason | undefined {
   const state = mergeBlockedState(request);
+
   return state === 'none' ? undefined : state;
 }
 
@@ -323,6 +363,7 @@ export function mergeNextStep(
     const shortcut = options.canReviewThreads
       ? ' In /forge-feedback, select the merge-blocked item and choose Review blocking threads.'
       : '';
+
     return {
       text: offerAutoMergeAfterThreads ? 'resolve threads → Set to auto-merge' : 'resolve threads',
       compact: offerAutoMergeAfterThreads ? 'threads → auto-merge' : 'resolve threads',
@@ -331,6 +372,7 @@ export function mergeNextStep(
       detail: `${base}${shortcut}`,
     };
   }
+
   switch (requestReadyToMergeState(request)) {
     case 'auto-merge':
       return {
@@ -367,6 +409,7 @@ export function newestRequestsFirst(requests: readonly ReviewRequest[]): ReviewR
   return requests
     .map((request) => {
       const updatedAt = Date.parse(request.updatedAt ?? '');
+
       return { request, updatedAt: Number.isNaN(updatedAt) ? Number.MIN_SAFE_INTEGER : updatedAt };
     })
     .sort((a, b) => b.updatedAt - a.updatedAt)
@@ -377,34 +420,42 @@ export function approvalDetails(request: ReviewRequest): string[] {
   const noun = forgeNoun(request.forge);
   const ci = forgeCiNoun(request.forge);
   const details: string[] = [];
+
   if (request.draft) details.push(`The ${noun} is still a draft.`);
   if (request.conflicts && request.conflictsKnown) details.push(`The ${noun} has merge conflicts.`);
   else if (!request.conflictsKnown)
     details.push(`The ${noun} mergeability is still being checked.`);
   if (request.unresolvedThreads > 0 || request.threadsComplete === false) {
     const singular = request.unresolvedThreads === 1 && request.threadsComplete !== false;
+
     details.push(
       `${request.unresolvedThreads}${request.threadsComplete === false ? '+' : ''} unresolved thread${singular ? ' remains' : 's remain'}.`,
     );
   }
+
   if (request.awaitingReviewers?.length) {
     details.push(
       `Still awaiting review from ${request.awaitingReviewers.map((username) => `@${username}`).join(', ')}.`,
     );
   }
+
   if (hasRequestedChanges(request) === true) {
     details.push('A reviewer requested changes.');
   }
+
   if (request.reviewersComplete === false) {
     details.push('Reviewer list is incomplete.');
   }
+
   if (request.approvalsComplete === false) {
     details.push('Approval list is incomplete.');
   }
+
   if (request.pipeline) {
     if (pipelineFails(request.pipeline)) details.push(`The ${ci} has failed jobs.`);
     else if (pipelineRunning(request.pipeline)) details.push(`The ${ci} is still running.`);
   }
+
   return details;
 }
 
@@ -429,6 +480,7 @@ export function approvalStatusData(
         `${b.id ?? ''}\0${b.username.toLowerCase()}`,
       ),
     );
+
   return {
     url: request.url,
     title: request.title,

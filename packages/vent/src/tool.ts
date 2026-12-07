@@ -85,6 +85,7 @@ function summarizeDestinationOption(name: string, config: DestinationConfig): st
 
 function buildDestinationSchema(destinations?: Record<string, DestinationConfig>) {
   const entries = Object.entries(destinations ?? {});
+
   if (entries.length === 0) {
     return {
       type: 'string',
@@ -97,6 +98,7 @@ function buildDestinationSchema(destinations?: Record<string, DestinationConfig>
   const summary = entries
     .map(([name, config]) => summarizeDestinationOption(name, config))
     .join(', ');
+
   return {
     type: 'string',
     enum: names,
@@ -200,35 +202,43 @@ function requiredString(value: unknown, field: string): string {
   if (typeof value !== 'string' || !value.trim()) {
     throw new Error(`\`${field}\` must be a non-empty string.`);
   }
+
   return value.trim();
 }
 
 function optionalString(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
+
   const trimmed = value.trim();
+
   return trimmed ? trimmed : undefined;
 }
 
 function optionalCategory(value: unknown): VentCategory | undefined {
   if (value === undefined) return undefined;
+
   if (typeof value === 'string' && (VENT_CATEGORIES as readonly string[]).includes(value)) {
     return value as VentCategory;
   }
+
   throw new Error(`Invalid \`category\`. Expected one of: ${VENT_CATEGORIES.join(', ')}.`);
 }
 
 function optionalStringArray(value: unknown): string[] | undefined {
   if (value === undefined) return undefined;
+
   if (!Array.isArray(value)) throw new Error('`labels` must be an array of strings.');
   const items = value
     .map((item) => optionalString(item))
     .filter((item): item is string => item !== undefined);
+
   return items.length > 0 ? items : undefined;
 }
 
 function optionalClosedMatchAction(value: unknown): VentInput['onClosedMatch'] | undefined {
   if (value === undefined) return undefined;
   if (value === 'reopen' || value === 'create') return value;
+
   throw new Error('Invalid `onClosedMatch`. Expected `reopen` or `create`.');
 }
 
@@ -236,6 +246,7 @@ export function parseVentInput(raw: unknown): VentInput {
   if (!raw || typeof raw !== 'object') {
     throw new Error('Vent input must be an object.');
   }
+
   const record = raw as Record<string, unknown>;
   const evidence = optionalString(record.evidence);
   const suggestion = optionalString(record.suggestion);
@@ -246,9 +257,11 @@ export function parseVentInput(raw: unknown): VentInput {
     optionalString(record.unrelatedReason) ?? optionalString(record.localReason);
   const onClosedMatch = optionalClosedMatchAction(record.onClosedMatch);
   const closedMatchUrl = optionalString(record.closedMatchUrl);
+
   if (closedMatchUrl && !onClosedMatch) {
     throw new Error('`closedMatchUrl` requires `onClosedMatch`.');
   }
+
   const title = requiredString(record.title, 'title')
     .replace(/[\r\n]+/g, ' ')
     .trim();
@@ -329,7 +342,7 @@ export async function collectGitContext(
 
   return {
     ...(remote ? { remote } : {}),
-    fetchRemotes: fetchEntries.map((entry) => entry[2]!.trim()).filter(Boolean),
+    fetchRemotes: fetchEntries.map((entry) => entry[2].trim()).filter(Boolean),
     ...(remoteLookupFailed ? { remoteLookupFailed: true } : {}),
     ...(remoteLookupError ? { remoteLookupError } : {}),
     ...(branch ? { branch } : {}),
@@ -343,11 +356,13 @@ export function formatVentResult(result: VentResult): string {
   switch (result.action) {
     case 'commented': {
       const score = result.matchScore === undefined ? '' : ` (similarity ${result.matchScore})`;
+
       lines.push(
         `Recorded new occurrence on existing ${result.destinationType} entry "${result.matchedTitle ?? result.title}"${score}: ${target}`,
       );
       break;
     }
+
     case 'reopened':
       lines.push(
         `Reopened closed ${result.destinationType} issue "${result.matchedTitle}" and recorded a new occurrence: ${target}`,
@@ -355,11 +370,13 @@ export function formatVentResult(result: VentResult): string {
       break;
     case 'closed-match': {
       const score = result.matchScore === undefined ? '' : ` (similarity ${result.matchScore})`;
+
       lines.push(
         `Found a similar closed ${result.destinationType} issue "${result.matchedTitle}"${score}: ${target}`,
       );
       break;
     }
+
     default:
       lines.push(
         `Created new ${result.destinationType} vent "${result.title}" in destination "${result.destination}": ${target}`,
@@ -407,6 +424,7 @@ export async function executeVent(
           needBranch: runtime.branch === undefined,
         })
       : {};
+
   runtime.signal?.throwIfAborted();
 
   const rawRemote = runtime.remote ?? git.remote;
@@ -438,6 +456,7 @@ export async function executeVent(
     !(input.labels ?? []).some((label) => label.startsWith('repo::'))
   ) {
     const scope = repoScopeLabel(selected.config, remote);
+
     if (scope) {
       input = { ...input, labels: [...(input.labels ?? []), scope] };
     }
@@ -478,8 +497,10 @@ export async function executeVent(
   if (selected.config.type === 'gitlab') {
     return ventToGitLab(selected.name, selected.config, input, metadata, deps);
   }
+
   if (selected.config.type === 'github') {
     return ventToGitHub(selected.name, selected.config, input, metadata, deps);
   }
+
   return ventToFile(selected.name, selected.config, input, metadata, deps);
 }

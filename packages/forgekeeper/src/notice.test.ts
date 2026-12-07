@@ -11,11 +11,13 @@ function harness(shown: string[] = ['ses_review']) {
       openTab: (sessionID) => void opened.push(sessionID),
       toast: (input) => void toasts.push(input),
     });
+
   return { show, opened, toasts };
 }
 
 test('reopens the tab of a session that was told about a review', () => {
   const { show, opened, toasts } = harness();
+
   show({ sessionID: 'ses_review', title: 'Review', message: 'New feedback', variant: 'info' });
   expect(opened).toEqual(['ses_review']);
   expect(toasts).toEqual([{ title: 'Review', message: 'New feedback', variant: 'info' }]);
@@ -23,6 +25,7 @@ test('reopens the tab of a session that was told about a review', () => {
 
 test('ignores notices about sessions this CLI has not shown', () => {
   const { show, opened, toasts } = harness();
+
   show({ sessionID: 'ses_other', message: 'New feedback', variant: 'info' });
   expect(opened).toEqual([]);
   expect(toasts).toEqual([]);
@@ -30,6 +33,7 @@ test('ignores notices about sessions this CLI has not shown', () => {
 
 test('does not reopen a tab for errors', () => {
   const { show, opened, toasts } = harness();
+
   show({ sessionID: 'ses_review', message: 'Could not tell the session', variant: 'error' });
   expect(opened).toEqual([]);
   expect(toasts).toEqual([{ message: 'Could not tell the session', variant: 'error' }]);
@@ -37,6 +41,7 @@ test('does not reopen a tab for errors', () => {
 
 test('shows notices without a session and opens no tab', () => {
   const { show, opened, toasts } = harness();
+
   show({ message: 'Could not check PR/MR review feedback', variant: 'error' });
   expect(opened).toEqual([]);
   expect(toasts).toEqual([{ message: 'Could not check PR/MR review feedback', variant: 'error' }]);
@@ -44,6 +49,7 @@ test('shows notices without a session and opens no tab', () => {
 
 test('does not reopen a tab for info notices when openTab is false', () => {
   const { show, opened, toasts } = harness();
+
   show({
     sessionID: 'ses_review',
     title: 'PR/MR merged — ready to archive',

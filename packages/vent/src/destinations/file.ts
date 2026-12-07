@@ -31,6 +31,7 @@ function withFileLock<T>(filePath: string, task: () => Promise<T>): Promise<T> {
       if (fileLocks.get(key) === cleanup) fileLocks.delete(key);
     },
   );
+
   fileLocks.set(key, cleanup);
   return next;
 }
@@ -43,29 +44,35 @@ async function withCrossProcessLock<T>(
   const canonical = canonicalizePath(filePath);
   const lockPath = `${canonical}.lock`;
   const lockToken = randomUUID();
+
   await mkdir(dirname(canonical), { recursive: true });
 
   while (true) {
     signal?.throwIfAborted();
     try {
       const handle = await open(lockPath, 'wx');
+
       try {
         await handle.writeFile(lockToken, 'utf8');
       } finally {
         await handle.close();
       }
+
       break;
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
+
       if (code !== 'EEXIST') throw error;
       try {
         const lockStat = await lstat(lockPath);
+
         if (Date.now() - lockStat.mtimeMs > STALE_LOCK_MS) {
           await unlink(lockPath).catch(() => {});
         }
       } catch {
         // Wait before retrying if the lock was concurrently removed or unreadable.
       }
+
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
   }
@@ -76,6 +83,7 @@ async function withCrossProcessLock<T>(
   } finally {
     try {
       const currentOwner = await readFile(lockPath, 'utf8');
+
       if (currentOwner === lockToken) {
         await unlink(lockPath).catch(() => {});
       }
@@ -94,6 +102,7 @@ async function writeAtomicFile(
   signal?.throwIfAborted();
   await mkdir(dirname(filePath), { recursive: true });
   const tempPath = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
+
   try {
     await writeFile(tempPath, content, {
       encoding: 'utf8',
@@ -119,6 +128,7 @@ export function parseMarkdownSections(content: string): MarkdownSection[] {
 
   const closeCurrent = (endLine: number) => {
     if (currentStart < 0) return;
+
     sections.push({
       id: `line:${currentStart + 1}`,
       title: currentTitle,
@@ -134,24 +144,27 @@ export function parseMarkdownSections(content: string): MarkdownSection[] {
   };
 
   for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i]!;
+    const line = lines[i];
 
     if (fenceChar) {
       if (new RegExp(`^[ ]{0,3}${fenceChar}{${fenceLength},}[ \\t]*$`).test(line)) {
         fenceChar = undefined;
         fenceLength = 0;
       }
+
       continue;
     }
 
     const openFence = line.match(/^[ ]{0,3}(`{3,}|~{3,})(.*)$/);
-    if (openFence && (openFence[1]![0] !== '`' || !openFence[2]!.includes('`'))) {
-      fenceChar = openFence[1]![0] as '`' | '~';
-      fenceLength = openFence[1]!.length;
+
+    if (openFence && (openFence[1][0] !== '`' || !openFence[2].includes('`'))) {
+      fenceChar = openFence[1][0] as '`' | '~';
+      fenceLength = openFence[1].length;
       continue;
     }
 
     const headingMatch = line.match(/^##\s+(.+?)\s*$/);
+
     if (headingMatch) {
       closeCurrent(i);
       currentStart = i;
@@ -177,12 +190,15 @@ export async function ventToFile(
     withCrossProcessLock(resolvedPath, deps.signal, async (targetPath) => {
       let existing: string;
       let existingMode: number | undefined;
+
       try {
         const existingStat = await stat(targetPath);
+
         existingMode = existingStat.mode & 0o777;
         existing = (await readFile(targetPath, 'utf8')).replace(/\r\n?/g, '\n');
       } catch (error) {
         const code = (error as NodeJS.ErrnoException).code;
+
         if (code !== 'ENOENT') throw error;
         existing = DEFAULT_HEADER;
       }
@@ -191,16 +207,19 @@ export async function ventToFile(
       const match = findBestMatch(buildMatchQuery(input), sections, deps.threshold);
 
       let updated: string;
+
       if (match) {
         const section = match.item;
         const lines = existing.split('\n');
         let insertAt = section.endLine;
+
         while (insertAt > section.startLine + 1 && lines[insertAt - 1]?.trim() === '') {
           insertAt -= 1;
         }
 
         const occurrenceLines = ['', ...formatFileOccurrence(input, metadata).split('\n')];
         const hasFollowingSection = section.endLine < lines.length;
+
         if (hasFollowingSection) {
           occurrenceLines.push('');
         }
@@ -210,6 +229,7 @@ export async function ventToFile(
           ...occurrenceLines,
           ...lines.slice(section.endLine),
         ];
+
         updated = `${nextLines.join('\n').replace(/\n+$/, '')}\n`;
 
         await writeAtomicFile(targetPath, updated, deps.signal, existingMode);
@@ -227,6 +247,7 @@ export async function ventToFile(
 
       const base = existing.trimEnd();
       const prefix = base ? `${base}\n\n` : `${DEFAULT_HEADER}\n`;
+
       updated = `${prefix}${formatFileSection(input, metadata)}\n`;
 
       await writeAtomicFile(targetPath, updated, deps.signal, existingMode);

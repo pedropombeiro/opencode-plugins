@@ -14,7 +14,9 @@ export function statusPill(
   const segments = footerSegments(snapshot, defaultForge);
   const ready = cleanupReadyOf(snapshot);
   const cleanupOnly = !segments.length && !!ready;
+
   if (!segments.length && !updates && !cleanupOnly) return undefined;
+
   const noun = requestNoun(snapshotForge(snapshot, defaultForge));
   const firstStatus = segments.findIndex((segment) => !segment.essential || !segment.url);
   const referenceCount = firstStatus < 0 ? segments.length : Math.max(1, firstStatus);
@@ -26,6 +28,7 @@ export function statusPill(
     ...segments.map((segment) => segment.tone),
     ...(cleanupOnly ? (['success'] as const) : []),
   ];
+
   return {
     icon: 'review',
     label: [
@@ -46,11 +49,13 @@ export function statusPill(
     rows: [
       ...segments.map((segment, index) => {
         let tone: 'success' | 'warning' | 'danger' | undefined;
+
         if (segment.tone === 'success' || segment.tone === 'warning') {
           tone = segment.tone;
         } else if (segment.tone === 'error') {
           tone = 'danger';
         }
+
         return {
           id: `segment-${index}`,
           label:
@@ -98,16 +103,21 @@ function priority(segment: Segment): number {
   if (segment.tone === 'error') return 0;
   if (/unresolved threads?$/.test(segment.text)) return 1;
   if (segment.tone === 'warning') return 2;
+
   return 3;
 }
 
 function compactLabel(segment: Segment, pending?: readonly string[]): string {
   const threads = segment.text.match(/^(\d+\+?) unresolved threads?$/);
+
   if (threads) return `💬 ${threads[1]}`;
+
   if (segment.text.startsWith('awaiting ') && pending?.length)
     return `◷ @${pending[0]}${pending.length > 1 ? ` +${pending.length - 1}` : ''}`;
+
   if (segment.text === 'approved') return '✓ approved';
   if (segment.compact?.startsWith('CI ')) return segment.compact.replace(/^CI ([✓✗…])/, '$1 CI');
+
   return segment.compact ?? segment.text;
 }
 
@@ -115,5 +125,6 @@ function pillTone(tones: readonly Tone[]): ComposerPillTone | undefined {
   if (tones.includes('error')) return 'danger';
   if (tones.includes('warning')) return 'warning';
   if (tones.includes('success')) return 'success';
+
   return undefined;
 }

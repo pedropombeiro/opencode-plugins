@@ -21,15 +21,18 @@ describe('errorMessage', () => {
 
   test('handles null-prototype, undefined JSON, and circular objects safely', () => {
     const nullProto = Object.assign(Object.create(null), { status: 503 });
+
     expect(errorMessage(nullProto)).toBe('{"status":503}');
     expect(errorMessage(Object.create(null))).toBe('{}');
     expect(errorMessage({ toJSON: () => undefined })).toBe('Unknown error');
 
     const circular: Record<string, unknown> = {};
+
     circular.self = circular;
     expect(errorMessage(circular)).toBe('Unknown error');
 
     const nullProtoCircular = Object.create(null) as Record<string, unknown>;
+
     nullProtoCircular.self = nullProtoCircular;
     expect(errorMessage(nullProtoCircular)).toBe('Unknown error');
   });

@@ -24,6 +24,7 @@ export interface WaitingDetail {
 
 export function permissionDetail(permission: EventOf<'permission.asked'>['data']): WaitingDetail {
   const resource = permission.resources[0];
+
   return {
     reason: 'permission',
     id: permission.id,

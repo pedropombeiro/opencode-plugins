@@ -49,14 +49,14 @@ export type Hook = (event: {
 }) => Promise<void>;
 
 // A queued message stays out of the context until a step delivers it.
-export type Transcript = Array<{
+export type Transcript = {
   type: string;
   id: string;
   text?: string;
   metadata?: unknown;
   queued?: boolean;
   time?: { created: number };
-}>;
+}[];
 
 export interface Options {
   reviewClaims?: ReturnType<typeof createReviewClaims>;
@@ -120,7 +120,7 @@ export class StatusForge implements Forge {
   readonly requests = new Map<string, ReviewRequest>();
   readonly lookups: string[] = [];
   branch: GitLabMergeRequest[] = [];
-  private gates: Array<() => void> = [];
+  private gates: (() => void)[] = [];
   gated = false;
 
   constructor(kind: 'gitlab' | 'github' = 'gitlab') {
@@ -173,6 +173,7 @@ export class StatusForge implements Forge {
 
   async findByNumber(projects: readonly RemoteProject[], number: string) {
     const key = `${projects[0].path}!${number}`;
+
     this.lookups.push(key);
     if (this.gated) await new Promise<void>((resolve) => this.gates.push(resolve));
     if (this.failingLookups.has(key)) throw new Error(`Lookup failed for ${key}`);
@@ -189,12 +190,12 @@ export class StatusForge implements Forge {
 
   readonly markedReady: ReviewRef[] = [];
   readonly discussions = new Map<string, UnresolvedDiscussion[]>();
-  readonly resolvedDiscussions: Array<{ ref: ReviewRef; discussionID: string }> = [];
+  readonly resolvedDiscussions: { ref: ReviewRef; discussionID: string }[] = [];
   readonly issues = new Map<string, IssueSnapshot>();
   readonly issueReads: string[] = [];
   readonly issueReadTargets: string[] = [];
-  readonly stateLookups: Array<{ project: string; numbers: string[] }> = [];
-  readonly issueStateLookups: Array<{ project: string; numbers: string[] }> = [];
+  readonly stateLookups: { project: string; numbers: string[] }[] = [];
+  readonly issueStateLookups: { project: string; numbers: string[] }[] = [];
 
   async requestStates(
     project: RemoteProject,
@@ -202,10 +203,13 @@ export class StatusForge implements Forge {
   ): Promise<ReadonlyMap<string, RequestStateSnapshot>> {
     this.stateLookups.push({ project: project.path, numbers: [...numbers] });
     const found = new Map<string, RequestStateSnapshot>();
+
     for (const iid of numbers) {
       const key = `${project.path}!${iid}`;
+
       if (this.failingLookups.has(key)) continue;
       const request = this.requests.get(key);
+
       if (!request) continue;
       found.set(iid, {
         iid: request.iid,
@@ -215,6 +219,7 @@ export class StatusForge implements Forge {
         targetProject: request.targetProject,
       });
     }
+
     return found;
   }
 
@@ -224,13 +229,17 @@ export class StatusForge implements Forge {
   ): Promise<ReadonlyMap<string, IssueStateSnapshot>> {
     this.issueStateLookups.push({ project: project.path, numbers: [...numbers] });
     const found = new Map<string, IssueStateSnapshot>();
+
     for (const iid of numbers) {
       const key = `${project.path}#${iid}`;
+
       if (this.failingLookups.has(key)) continue;
       const snapshot = this.issues.get(key);
+
       if (!snapshot) continue;
       found.set(iid, { iid, open: snapshot.open });
     }
+
     return found;
   }
 
@@ -249,11 +258,13 @@ export class StatusForge implements Forge {
     this.markedReady.push(ref);
     const key = `${ref.project}!${ref.iid}`;
     const existing = this.requests.get(key);
+
     if (existing) this.requests.set(key, { ...existing, draft: false });
   }
 
   async unresolvedDiscussions(ref: ReviewRef) {
     const key = `${ref.project}!${ref.iid}`;
+
     return {
       complete: true,
       discussions: [...(this.discussions.get(key) ?? [])],
@@ -267,6 +278,7 @@ export class StatusForge implements Forge {
       )
     )
       return 'resolved' as const;
+
     return this.discussions.get(`${ref.project}!${ref.iid}`)?.find((thread) => thread.id === id);
   }
 
@@ -279,10 +291,13 @@ export class StatusForge implements Forge {
     this.resolvedDiscussions.push({ ref, discussionID });
     const key = `${ref.project}!${ref.iid}`;
     const current = this.discussions.get(key);
+
     if (current) {
       const next = current.filter((entry) => entry.id !== discussionID);
+
       this.discussions.set(key, next);
       const existing = this.requests.get(key);
+
       if (existing) {
         this.requests.set(key, {
           ...existing,
@@ -362,11 +377,11 @@ export const announcedIn = (storage: Map<string, unknown>) =>
 // validate their fields.
 export class ProviderMessage {
   readonly role: string;
-  readonly content: Array<{ type: string; text: string }>;
+  readonly content: { type: string; text: string }[];
   readonly metadata?: Record<string, unknown>;
   constructor(input: {
     role: string;
-    content: Array<{ type: string; text: string }>;
+    content: { type: string; text: string }[];
     metadata?: Record<string, unknown>;
   }) {
     if (input.role !== 'user') throw new Error('Schema validation failed');
@@ -378,8 +393,8 @@ export class ProviderMessage {
 
 export class ToolMessage {
   readonly role: string;
-  readonly content: Array<{ type: string; text: string }>;
-  constructor(input: { role: string; content: Array<{ type: string; text: string }> }) {
+  readonly content: { type: string; text: string }[];
+  constructor(input: { role: string; content: { type: string; text: string }[] }) {
     if (input.role !== 'tool') throw new Error('Schema validation failed');
     this.role = input.role;
     this.content = input.content;
@@ -419,6 +434,7 @@ export async function harness(options: Options = {}) {
     if (!entries.has(sessionID)) entries.set(sessionID, new Map());
     return entries.get(sessionID)!;
   };
+
   const entryWrites: string[] = [];
   let hook!: Hook;
   let promptHook: (event: {
@@ -426,6 +442,7 @@ export async function harness(options: Options = {}) {
     messageID: string;
     metadata?: Record<string, unknown>;
   }) => Promise<void> = async () => {};
+
   let compactionHook: Hook | undefined;
   let renames = 0;
   let storageWrites = 0;
@@ -433,23 +450,23 @@ export async function harness(options: Options = {}) {
   let sessionGetCalls = 0;
   let sessionListCalls = 0;
   let handlers: Record<string, (input: unknown) => Promise<unknown>> = {};
-  const emitted: Array<{ name: string; data: unknown }> = [];
+  const emitted: { name: string; data: unknown }[] = [];
   const disposed: string[] = [];
-  const synthetic: Array<{ sessionID: string; text: string; resume?: boolean }> = [];
-  const passive: Array<{
+  const synthetic: { sessionID: string; text: string; resume?: boolean }[] = [];
+  const passive: {
     sessionID: string;
     id?: string;
     text: string;
     resume?: boolean;
     metadata?: unknown;
     delivery?: string;
-  }> = [];
-  const prompts: Array<{
+  }[] = [];
+  const prompts: {
     sessionID: string;
     id: string;
     text: string;
     metadata?: Record<string, unknown>;
-  }> = [];
+  }[] = [];
   // What each session's context lists after its first user prompt.
   const transcripts = options.transcripts ?? new Map<string, Transcript>();
   let contextFails = false;
@@ -461,6 +478,7 @@ export async function harness(options: Options = {}) {
     effect: string;
     message?: string;
   }) => Promise<void> = async () => {};
+
   let inboxFailures = options.failingInbox ?? 0;
   let releaseInbox = () => {};
   const inboxGate = options.holdInbox
@@ -493,9 +511,11 @@ export async function harness(options: Options = {}) {
       // Copies like durable storage, so later changes in memory don't count as stored.
       get: async (key: string) => {
         const held = heldGets.get(key);
+
         heldGets.delete(key);
         // Reads the value before waiting, like a read that was slow to return.
         const value = structuredClone(storage.get(key));
+
         await held;
         return value;
       },
@@ -508,6 +528,7 @@ export async function harness(options: Options = {}) {
             throw new Error('storage unavailable');
           }
         }
+
         storageWrites++;
         storage.set(key, structuredClone(value));
       },
@@ -524,6 +545,7 @@ export async function harness(options: Options = {}) {
         const start = after === undefined ? 0 : keys.indexOf(after) + 1;
         const size = options.scanPageSize ?? keys.length;
         const page = keys.slice(start, start + size);
+
         return {
           entries: page.map((key) => ({ key, value: structuredClone(storage.get(key)) })),
           ...(start + size < keys.length ? { next: page.at(-1) } : {}),
@@ -552,20 +574,25 @@ export async function harness(options: Options = {}) {
                     metadata?: Record<string, unknown>;
                     time?: { archived?: number; busy?: number; idle?: number; updated?: number };
                   };
+
                   return { id, time: {}, ...typed, model };
                 })
                 .filter((session) => {
                   if (input?.directory && session.location.directory !== input.directory)
                     return false;
+
                   if (input?.parentID === null && session.parentID !== undefined) return false;
+
                   if (input?.archived === false && session.time?.archived !== undefined)
                     return false;
+
                   return true;
                 });
               const start = input?.cursor ? Number(input.cursor) : 0;
               const size = options.sessionListPageSize ?? input?.limit ?? all.length;
               const data = all.slice(start, start + size);
               const next = start + size < all.length ? String(start + size) : undefined;
+
               return { data, cursor: next ? { next } : {} };
             },
           }
@@ -580,6 +607,7 @@ export async function harness(options: Options = {}) {
         await options.onPrompt?.();
         prompts.push(input);
         const transcript = transcripts.get(input.sessionID) ?? [];
+
         transcript.push({
           type: 'user',
           id: input.id,
@@ -620,6 +648,7 @@ export async function harness(options: Options = {}) {
         sessionGetCalls++;
         if (options.failingSession) throw new Error('unavailable');
         const next = nextRead;
+
         nextRead = undefined;
         if (next instanceof Error) throw next;
         await next;
@@ -632,6 +661,7 @@ export async function harness(options: Options = {}) {
               time?: { archived?: number; busy?: number; idle?: number; updated?: number };
             }
           | undefined;
+
         return session ? { id: sessionID, time: {}, ...session, model } : undefined;
       },
       update: async ({
@@ -647,10 +677,12 @@ export async function harness(options: Options = {}) {
           title: string;
           time?: { archived?: number };
         };
+
         if (title !== undefined) {
           session.title = title;
           renames++;
         }
+
         if (archived !== undefined && !options.ignoreServerArchive) {
           session.time = { ...session.time, archived: archived ? Date.now() : undefined };
         }
@@ -665,8 +697,10 @@ export async function harness(options: Options = {}) {
           syntheticStarted++;
           synthetic.push(input);
         }
+
         passive.push(input);
         const transcript = transcripts.get(input.sessionID) ?? [];
+
         // Like the API, a repeated ID returns the original admission.
         if (!transcript.some((message) => message.id === input.id))
           transcript.push({
@@ -727,6 +761,7 @@ export async function harness(options: Options = {}) {
           effect: string;
           message?: string;
         };
+
         await permissionHook(event);
         if (event.effect === 'deny')
           throw new Error(event.message ?? `Permission denied for ${input.action}`);
@@ -735,6 +770,7 @@ export async function harness(options: Options = {}) {
             typeof options.permissionReply === 'function'
               ? await options.permissionReply()
               : options.permissionReply;
+
           if (reply !== 'allow')
             throw new Error(`Permission request for ${input.action} was not approved`);
         }
@@ -749,10 +785,12 @@ export async function harness(options: Options = {}) {
       async *subscribe({ signal }: { signal: AbortSignal }) {
         while (!signal.aborted) {
           const next = events.shift();
+
           if (next !== undefined) {
             yield next;
             continue;
           }
+
           await new Promise<void>((resolve) => {
             wake = resolve;
             signal.addEventListener('abort', () => resolve(), { once: true });
@@ -787,6 +825,7 @@ export async function harness(options: Options = {}) {
       }
     : undefined;
   const cleanup = await setupServer(ctx as unknown as Plugin.Context, lookups, status);
+
   return {
     sessions,
     storage,
@@ -803,6 +842,7 @@ export async function harness(options: Options = {}) {
     // Pauses the next session read until the returned function runs.
     holdNextRead: () => {
       let release = () => {};
+
       nextRead = new Promise<void>((resolve) => (release = resolve));
       return release;
     },
@@ -810,6 +850,7 @@ export async function harness(options: Options = {}) {
     // Pauses the next storage read of `key` until the returned function runs.
     holdNextGet: (key: string) => {
       let release = () => {};
+
       heldGets.set(key, new Promise<void>((resolve) => (release = resolve)));
       return release;
     },
@@ -823,18 +864,18 @@ export async function harness(options: Options = {}) {
     scanCalls: () => scanCalls,
     sessionGetCalls: () => sessionGetCalls,
     sessionListCalls: () => sessionListCalls,
-    target: (sessionID = 'one') => handlers.target!({ sessionID }),
+    target: (sessionID = 'one') => handlers.target({ sessionID }),
     monitoringStatus: (sessionID = 'one') =>
-      handlers.monitoringStatus!({ sessionID }) as Promise<MonitoringStatus>,
-    feedback: () => handlers.feedback!({}) as Promise<InboxState>,
-    markFeedbackRead: (ids: string[]) => handlers.markFeedbackRead!({ ids }) as Promise<InboxState>,
-    pauseFeedback: (paused: boolean) => handlers.pauseFeedback!({ paused }),
-    acknowledgeFeedback: (id: string) => handlers.acknowledgeFeedback!({ id }),
+      handlers.monitoringStatus({ sessionID }) as Promise<MonitoringStatus>,
+    feedback: () => handlers.feedback({}) as Promise<InboxState>,
+    markFeedbackRead: (ids: string[]) => handlers.markFeedbackRead({ ids }) as Promise<InboxState>,
+    pauseFeedback: (paused: boolean) => handlers.pauseFeedback({ paused }),
+    acknowledgeFeedback: (id: string) => handlers.acknowledgeFeedback({ id }),
     acknowledgeManyFeedback: (ids: string[]) =>
-      handlers.acknowledgeFeedback!({ ids }) as Promise<InboxState>,
-    summarizeFeedback: (id: string) => handlers.summarizeFeedback!({ id }),
-    actOnFeedback: (id: string, retry = false) => handlers.actOnFeedback!({ id, retry }),
-    cleanupCandidates: () => handlers.cleanupCandidates!({}) as Promise<CleanupScanResult>,
+      handlers.acknowledgeFeedback({ ids }) as Promise<InboxState>,
+    summarizeFeedback: (id: string) => handlers.summarizeFeedback({ id }),
+    actOnFeedback: (id: string, retry = false) => handlers.actOnFeedback({ id, retry }),
+    cleanupCandidates: () => handlers.cleanupCandidates({}) as Promise<CleanupScanResult>,
     cleanupSessions: (
       sessionIDs: string[],
       cleanupOptions?: {
@@ -842,9 +883,9 @@ export async function harness(options: Options = {}) {
         finalizeArchived?: boolean;
         scanID?: string;
       },
-    ) => handlers.cleanupSessions!({ sessionIDs, ...cleanupOptions }) as Promise<CleanupResult>,
+    ) => handlers.cleanupSessions({ sessionIDs, ...cleanupOptions }) as Promise<CleanupResult>,
     watch: (keys: string[], visible?: string) =>
-      handlers.watch!({
+      handlers.watch({
         clientID: 'cli',
         keys,
         ...(visible === undefined ? {} : { visible }),
@@ -853,7 +894,7 @@ export async function harness(options: Options = {}) {
         statuses: Record<string, Snapshot>;
       }>,
     refresh: (key = 'one') =>
-      handlers.refresh!({ key }) as Promise<{ enabled: boolean; snapshot: Snapshot }>,
+      handlers.refresh({ key }) as Promise<{ enabled: boolean; snapshot: Snapshot }>,
     notices: () => emitted.filter((event) => event.name === 'notice').map((event) => event.data),
     lastStatus: (key = 'one') =>
       emitted.findLast(
@@ -864,6 +905,7 @@ export async function harness(options: Options = {}) {
     // Runs a server command, and returns the answer it wrote to the session.
     runCommand: async (name: string, text = '', sessionID = 'one') => {
       const before = passive.length;
+
       await commands.get(name)!.execute({ sessionID, prompt: { text }, delivery: 'queue' });
       return passive.slice(before);
     },
@@ -873,11 +915,13 @@ export async function harness(options: Options = {}) {
     // A user prompt's admission, before any step of its turn.
     admit: async (sessionID = 'one', messageID = 'msg_user') => {
       const event: Parameters<typeof promptHook>[0] = { sessionID, messageID };
+
       await promptHook(event);
       return event.metadata;
     },
     context: async (sessionID = 'one') => {
       const event = { sessionID, system: [] as { type: string; text: string }[] };
+
       await hook(event);
       return [...event.system.map((part) => part.text), ...entriesOf(sessionID).values()].join(
         '\n',
@@ -885,6 +929,7 @@ export async function harness(options: Options = {}) {
     },
     system: async (sessionID = 'one') => {
       const event = { sessionID, system: [] as { type: string; text: string }[] };
+
       await hook(event);
       return event.system.map((part) => part.text).join('\n');
     },
@@ -899,6 +944,7 @@ export async function harness(options: Options = {}) {
     ) => {
       const transcript = transcripts.get(sessionID) ?? [];
       const next = transcript.find((message) => message.queued);
+
       // Like OpenCode, a delivered message joins the context after everything
       // already in it.
       if (deliver && next) {
@@ -906,6 +952,7 @@ export async function harness(options: Options = {}) {
         transcript.splice(transcript.indexOf(next), 1);
         transcript.push(next);
       }
+
       const activeUser = transcript.findLast(
         (message) => !message.queued && message.type === 'user' && message.text !== undefined,
       );
@@ -941,25 +988,29 @@ export async function harness(options: Options = {}) {
         model,
         options: { ...requestOptions } as Record<string, unknown>,
       };
-      await hook(event as never);
+
+      await hook(event);
       return event;
     },
     // A compaction request through the compaction hook.
     compact: async (sessionID = 'one', messages: unknown[] = []) => {
       const event = { sessionID, system: [], messages, tools: {}, model, options: {} };
+
       if (!compactionHook) throw new Error('No compaction hook');
-      await compactionHook(event as never);
+      await compactionHook(event);
       return event;
     },
     failContext: (fails: boolean) => void (contextFails = fails),
     // Switches the session to another model, as `provider/model`.
     useModel: (key: string) => {
       const [providerID, ...id] = key.split('/');
+
       model = { providerID, id: id.join('/') };
     },
     // A user prompt, which ends any summary turn.
     prompt: (sessionID = 'one') => {
       const transcript = transcripts.get(sessionID) ?? [];
+
       transcript.push({ type: 'user', id: `msg_user_${transcript.length}` });
       transcripts.set(sessionID, transcript);
     },
@@ -997,6 +1048,7 @@ export async function harness(options: Options = {}) {
         effect: string;
         message?: string;
       };
+
       await permissionHook(event);
       return event.effect;
     },
@@ -1006,6 +1058,7 @@ export async function harness(options: Options = {}) {
         effect: string;
         message?: string;
       };
+
       await permissionHook(event);
       return event;
     },
@@ -1020,21 +1073,21 @@ export function feedbackReader() {
   let gate: Promise<void> | undefined;
   let open = () => {};
   let reads = 0;
+
   return {
     now: () => clock,
     reads: () => reads,
     advance: (ms: number) => void (clock += ms),
-    comment: (id: string): ReviewComment =>
-      ({
-        id,
-        order: Number(id),
-        url: `${projectA}#note_${id}`,
-        editedAt: clock - SETTLE_TIME,
-        resolved: false,
-        bot: false,
-        authorID: 'someone',
-        username: 'alice',
-      }) as ReviewComment,
+    comment: (id: string): ReviewComment => ({
+      id,
+      order: Number(id),
+      url: `${projectA}#note_${id}`,
+      editedAt: clock - SETTLE_TIME,
+      resolved: false,
+      bot: false,
+      authorID: 'someone',
+      username: 'alice',
+    }),
     set: (next: ReviewComment[]) => void (comments = next),
     hold: () => void (gate = new Promise<void>((resolve) => (open = resolve))),
     release: () => open(),
@@ -1048,9 +1101,11 @@ export function feedbackReader() {
 
 export async function watchedFeedback(extra: Partial<Options> = {}) {
   const forge = new StatusForge();
+
   forge.set('group/a', '1');
   const reader = feedbackReader();
   const app = await harness({ status: forge, feedback: reader.read, now: reader.now, ...extra });
+
   await app.set({ target: projectA });
   await app.watch(['one'], 'one');
   await settle();
@@ -1065,6 +1120,7 @@ export async function watchedFeedback(extra: Partial<Options> = {}) {
 export async function watchedTargets(urls: string[], extra: Partial<Options> = {}) {
   const forge = extra.status ?? new StatusForge();
   const app = await harness({ ...extra, status: forge });
+
   await app.set({ targets: urls });
   await app.watch(['one'], 'one');
   await settle();

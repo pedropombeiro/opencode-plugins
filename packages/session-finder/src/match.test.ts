@@ -43,6 +43,7 @@ describe('sameProject', () => {
 
   test('resolves directory spellings outside a repository', () => {
     const resolve = (path: string) => path.replace('/private', '');
+
     expect(
       sameProject(
         session('ses_a', 'global', '/private/tmp/a'),

@@ -80,11 +80,13 @@ describe('footerSegments', () => {
     const value = snapshot([
       mr({ unresolvedThreads: 0, conflicts: true, approved: true, pipeline: undefined }),
     ]);
+
     expect(text(value)).toBe('!4281 · no pipeline · conflicts · approved');
   });
 
   test('shows pending reviewers instead of approval', () => {
     const base = { unresolvedThreads: 0, pipeline: undefined, approved: true };
+
     expect(text(snapshot([mr({ ...base, awaitingReviewers: ['david'] })]))).toBe(
       '!4281 · no pipeline · awaiting @david',
     );
@@ -110,6 +112,7 @@ describe('footerSegments', () => {
         pipeline: undefined,
       }),
     ]);
+
     expect(text(value)).toBe('!4281 · no pipeline · approved');
   });
 
@@ -129,6 +132,7 @@ describe('footerSegments', () => {
 
   test('warns about missing status only for explicit targets', () => {
     const error = { kind: 'auth' as const, message: 'GitLab authentication failed', at: 0 };
+
     expect(footerSegments({ loading: false, error })).toEqual([]);
     expect(
       footerSegments({ lookup: { kind: 'none', reason: 'Detached HEAD' }, loading: false, error }),
@@ -147,6 +151,7 @@ describe('footerSegments', () => {
       ),
     ).toEqual(['PR/MR status unavailable']);
     const unresolved = { kind: 'none' as const, reason: 'Not found', explicitTarget: true };
+
     expect(text({ lookup: unresolved, loading: false, targeted: true })).toBe(
       'PR/MR status unavailable',
     );
@@ -207,6 +212,7 @@ describe('footerSegments', () => {
       mr({ iid: '4', state: 'merged' }),
       mr({ iid: '5', state: 'closed' }),
     ];
+
     expect(text(targets(requests))).toBe(
       '5 MRs · 🤖 2 reviewing · 1 CI failed · 1 conflict · 1 approved · 1 merged · 1 closed',
     );
@@ -219,6 +225,7 @@ describe('footerSegments', () => {
       },
     ];
     const partial = targets(requests.slice(2, 4), failed);
+
     expect(text(partial)).toBe('2 MRs · 1 approved · 1 merged · 1 unavailable');
     expect(detailsMessage(partial)).toContain(
       'Unavailable: https://gitlab.com/group/project/-/merge_requests/6 (GitLab request failed)',
@@ -261,6 +268,7 @@ describe('footerSegments', () => {
       unresolvedThreads: 1,
     });
     const before = snapshot([blocked]);
+
     expect(text(before)).toContain('resolve threads → Set to auto-merge');
     expect(detailsMessage(before)).toContain('select Set to auto-merge in GitLab when available');
     expect(detailsMessage(before)).not.toContain('choose Review blocking threads');
@@ -279,8 +287,10 @@ describe('footerSegments', () => {
     );
 
     const ready = { ...blocked, unresolvedThreads: 0, mergeStatus: 'CI_STILL_RUNNING' };
+
     expect(text(snapshot([ready]))).not.toContain('Set to auto-merge');
     const available = snapshot([{ ...ready, autoMergeAvailable: true }]);
+
     expect(footerSegments(available)).toContainEqual(
       expect.objectContaining({ text: 'Set to auto-merge', url: ready.url }),
     );
@@ -295,6 +305,7 @@ describe('footerSegments', () => {
         canMerge: true,
       },
     ]);
+
     expect(footerSegments(mergeNow)).toContainEqual(
       expect.objectContaining({ text: 'ready to merge', url: ready.url }),
     );
@@ -311,6 +322,7 @@ describe('footerSegments', () => {
         canMerge: false,
       },
     ]);
+
     expect(footerSegments(maintainerOnly)).toContainEqual(
       expect.objectContaining({ text: 'ready for maintainer merge', url: ready.url }),
     );
@@ -354,6 +366,7 @@ describe('footerSegments', () => {
         }),
       ]),
     );
+
     expect(mixedSummary).toContain('1 ready to merge');
     expect(mixedSummary).toContain('1 needs maintainer merge');
     expect(mixedSummary).toContain('1 needs auto-merge');
@@ -396,6 +409,7 @@ describe('footerSegments', () => {
         pipeline: { status: 'SUCCESS', label: 'passed' },
       }),
     ]);
+
     expect(text(blocked)).toContain('resolve threads');
     expect(text(blocked)).toContain('auto-merge blocked');
     expect(detailsMessage(blocked)).not.toContain('Set to auto-merge');
@@ -410,6 +424,7 @@ describe('footerSegments', () => {
       },
       loading: false,
     };
+
     expect(text(merged)).toBe('!4281 · merged');
     expect(detailsMessage(merged)).toContain('Session target: !4281');
   });
@@ -426,6 +441,7 @@ describe('footerSegments', () => {
         }),
       ]),
     );
+
     expect(iid.url).toBe('https://gitlab.com/group/project/-/merge_requests/4281');
     expect(pipeline.url).toBe('https://gitlab.com/p/-/pipelines/1');
     expect(threads.url).toBeUndefined();
@@ -439,9 +455,11 @@ describe('detailsMessage', () => {
     const newest = mr({ iid: '3', updatedAt: '2026-11-30T10:00:00Z' });
     const invalid = mr({ iid: '4', updatedAt: 'unknown' });
     const requests = [unknown, older, newest, invalid];
+
     expect(newestRequestsFirst(requests)).toEqual([newest, older, unknown, invalid]);
     expect(requests).toEqual([unknown, older, newest, invalid]);
     const message = detailsMessage(snapshot(requests));
+
     expect(message.indexOf('!3')).toBeLessThan(message.indexOf('!2'));
   });
   test("includes Duo's review state when available", () => {
@@ -455,6 +473,7 @@ describe('detailsMessage', () => {
   });
   test('distinguishes actual approvals from satisfied requirements', () => {
     const message = detailsMessage(snapshot([mr({ approvalRequirementsSatisfied: true })]));
+
     expect(message).toContain('Human approvals: no · Approval requirements satisfied: yes');
   });
 
@@ -467,11 +486,13 @@ describe('detailsMessage', () => {
 
   test('reports unavailable approval requirements as unknown', () => {
     const message = detailsMessage(snapshot([mr({ approvalRequirementsSatisfied: null })]));
+
     expect(message).toContain('Approval requirements satisfied: unknown');
   });
 
   test('includes the URL and head mismatch', () => {
     const message = detailsMessage(snapshot([mr({ headSha: 'remote' })]));
+
     expect(message).toContain('https://gitlab.com/group/project/-/merge_requests/4281');
     expect(message).toContain('Local HEAD differs');
   });
@@ -513,6 +534,7 @@ describe('responsiveFooterSegments', () => {
 
   test('preserves links and tones in compact mode', () => {
     const segments = responsiveFooterSegments(value, 35);
+
     expect(segments[0].url).toBe(mr().url);
     expect(segments[1]).toMatchObject({
       text: 'CI ✓',
@@ -526,6 +548,7 @@ describe('responsiveFooterSegments', () => {
     const sample = snapshot([mr({ conflicts: true })], {
       error: { kind: 'request', message: 'timeout', at: 0 },
     });
+
     expect(
       responsiveFooterSegments(sample, 28)
         .map((segment) => segment.text)
@@ -541,6 +564,7 @@ describe('responsiveFooterSegments', () => {
       snapshot([mr({ threadsComplete: false })]),
       snapshot([mr(), mr({ iid: '9' })]),
     ];
+
     for (const sample of samples) {
       for (let width = 0; width < 100; width++) {
         expect(segmentsWidth(responsiveFooterSegments(sample, width))).toBeLessThanOrEqual(width);
@@ -555,6 +579,7 @@ describe('responsiveFooterSegments', () => {
 
   test('adapts detailsMessage to session and default forge', () => {
     const error = { kind: 'request' as const, message: 'boom', at: 0 };
+
     expect(detailsMessage({ loading: false, error }, 'github')).toContain(
       'Could not look up the PR.',
     );
@@ -578,6 +603,7 @@ describe('responsiveFooterSegments', () => {
     ]);
     const fit = (width: number) =>
       responsiveFooterSegments(value, width).map((segment) => segment.text);
+
     expect(fit(80)).toEqual([
       '!4281',
       'CI passed',

@@ -54,7 +54,7 @@ interface MergeRequestNumber {
 
 // Queries that look up several projects give each an alias, `p0`, `p1`, and
 // so on. A project that doesn't exist, or that the viewer can't see, is null.
-type Projects<T> = { [alias: `p${number}`]: T | null | undefined };
+type Projects<T> = Record<`p${number}`, T | null | undefined>;
 
 // Only the fields that pick the newest MR from the source project.
 export function mergeRequestNumbersQuery(
@@ -70,6 +70,7 @@ export function mergeRequestNumbersQuery(
         mergeRequests(sourceBranches: [$branch], state: opened, first: 20) { nodes { iid updatedAt sourceProject { fullPath } } }
       }`,
   ).join('\n');
+
   return query(`query($branch: String!, ${variables}) {\n${projects}\n}`);
 }
 
@@ -94,22 +95,22 @@ const ISSUE_LABEL_PAGE_QUERY = query<{ project?: { labels?: IssueLabelPage | nul
 
 export const ISSUE_QUERY = query<{
   project?: {
-    activeMilestones?: { nodes: Array<{ title: string }> } | null;
+    activeMilestones?: { nodes: { title: string }[] } | null;
     [key: `labelPrefix${number}`]: IssueLabelPage | null | undefined;
     workItems?: {
-      nodes: Array<{
+      nodes: {
         state: string;
         workItemType?: {
-          widgetDefinitions: Array<{ allowedStatuses?: Array<{ name: string }> | null }>;
+          widgetDefinitions: { allowedStatuses?: { name: string }[] | null }[];
         };
-        widgets: Array<{
+        widgets: {
           __typename?: string;
           status?: { name: string } | null;
-          assignees?: { nodes: Array<{ username: string }> };
-          labels?: { nodes: Array<{ title: string }> };
+          assignees?: { nodes: { username: string }[] };
+          labels?: { nodes: { title: string }[] };
           milestone?: { title: string } | null;
-        }>;
-      }>;
+        }[];
+      }[];
     } | null;
   } | null;
 }>(`query($project: ID!, $iid: String!) {
@@ -154,6 +155,7 @@ export function mergeRequestStatesQuery(count: number): Query<{
 }> {
   const vars = Array.from({ length: count }, (_, index) => `$i${index}: String!`).join(', ');
   const iids = Array.from({ length: count }, (_, index) => `$i${index}`).join(', ');
+
   return query(
     `query($project: ID!, ${vars}) {
       project(fullPath: $project) {
@@ -170,6 +172,7 @@ export function workItemStatesQuery(count: number): Query<{
 }> {
   const vars = Array.from({ length: count }, (_, index) => `$i${index}: String!`).join(', ');
   const iids = Array.from({ length: count }, (_, index) => `$i${index}`).join(', ');
+
   return query(
     `query($project: ID!, ${vars}) {
       project(fullPath: $project) {
@@ -225,22 +228,29 @@ const isResponse = (body: unknown): body is GraphQLResponse =>
 export function glabGraphQL(run: Exec, cwd: string): GraphQL {
   return async (host, query, variables) => {
     const args = ['api', 'graphql', '--hostname', host, '-f', `query=${query}`];
+
     for (const [name, value] of Object.entries(variables)) args.push('-f', `${name}=${value}`);
     const result = await run('glab', args, cwd);
     let body: unknown;
+
     try {
       body = JSON.parse(result.stdout);
     } catch {
       throw classifyGitLabError(result.stderr, result.code);
     }
+
     if (!isResponse(body))
       throw classifyGitLabError(result.stderr || 'Unexpected GitLab response', result.code);
     // GitLab returns `null` for a field that failed, next to the error, and
     // for a project or MR that doesn't exist, without one. Only the second is
     // a missing PR/MR. Any error, or a failed command, fails the whole lookup,
     // so a timeout is retried instead of reported as no MR.
-    if (body.errors?.length)
-      throw classifyGitLabError(String(body.errors[0]?.message ?? ''), result.code);
+    if (body.errors?.length) {
+      const firstMessage = body.errors[0]?.message;
+
+      throw classifyGitLabError(typeof firstMessage === 'string' ? firstMessage : '', result.code);
+    }
+
     if (result.code !== 0) throw classifyGitLabError(result.stderr, result.code);
     if (!body.data) throw classifyGitLabError('GitLab returned no data', result.code);
     return body.data;
@@ -282,18 +292,23 @@ export const gitlabTraits: ForgeTraits<GitLabMergeRequest, GitLabForge> = {
     ];
     const missing =
       request.approvalRequirementsSatisfied === true ? [] : (request.missingRules ?? []);
+
     for (const rule of missing.slice(0, 2)) {
       const others = (rule.eligibleCount ?? rule.eligible.length) - rule.eligible.length;
       let who = '';
+
       if (rule.eligibleReviewers.length) {
         who = `, @${rule.eligibleReviewers[0]} can approve`;
       } else if (rule.eligible.length) {
         const prefix = request.awaitingReviewers.length ? 'ask an eligible approver: ' : 'ask ';
         const suffix = others > 0 ? ` or ${others} ${others === 1 ? 'other' : 'others'}` : '';
+
         who = `, ${prefix}@${rule.eligible.join(', @')}${suffix}`;
       }
+
       lines.push(`Still needed: ${rule.name} (${rule.required} required in total${who})`);
     }
+
     if (missing.length > 2) lines.push(`+${missing.length - 2} more rules`);
     if (request.autoMergeEnabled) lines.push(autoMergeDetail(request));
     if (request.mergeTrainIndex != null)
@@ -306,7 +321,9 @@ export const gitlabTraits: ForgeTraits<GitLabMergeRequest, GitLabForge> = {
     name: 'GitLab Duo',
     status(request) {
       const state = request.duoReviewState;
+
       if (!state) return undefined;
+
       return { state: duoState(state), label: humanize(state) };
     },
   },
@@ -317,6 +334,7 @@ export const gitlabTraits: ForgeTraits<GitLabMergeRequest, GitLabForge> = {
         query<{ currentUser: { id: string } | null }>('query { currentUser { id } }'),
         {},
       );
+
       return data.currentUser?.id;
     },
     async reviewerID(run, directory, host, username) {
@@ -327,6 +345,7 @@ export const gitlabTraits: ForgeTraits<GitLabMergeRequest, GitLabForge> = {
         ),
         { username },
       );
+
       return data.user?.username.toLowerCase() === username.toLowerCase()
         ? data.user.id
         : undefined;
@@ -334,12 +353,14 @@ export const gitlabTraits: ForgeTraits<GitLabMergeRequest, GitLabForge> = {
     subscribe: subscribeToNotes,
     async fetch(run, directory, request) {
       const ref = gitlabTraits.parseUrl(request.url);
+
       return ref
         ? fetchComments(glabGraphQL(run, directory), ref.host, ref.project, ref.iid)
         : undefined;
     },
     async reviewRequests(run, directory, request) {
       const ref = gitlabTraits.parseUrl(request.url);
+
       return ref
         ? fetchReviewRequests(
             glabGraphQL(run, directory),
@@ -352,15 +373,18 @@ export const gitlabTraits: ForgeTraits<GitLabMergeRequest, GitLabForge> = {
     },
     async details(run, directory, request, ids) {
       const ref = gitlabTraits.parseUrl(request.url);
+
       return ref ? fetchDetails(glabGraphQL(run, directory), ref.host, ref.project, ids) : [];
     },
     commentID: (url) => url.match(/#note_(\d+)$/)?.[1],
     linkedNotes(request, details) {
       const ref = gitlabTraits.parseUrl(request.url);
+
       return ref ? linkedNotes(ref.host, details) : [];
     },
     async linkedNote(run, directory, request, url) {
       const ref = gitlabTraits.parseUrl(request.url);
+
       return ref ? fetchLinkedNote(glabGraphQL(run, directory), ref.host, url) : undefined;
     },
   },
@@ -373,6 +397,7 @@ const DUO_FEEDBACK = new Set(['REVIEWED', 'REQUESTED_CHANGES']);
 
 function duoState(state: string): AutomatedReviewState {
   if (state === 'REVIEW_STARTED') return 'running';
+
   return DUO_FEEDBACK.has(state) ? 'feedback' : 'settled';
 }
 
@@ -385,8 +410,8 @@ export class GitLabForge implements Forge {
 
   constructor(
     graphql: GraphQL,
-    unsupportedApprovedAt: Set<string> = new Set(),
-    unsupportedExtendedStatus: Set<string> = new Set(),
+    unsupportedApprovedAt = new Set<string>(),
+    unsupportedExtendedStatus = new Set<string>(),
   ) {
     this.graphql = typed(graphql);
     this.source = createGitLabSource(graphql, {
@@ -406,6 +431,7 @@ export class GitLabForge implements Forge {
   async findNumberByBranch(repository: Repository): Promise<string | undefined> {
     const { source, targets, sourceBranch } = repository;
     const variables: Record<string, string> = { branch: sourceBranch };
+
     targets.forEach((target, index) => (variables[`p${index}`] = target.path));
     const data = await this.graphql(
       source.host,
@@ -415,6 +441,7 @@ export class GitLabForge implements Forge {
 
     const sourcePath = source.path.toLowerCase();
     const nodes = targets.flatMap((_, index) => data[`p${index}`]?.mergeRequests?.nodes ?? []);
+
     return (
       nodes
         // Another project's branch with the same name must not name this branch's MR.
@@ -429,6 +456,7 @@ export class GitLabForge implements Forge {
       iid: ref.iid,
     });
     const branch = data.project?.mergeRequest?.sourceBranch;
+
     return typeof branch === 'string' && branch ? branch : undefined;
   }
 
@@ -438,7 +466,9 @@ export class GitLabForge implements Forge {
       iid: ref.iid,
     });
     const node = data.project?.workItems?.nodes[0];
+
     if (!node) return undefined;
+
     const widgets = node.widgets;
     const milestone = widgets.find((widget) => widget.milestone)?.milestone?.title;
     const status = widgets.find((widget) => widget.status)?.status?.name;
@@ -451,21 +481,27 @@ export class GitLabForge implements Forge {
       await Promise.all(
         ISSUE_LABEL_PREFIXES.map(async (prefix, index) => {
           let page = data.project?.[`labelPrefix${index}`];
+
           while (page) {
             if (page.nodes.some(({ title }) => title.startsWith(prefix))) return prefix;
+
             const after = page.pageInfo?.endCursor;
+
             if (!page.pageInfo?.hasNextPage || !after) break;
             const next = await this.graphql(ref.host, ISSUE_LABEL_PAGE_QUERY, {
               project: ref.project,
               prefix,
               after,
             });
+
             page = next.project?.labels;
           }
+
           return undefined;
         }),
       )
     ).filter((prefix) => prefix !== undefined);
+
     return {
       forge: 'gitlab',
       open: node.state === 'OPEN',
@@ -489,7 +525,9 @@ export class GitLabForge implements Forge {
     const found = new Map<string, RequestStateSnapshot>();
     const fetchChunk = async (chunk: readonly string[]): Promise<void> => {
       if (chunk.length === 0) return;
+
       const variables: Record<string, string> = { project: project.path };
+
       chunk.forEach((iid, index) => (variables[`i${index}`] = iid));
       try {
         const data = await this.graphql(
@@ -497,6 +535,7 @@ export class GitLabForge implements Forge {
           mergeRequestStatesQuery(chunk.length),
           variables,
         );
+
         for (const node of data.project?.mergeRequests?.nodes ?? []) {
           if (!node || !node.iid || !node.state || !node.webUrl || !node.targetProject?.fullPath)
             continue;
@@ -511,11 +550,14 @@ export class GitLabForge implements Forge {
       } catch (error) {
         if (!(error instanceof ForgeError) || error.kind !== 'request') throw error;
         if (chunk.length === 1) return;
+
         const mid = Math.ceil(chunk.length / 2);
+
         await fetchChunk(chunk.slice(0, mid));
         await fetchChunk(chunk.slice(mid));
       }
     };
+
     await fetchChunk(unique);
     return found;
   }
@@ -528,10 +570,13 @@ export class GitLabForge implements Forge {
     const found = new Map<string, IssueStateSnapshot>();
     const fetchChunk = async (chunk: readonly string[]): Promise<void> => {
       if (chunk.length === 0) return;
+
       const variables: Record<string, string> = { project: project.path };
+
       chunk.forEach((iid, index) => (variables[`i${index}`] = iid));
       try {
         const data = await this.graphql(project.host, workItemStatesQuery(chunk.length), variables);
+
         for (const node of data.project?.workItems?.nodes ?? []) {
           if (!node || !node.iid || (node.state !== 'OPEN' && node.state !== 'CLOSED')) continue;
           found.set(node.iid, {
@@ -542,11 +587,14 @@ export class GitLabForge implements Forge {
       } catch (error) {
         if (!(error instanceof ForgeError) || error.kind !== 'request') throw error;
         if (chunk.length === 1) return;
+
         const mid = Math.ceil(chunk.length / 2);
+
         await fetchChunk(chunk.slice(0, mid));
         await fetchChunk(chunk.slice(mid));
       }
     };
+
     await fetchChunk(unique);
     return found;
   }
@@ -561,6 +609,7 @@ export class GitLabForge implements Forge {
       iid: ref.iid,
     });
     const result = data.mergeRequestSetDraft;
+
     if (result?.errors?.length) throw new ForgeError('request', result.errors[0]);
     if (!result?.mergeRequest || result.mergeRequest.draft !== false)
       throw new ForgeError('request', 'Could not mark the GitLab merge request as ready');
@@ -586,6 +635,7 @@ export class GitLabForge implements Forge {
       id: discussionID,
     });
     const result = data.discussionToggleResolve;
+
     if (result?.errors?.length) throw new ForgeError('request', result.errors[0]);
     if (!result?.discussion || result.discussion.resolved !== true)
       throw new ForgeError('request', 'Could not resolve the GitLab discussion');

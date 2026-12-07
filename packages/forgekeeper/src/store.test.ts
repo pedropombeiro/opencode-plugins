@@ -35,6 +35,7 @@ function harness(
     now: () => clock,
     setTimer: (callback, delay) => {
       const id = ++nextTimer;
+
       timers.set(id, { at: clock + delay, callback });
       return id;
     },
@@ -43,6 +44,7 @@ function harness(
     maxBackoff: 400,
     minEventInterval: 10,
   });
+
   return {
     store,
     changes: () => changes,
@@ -54,6 +56,7 @@ function harness(
         timers.delete(id);
         timer.callback();
       }
+
       await flush();
     },
   };
@@ -68,6 +71,7 @@ describe('createStatusStore', () => {
     });
     const release = store.acquire('/a');
     const second = store.acquire('/a');
+
     await store.refresh('/a');
     expect(calls).toBe(1);
     expect(store.get('/a').lookup).toEqual(found());
@@ -88,10 +92,12 @@ describe('createStatusStore', () => {
       return found();
     });
     const hide = store.acquire('/a');
+
     await store.refresh('/a');
     hide();
     await advance(40);
     const hideAgain = store.acquire('/a');
+
     expect(calls).toBe(1);
     expect(pending()).toEqual([60]);
     hideAgain();
@@ -108,6 +114,7 @@ describe('createStatusStore', () => {
       throw new ForgeError('auth', 'GitLab authentication failed');
     });
     const hide = store.acquire('/a');
+
     await store.refresh('/a');
     hide();
     store.acquire('/a')();
@@ -121,6 +128,7 @@ describe('createStatusStore', () => {
 
   test('does not poll without an MR', async () => {
     const { store, pending } = harness(async () => found(0));
+
     store.acquire('/a');
     await store.refresh('/a');
     expect(pending()).toEqual([]);
@@ -134,11 +142,13 @@ describe('createStatusStore', () => {
       return new Promise((resolve) => (complete = resolve));
     });
     const initial = store.refresh('/a');
+
     complete(found());
     await initial;
     const previousChanges = changes();
 
     const refresh = store.refresh('/a');
+
     expect(calls).toBe(2);
     expect(store.get('/a').loading).toBe(true);
     expect(store.get('/a').lookup).toEqual(found());
@@ -158,6 +168,7 @@ describe('createStatusStore', () => {
       if (fail) throw new ForgeError('request', 'GitLab unavailable');
       return found();
     });
+
     await store.refresh('/a');
     expect(store.get('/a').error?.message).toBe('GitLab unavailable');
 
@@ -175,6 +186,7 @@ describe('createStatusStore', () => {
         throw new TargetLookupError(new ForgeError('auth', 'GitLab authentication failed'));
       throw new Error('Session read failed');
     });
+
     await store.refresh('/a');
     expect(store.get('/a')).toMatchObject({
       error: { kind: 'auth', message: 'GitLab authentication failed' },
@@ -196,6 +208,7 @@ describe('createStatusStore', () => {
       if (fail) throw new Error('Session read failed');
       return lookup;
     });
+
     await store.refresh('/a');
     expect(store.get('/a').targeted).toBe(true);
     fail = true;
@@ -211,9 +224,11 @@ describe('createStatusStore', () => {
 
   test('publishes a target change as a new revision', async () => {
     const { store, changes } = harness(async () => found());
+
     await store.refresh('/a');
     const revision = store.get('/a').revision ?? 0;
     const published = changes();
+
     store.setTargeted('/a', true);
     expect(store.get('/a').targeted).toBe(true);
     expect(store.get('/a').revision).toBeGreaterThan(revision);
@@ -238,6 +253,7 @@ describe('createStatusStore', () => {
     const { store } = harness(async () => {
       throw new TargetLookupError(new Error('failed'), errorForge);
     });
+
     await store.refresh('/a');
     expect(snapshotForge(store.get('/a'), 'gitlab')).toBe('github');
     errorForge = undefined;
@@ -253,12 +269,14 @@ describe('createStatusStore', () => {
       if (fail) throw new ForgeError('rate-limit', 'GitLab rate limit reached');
       return found();
     });
+
     store.acquire('/a');
     await store.refresh('/a');
     fail = true;
     await advance(100);
     await store.refresh('/a');
     const snapshot = store.get('/a');
+
     expect(snapshot.lookup).toEqual(found());
     expect(snapshot.error).toMatchObject({ kind: 'rate-limit' });
     expect(pending()[0]).toBeGreaterThan(100);
@@ -273,6 +291,7 @@ describe('createStatusStore', () => {
       calls++;
       return found();
     });
+
     store.acquire('/a');
     await store.refresh('/a');
     store.notify('/a');
@@ -294,6 +313,7 @@ describe('createStatusStore', () => {
       active: () => active,
       activeInterval: 30,
     });
+
     store.acquire('/a');
     await store.refresh('/a');
     expect(pending()).toEqual([30]);
@@ -303,11 +323,12 @@ describe('createStatusStore', () => {
   });
 
   test('reports each load with the lookup it replaced', async () => {
-    const loads: Array<[string, Lookup | undefined, Lookup]> = [];
+    const loads: [string, Lookup | undefined, Lookup][] = [];
     let count = 1;
     const { store } = harness(async () => found(count++), {
       onLoad: (directory, previous, next) => loads.push([directory, previous, next]),
     });
+
     await store.refresh('/a');
     await store.refresh('/a');
     expect(loads).toEqual([
@@ -327,6 +348,7 @@ describe('createStatusStore', () => {
       { onLoad: (directory) => (release ??= store.acquire(directory)) },
     );
     const hide = store.acquire('/a');
+
     await store.refresh('/a');
     hide();
     expect(pending()).toEqual([100]);
@@ -344,6 +366,7 @@ describe('createStatusStore', () => {
       },
       onLoadError: (error) => errors.push(error),
     });
+
     await store.refresh('/a');
     expect(store.get('/a').loading).toBe(false);
     expect(errors).toEqual([new Error('boom')]);
@@ -360,17 +383,19 @@ describe('createStatusStore', () => {
         throw new Error('worse');
       },
     });
+
     await store.refresh('/a');
     expect(store.get('/a').loading).toBe(false);
   });
 
   test('discards a load that started before an invalidation, even when nothing polls', async () => {
-    const resolvers: Array<(lookup: Lookup) => void> = [];
+    const resolvers: ((lookup: Lookup) => void)[] = [];
     const loaded: Lookup[] = [];
     const { store } = harness(() => new Promise((done) => resolvers.push(done)), {
       onLoad: (_key, _previous, next) => void loaded.push(next),
     });
     const first = store.refresh('/a');
+
     store.invalidate('/a');
     resolvers[0](found(2));
     await flush();
@@ -384,6 +409,7 @@ describe('createStatusStore', () => {
   test('loads at once when acquired after an invalidation while nothing polled', async () => {
     let calls = 0;
     const { store, advance } = harness(async () => (calls++, found()));
+
     store.acquire('/a')();
     await advance(0);
     expect(calls).toBe(1);
@@ -397,6 +423,7 @@ describe('createStatusStore', () => {
     const { store } = harness(async () => found());
     const loading = store.refresh('/a');
     const first = store.get('/a').revision ?? 0;
+
     await loading;
     expect(store.get('/a').revision).toBeGreaterThan(first);
     // The harness clock starts at 0. A store created a millisecond later
@@ -407,6 +434,7 @@ describe('createStatusStore', () => {
   test('reports which key changed', async () => {
     const keys: string[] = [];
     const { store } = harness(async () => found(), { onChange: (key) => void keys.push(key) });
+
     await store.refresh('/a');
     expect(new Set(keys)).toEqual(new Set(['/a']));
   });
@@ -418,8 +446,10 @@ describe('createStatusStore', () => {
       calls++;
       return new Promise((done) => (resolve = done));
     });
+
     store.acquire('/a');
     const first = store.refresh('/a');
+
     store.invalidate('/a');
     resolve(found());
     await flush();

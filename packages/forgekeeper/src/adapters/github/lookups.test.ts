@@ -29,6 +29,7 @@ test("treats a number that isn't a PR as missing, as gh reports it", async () =>
     }),
     '/repo',
   );
+
   expect(await byNumber(gh)).toBeUndefined();
 
   const mixed = JSON.stringify({
@@ -38,6 +39,7 @@ test("treats a number that isn't a PR as missing, as gh reports it", async () =>
       { type: 'FORBIDDEN', message: 'Resource not accessible' },
     ],
   });
+
   await expect(
     ghGraphQL(async () => ({ code: 1, stdout: mixed, stderr: '' }), '/repo')(
       'github.com',
@@ -73,6 +75,7 @@ test('filters same-named branches from other forks and deduplicates remotes', as
       { host: 'github.com', path: 'fork/repo' },
     ],
   });
+
   expect(pr.map((item) => item.iid)).toEqual(['1']);
 });
 
@@ -101,6 +104,7 @@ test('finds the newest PR number from the source fork without reading status', a
               headRepository: { nameWithOwner: 'fork/repo' },
             },
           ];
+
     return { repository: { pullRequests: { nodes } } };
   });
   const number = await forge.findNumberByBranch({
@@ -113,6 +117,7 @@ test('finds the newest PR number from the source fork without reading status', a
       { host: 'github.com', path: 'fork/repo' },
     ],
   });
+
   expect(number).toBe('2');
   expect(queries.every((query) => !query.includes('reviewThreads'))).toBe(true);
 });
@@ -124,6 +129,7 @@ test("reads a PR's source branch and treats a missing PR as unknown", async () =
     seen = variables;
     return { repository: { pullRequest: { headRefName: '34-fix' } } };
   });
+
   expect(await forge.sourceBranch(ref)).toBe('34-fix');
   expect(seen).toEqual({ owner: 'owner', repo: 'repo', number: 7 });
   expect(
@@ -147,6 +153,7 @@ test('reads a GitHub issue state and canonical URL, handles missing objects, and
       },
     };
   });
+
   expect(await openForge.issue(ref)).toEqual({
     forge: 'github',
     open: true,
@@ -162,6 +169,7 @@ test('reads a GitHub issue state and canonical URL, handles missing objects, and
       issue: { state: 'CLOSED', url: 'https://ghe.example.com/acme/platform/issues/9' },
     },
   }));
+
   expect(await closedForge.issue(ref)).toEqual({
     forge: 'github',
     open: false,
@@ -196,6 +204,7 @@ test('uses typed integer GraphQL variables and classifies missing gh', async () 
       stderr: '',
     };
   }, '/repo');
+
   await byNumber(gh);
   expect(args[0]).toContain('number=1');
   expect(args[0][args[0].indexOf('number=1') - 1]).toBe('-F');
@@ -218,7 +227,7 @@ test('classifies PR targets separately from issues', () => {
 });
 
 test('requestStates and issueStates batch GitHub PR and issue numbers', async () => {
-  const seenVariables: Array<Record<string, string | number>> = [];
+  const seenVariables: Record<string, string | number>[] = [];
   const forge = new GitHubForge(async (_host, queryText, variables) => {
     seenVariables.push(variables);
     if (queryText.includes('pullRequest')) {
@@ -236,6 +245,7 @@ test('requestStates and issueStates batch GitHub PR and issue numbers', async ()
         },
       };
     }
+
     return {
       repository: {
         // Issue #10 was transferred to another repo with number 11 and closed; must NOT overwrite #11!
@@ -249,6 +259,7 @@ test('requestStates and issueStates batch GitHub PR and issue numbers', async ()
     '2',
     '3',
   ]);
+
   expect(prs.get('1')).toEqual({
     iid: '1',
     title: 'PR 1',
@@ -260,6 +271,7 @@ test('requestStates and issueStates batch GitHub PR and issue numbers', async ()
   expect(prs.has('3')).toBe(false);
 
   const issues = await forge.issueStates({ host: 'github.com', path: 'owner/repo' }, ['10', '11']);
+
   expect(issues.has('10')).toBe(false);
   expect(issues.get('11')).toEqual({ iid: '11', open: true });
   expect(seenVariables[0]).toEqual({ owner: 'owner', repo: 'repo', n0: 1, n1: 2, n2: 3 });
@@ -267,12 +279,13 @@ test('requestStates and issueStates batch GitHub PR and issue numbers', async ()
 
   // Splits chunks on request errors and preserves valid siblings when a single leaf fails,
   // while auth/rate-limit errors reject without splitting:
-  const splitVars: Array<Record<string, string | number>> = [];
+  const splitVars: Record<string, string | number>[] = [];
   const splitForge = new GitHubForge(async (_host, _query, variables) => {
     splitVars.push(variables);
     if ('n1' in variables) throw new ForgeError('request', 'Forbidden on one item');
     if (variables.n0 === 2) throw new ForgeError('request', 'Forbidden on PR 2');
     const num = Number(variables.n0);
+
     return {
       repository: {
         pr0: {
@@ -290,6 +303,7 @@ test('requestStates and issueStates batch GitHub PR and issue numbers', async ()
     '2',
     '3',
   ]);
+
   expect(splitPrs.get('1')?.state).toBe('merged');
   expect(splitPrs.has('2')).toBe(false);
   expect(splitPrs.get('3')?.state).toBe('merged');
@@ -300,6 +314,7 @@ test('requestStates and issueStates batch GitHub PR and issue numbers', async ()
       attempts++;
       throw new ForgeError(kind, `${kind} failed`);
     });
+
     await expect(
       failForge.issueStates({ host: 'github.com', path: 'owner/repo' }, ['1', '2']),
     ).rejects.toMatchObject({ kind });

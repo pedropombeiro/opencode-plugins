@@ -120,7 +120,7 @@ describe('toRequest', () => {
 
 describe('fetchReviewRequests', () => {
   test("reads activity notes across pages and keeps the viewer's requests and outgoing requests in order", async () => {
-    const calls: Array<Record<string, string>> = [];
+    const calls: Record<string, string>[] = [];
     const queries: string[] = [];
     const graphql: GraphQL = async (_host, query, variables) => {
       calls.push(variables);
@@ -139,7 +139,9 @@ describe('fetchReviewRequests', () => {
             'c3',
           );
     };
+
     const history = await fetchReviewRequests(graphql, 'gitlab.com', 'g/p', '1', mr);
+
     expect(queries[0]).toBe(String(ACTIVITY_QUERY));
     expect(queries[0]).toContain('ONLY_ACTIVITY');
     expect(calls).toEqual([
@@ -160,12 +162,14 @@ describe('fetchReviewRequests', () => {
   test('is incomplete without the viewer, and undefined for a missing MR', async () => {
     const anonymous: GraphQL = async () =>
       page([note('1', 'requested review from @pedro')], undefined, null);
+
     expect(await fetchReviewRequests(anonymous, 'gitlab.com', 'g/p', '1', mr)).toEqual({
       complete: false,
       newest: 1,
       requests: [],
     });
     const missing: GraphQL = async () => ({ currentUser: null, project: { mergeRequest: null } });
+
     expect(await fetchReviewRequests(missing, 'gitlab.com', 'g/p', '1', mr)).toBeUndefined();
   });
 
@@ -175,7 +179,9 @@ describe('fetchReviewRequests', () => {
       calls++;
       return page([note(String(1000 - calls), 'added 1 commit')], `c${calls}`);
     };
+
     const history = await fetchReviewRequests(graphql, 'gitlab.com', 'g/p', '1', mr);
+
     expect(calls).toBe(MAX_ACTIVITY_PAGES);
     expect(history?.complete).toBe(true);
     expect(history?.newest).toBe(999);

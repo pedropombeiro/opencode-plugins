@@ -32,6 +32,7 @@ function harness() {
       stdout: args[0] === 'config' ? 'test-credential\n' : '{"id":42,"project_id":3}',
     };
   };
+
   return {
     commands,
     sent,
@@ -65,6 +66,7 @@ describe('GitLab notes subscription', () => {
     });
     const abort = new AbortController();
     const timeout = setTimeout(() => abort.abort(), 2000);
+
     try {
       await subscribeToNotes(
         harness().run,
@@ -79,8 +81,8 @@ describe('GitLab notes subscription', () => {
     } finally {
       clearTimeout(timeout);
       abort.abort();
-      server.stop(true);
-      target.stop(true);
+      await server.stop(true);
+      await target.stop(true);
     }
   });
 
@@ -95,6 +97,7 @@ describe('GitLab notes subscription', () => {
       },
     });
     const before = Date.now();
+
     try {
       const error = await subscribeToNotes(
         harness().run,
@@ -110,11 +113,12 @@ describe('GitLab notes subscription', () => {
         (_url, credential, origin) =>
           cableSocket(`ws://127.0.0.1:${server.port}`, credential, origin),
       ).catch((error: unknown) => error);
+
       expect(error).toBeInstanceOf(SubscriptionRateLimit);
       expect((error as SubscriptionRateLimit).retryAt).toBeGreaterThanOrEqual(before + 2_865_000);
       expect(requests).toBe(2);
     } finally {
-      server.stop(true);
+      await server.stop(true);
     }
   });
 
@@ -133,6 +137,7 @@ describe('GitLab notes subscription', () => {
           server.upgrade(request, { headers: { 'Sec-WebSocket-Protocol': 'actioncable-v1-json' } })
         )
           return;
+
         return new Response(null, { status: 400 });
       },
       websocket: {
@@ -141,12 +146,14 @@ describe('GitLab notes subscription', () => {
         },
         message(ws, data) {
           const { identifier } = JSON.parse(String(data));
+
           ws.send(JSON.stringify({ identifier, type: 'confirm_subscription' }));
           ws.send(JSON.stringify({ identifier, message: { event: 'updated' } }));
         },
       },
     });
     const timeout = setTimeout(() => abort.abort(), 2000);
+
     try {
       await subscribeToNotes(
         harness().run,
@@ -168,7 +175,7 @@ describe('GitLab notes subscription', () => {
     } finally {
       clearTimeout(timeout);
       abort.abort();
-      server.stop(true);
+      await server.stop(true);
     }
   });
 
@@ -197,6 +204,7 @@ describe('GitLab notes subscription', () => {
         return app.ws;
       },
     );
+
     await flush();
     expect(app.commands).toEqual([
       ['config', 'get', 'token', '--host', 'gitlab.example.com'],
@@ -204,6 +212,7 @@ describe('GitLab notes subscription', () => {
     ]);
     app.message({ type: 'welcome' });
     const { identifier } = JSON.parse(app.sent[0]);
+
     expect(JSON.parse(identifier)).toEqual({
       channel: 'Noteable::NotesChannel',
       project_id: 3,
@@ -240,6 +249,7 @@ describe('GitLab notes subscription', () => {
       new AbortController().signal,
       () => app.ws,
     );
+
     await flush();
     app.message({ type: 'welcome' });
     app.message({ identifier: JSON.parse(app.sent[0]).identifier, type: 'reject_subscription' });
@@ -262,9 +272,11 @@ describe('GitLab notes subscription', () => {
       new AbortController().signal,
       () => app.ws,
     ).catch((error: unknown) => error);
+
     await flush();
     app.ws.onresponse?.(429, new Headers({ 'retry-after': 'invalid' }));
     const error = await task;
+
     expect(error).toBeInstanceOf(SubscriptionRateLimit);
     expect((error as SubscriptionRateLimit).retryAt).toBeGreaterThanOrEqual(before + 60_000);
     expect(app.closed()).toBe(true);
@@ -274,6 +286,7 @@ describe('GitLab notes subscription', () => {
     const app = harness();
     const abort = new AbortController();
     const events = { connected: () => {}, changed: () => {} };
+
     await subscribeToNotes(
       app.run,
       '/repo',
@@ -285,6 +298,7 @@ describe('GitLab notes subscription', () => {
     const task = subscribeToNotes(app.run, '/repo', mr, events, abort.signal, () => {
       throw new Error('Unexpected socket');
     });
+
     abort.abort();
     await task;
     expect(app.commands).toHaveLength(1);

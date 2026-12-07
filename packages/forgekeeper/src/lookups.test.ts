@@ -16,12 +16,14 @@ describe('createTitleLookups', () => {
         }),
       };
     };
+
     const ref: ReviewRef = {
       forge: 'github',
       host: 'github.example.com',
       project: 'o/r',
       iid: '7',
     };
+
     expect(await createTitleLookups(run).sourceBranch(ref, '/repo')).toBe('34-fix');
     expect(runs[0].slice(0, 5)).toEqual([
       'gh',
@@ -35,6 +37,7 @@ describe('createTitleLookups', () => {
   test('treats a failed source branch lookup as unknown', async () => {
     const run: Exec = async () => ({ code: 1, stdout: '', stderr: 'gh: HTTP 502' });
     const ref: ReviewRef = { forge: 'gitlab', host: 'gitlab.com', project: 'g/p', iid: '7' };
+
     expect(await createTitleLookups(run).sourceBranch(ref, '/repo')).toBeUndefined();
   });
 });

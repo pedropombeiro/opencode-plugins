@@ -74,6 +74,7 @@ function setup(options: {
         search: async (input: { titles?: boolean }, call: unknown) => {
           searches.push({ input, location: call });
           if (input.titles) return options.titles ?? empty;
+
           return options.result ?? empty;
         },
         handled: async (input: unknown) => void handled.push(input),
@@ -130,7 +131,8 @@ function setup(options: {
       },
     },
   };
-  const dispose = plugin.setup(context as never) as () => void;
+  const dispose = plugin.setup(context as never);
+
   return {
     dispose,
     clears: () => clears,
@@ -176,10 +178,12 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 test('registers a palette command that replaces /search-session', async () => {
   const { layers, prompts, searches, render } = setup({});
+
   expect(layers).toHaveLength(0);
   expect(render()).toBeNull();
-  const command = layers[0]!.commands[0]!;
-  expect(layers[0]!.mode).toBe('global');
+  const command = layers[0].commands[0];
+
+  expect(layers[0].mode).toBe('global');
   expect(command.bind).toBe('<leader>f');
   expect(command.palette).toBe(true);
   expect(command.slash).toEqual({ name: 'search-session', arguments: true });
@@ -196,14 +200,16 @@ function deferred() {
     resolve = done;
     reject = fail;
   });
+
   return { promise, resolve, reject };
 }
 
 async function start(env: ReturnType<typeof setup>, query = '!267387') {
   env.render();
-  const running = env.layers[0]!.commands[0]!.run(query);
+  const running = env.layers[0].commands[0].run(query);
+
   await tick();
-  return { running, dialog: env.selects[0]! };
+  return { running, dialog: env.selects[0] };
 }
 
 const values = (dialog: Select) => dialog.options.map((option) => option.value);
@@ -213,6 +219,7 @@ test('searches through the server for the displayed session', async () => {
   const { running, dialog } = await start(env, ' needle ');
   const input = { query: 'needle', directory: '/repo', limit: 30, sessionID: 'ses_shown' };
   const location = { location: { directory: '/repo' }, signal: expect.any(AbortSignal) };
+
   expect(env.searches).toEqual([
     { input, location },
     { input: { ...input, titles: true }, location },
@@ -227,7 +234,8 @@ test('searches through the server for the displayed session', async () => {
 test('uses the location directory on the home screen', async () => {
   const env = setup({ route: { type: 'home' } });
   const { running, dialog } = await start(env, 'needle');
-  expect(env.searches[0]!.input).toEqual({ query: 'needle', directory: '/fallback', limit: 30 });
+
+  expect(env.searches[0].input).toEqual({ query: 'needle', directory: '/fallback', limit: 30 });
   dialog.resolve(undefined);
   await running;
 });
@@ -237,6 +245,7 @@ test('opens the dialog at once and adds each batch of results as it arrives', as
   const full = deferred();
   const env = setup({ titles: titles.promise, result: full.promise });
   const { running, dialog } = await start(env);
+
   expect(dialog.title).toBe('⠋ Searching sessions for "!267387"…');
   expect(dialog.placeholder).toBe('Filter results');
   expect(values(dialog)).toEqual([]);
@@ -259,7 +268,8 @@ test('opens the dialog at once and adds each batch of results as it arrives', as
   await running;
   expect(env.route()).toEqual({ type: 'session', sessionID: 'ses_message' });
   expect(env.selects).toHaveLength(1);
-  const signal = (env.searches[0]!.location as { signal: AbortSignal }).signal;
+  const signal = (env.searches[0].location as { signal: AbortSignal }).signal;
+
   expect(signal.aborted).toBe(true);
 });
 
@@ -267,6 +277,7 @@ test('fills the dialog from the full search when no title matched', async () => 
   const full = deferred();
   const env = setup({ result: full.promise });
   const { running, dialog } = await start(env);
+
   await tick();
   expect(dialog.title).toBe('⠋ Searching sessions for "!267387"…');
   full.resolve(found(['ses_message']));
@@ -281,6 +292,7 @@ test('ignores title matches that arrive after the full results', async () => {
   const titles = deferred();
   const env = setup({ titles: titles.promise, result: found(['ses_message']) });
   const { running, dialog } = await start(env);
+
   titles.resolve(found(['ses_title']));
   await tick();
   expect(values(dialog)).toEqual(['ses_message']);
@@ -293,6 +305,7 @@ test('animates the title while searching and stops when the search finishes', as
   const env = setup({ result: full.promise });
   const { running, dialog } = await start(env);
   const first = dialog.title;
+
   await new Promise((resolve) => setTimeout(resolve, 200));
   expect(dialog.title).not.toBe(first);
   expect(dialog.title).toEndWith('Searching sessions for "!267387"…');
@@ -301,6 +314,7 @@ test('animates the title while searching and stops when the search finishes', as
   await tick();
   expect(dialog.title).toBe('Sessions matching "!267387" (1)');
   const settled = dialog.title;
+
   await new Promise((resolve) => setTimeout(resolve, 200));
   expect(dialog.title).toBe(settled);
   dialog.resolve(undefined);
@@ -313,6 +327,7 @@ test('shows a static marker when animations are off', async () => {
     result: new Promise<Result>(() => {}),
   });
   const { running, dialog } = await start(env);
+
   expect(dialog.title).toBe('⋯ Searching sessions for "!267387"…');
   await new Promise((resolve) => setTimeout(resolve, 200));
   expect(dialog.title).toBe('⋯ Searching sessions for "!267387"…');
@@ -326,13 +341,16 @@ test('cancels searches, stops the spinner, and closes the dialog when the plugin
     result: new Promise<Result>(() => {}),
   });
   const { running, dialog } = await start(env);
+
   env.dispose();
   await running;
   for (const search of env.searches) {
     expect((search.location as { signal: AbortSignal }).signal.aborted).toBe(true);
   }
+
   expect(env.clears()).toBe(1);
   const frozen = dialog.title;
+
   await new Promise((resolve) => setTimeout(resolve, 200));
   expect(dialog.title).toBe(frozen);
 });
@@ -340,6 +358,7 @@ test('cancels searches, stops the spinner, and closes the dialog when the plugin
 test('does not close another dialog when the plugin unloads after the search', async () => {
   const env = setup({ result: found(['ses_message']) });
   const { running, dialog } = await start(env);
+
   dialog.resolve(undefined);
   await running;
   env.dispose();
@@ -353,6 +372,7 @@ test('shows title matches that arrive after the full search failed', async () =>
     result: Promise.reject(new Error('worker died')),
   });
   const { running, dialog } = await start(env);
+
   expect(dialog.title).toBe('Session search failed for "!267387"');
   titles.resolve(found(['ses_title']));
   await tick();
@@ -368,11 +388,13 @@ test('cancels both searches when the dialog is closed', async () => {
     result: new Promise<Result>(() => {}),
   });
   const { running, dialog } = await start(env);
+
   dialog.resolve(undefined);
   await running;
   for (const search of env.searches) {
     expect((search.location as { signal: AbortSignal }).signal.aborted).toBe(true);
   }
+
   expect(env.toasts).toEqual([]);
 });
 
@@ -380,6 +402,7 @@ test('keeps the title results and reports a failed full search', async () => {
   const full = deferred();
   const env = setup({ titles: found(['ses_title']), result: full.promise });
   const { running, dialog } = await start(env);
+
   full.reject(new Error('worker died'));
   await tick();
   expect(dialog.title).toBe('Sessions matching "!267387" (1)');
@@ -392,6 +415,7 @@ test('reports a failed search in the dialog when nothing was found', async () =>
   const full = deferred();
   const env = setup({ result: full.promise });
   const { running, dialog } = await start(env);
+
   full.reject(new Error('worker died'));
   await tick();
   expect(dialog.title).toBe('Session search failed for "!267387"');
@@ -402,8 +426,9 @@ test('reports a failed search in the dialog when nothing was found', async () =>
 
 test('shows an alert dialog naming the project when selecting a session from another project', async () => {
   const other = found(['ses_other']);
+
   other.sessions[0] = {
-    ...other.sessions[0]!,
+    ...other.sessions[0],
     directory: '/Users/me/Developer/other-worktree',
     project_id: 'p_other',
     same_project: false,
@@ -414,7 +439,8 @@ test('shows an alert dialog naming the project when selecting a session from ano
     formatPath: (value) => value.replace('/Users/me', '~'),
   });
   const { running, dialog } = await start(env);
-  expect(dialog.options[0]!.description).toBe('2026-10-09 · ~/Developer/other-worktree');
+
+  expect(dialog.options[0].description).toBe('2026-10-09 · ~/Developer/other-worktree');
   dialog.resolve('ses_other');
   await tick();
   expect(env.route()).toEqual({ type: 'session', sessionID: 'ses_shown' });
@@ -428,15 +454,16 @@ test('shows an alert dialog naming the project when selecting a session from ano
       'Reopen it via the opencode://session/ses_other deep link, or:\n' +
       'opencode --session ses_other',
   });
-  expect((env.searches[0]!.location as { signal: AbortSignal }).signal.aborted).toBe(true);
-  env.alerts[0]!.resolve();
+  expect((env.searches[0].location as { signal: AbortSignal }).signal.aborted).toBe(true);
+  env.alerts[0].resolve();
   await running;
 });
 
 test('closes the cross-project alert when the plugin unloads', async () => {
   const other = found(['ses_other']);
+
   other.sessions[0] = {
-    ...other.sessions[0]!,
+    ...other.sessions[0],
     directory: '/Users/me',
     project_id: 'global',
     same_project: false,
@@ -446,9 +473,10 @@ test('closes the cross-project alert when the plugin unloads', async () => {
     formatPath: (value) => value.replace('/Users/me', '~'),
   });
   const { running, dialog } = await start(env);
+
   dialog.resolve('ses_other');
   await tick();
-  expect(env.alerts[0]!.message).toContain('Directory: ~ (/Users/me)');
+  expect(env.alerts[0].message).toContain('Directory: ~ (/Users/me)');
   env.dispose();
   await running;
   expect(env.clears()).toBe(1);
@@ -456,7 +484,8 @@ test('closes the cross-project alert when the plugin unloads', async () => {
 
 test('opens sessions that open_session requests in the terminal showing the caller', () => {
   const { listeners, handled } = setup({});
-  listeners[0]!({
+
+  listeners[0]({
     data: {
       requestID: 'request_1',
       sourceSessionIDs: ['ses_shown'],

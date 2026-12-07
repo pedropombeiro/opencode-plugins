@@ -79,6 +79,7 @@ describe('options and routing', () => {
         only: { type: 'file', path: '~/vents.md' },
       },
     });
+
     expect(selectDestination(options, {}).name).toBe('only');
   });
 
@@ -117,6 +118,7 @@ describe('options and routing', () => {
         ],
       },
     ];
+
     for (const location of locations) {
       expect(selectDestination(options, location).name).toBe('gitlab');
       expect(selectDestination(options, { ...location, requested: 'gitlab' }).name).toBe('gitlab');
@@ -145,6 +147,7 @@ describe('options and routing', () => {
         }).name,
       ).toBe('github');
     }
+
     expect(() =>
       selectDestination(options, {
         directory: '/home/dev/gdk/gitlab',
@@ -168,6 +171,7 @@ describe('options and routing', () => {
         local: { type: 'file', path: '~/vents.md' },
       },
     });
+
     expect(() =>
       selectDestination(options, {
         requested: 'github',
@@ -189,6 +193,7 @@ describe('options and routing', () => {
         personal: { type: 'github', repo: 'owner/personal', acceptsUnrelated: true },
       },
     });
+
     expect(() =>
       selectDestination(options, {
         requested: 'github',
@@ -203,6 +208,7 @@ describe('options and routing', () => {
         github: { type: 'github', repo: 'owner/repo', acceptsUnrelated: true },
       },
     });
+
     expect(
       selectDestination(options, {
         requested: 'github',
@@ -218,6 +224,7 @@ describe('options and routing', () => {
         local: { type: 'file', path: '~/vents.md' },
       },
     });
+
     expect(() => selectDestination(options, { requested: 'missing' })).toThrow(
       'Unknown vent destination',
     );
@@ -233,6 +240,7 @@ describe('options and routing', () => {
     const rootDir = await makeTempDir();
     const realWorkDir = join(rootDir, 'work', 'repo');
     const symlinkPath = join(rootDir, 'shortcut-repo');
+
     await mkdir(realWorkDir, { recursive: true });
     await symlink(realWorkDir, symlinkPath);
 
@@ -253,6 +261,7 @@ describe('options and routing', () => {
       },
       routes: [{ directoryPrefix: '/', destination: 'work', enforced: true }],
     });
+
     expect(selectDestination(rootRouteOptions, { directory: '/workspace/project' }).name).toBe(
       'work',
     );
@@ -266,6 +275,7 @@ describe('label scheme parsing', () => {
         github: { type: 'github', repo: 'owner/repo', labels: ['agent-friction'] },
       },
     });
+
     expect(options.destinations.github).toMatchObject({ labels: ['agent-friction'] });
   });
 
@@ -285,6 +295,7 @@ describe('label scheme parsing', () => {
         },
       },
     });
+
     expect(options.destinations.github).toEqual({
       type: 'github',
       repo: 'owner/repo',
@@ -309,6 +320,7 @@ describe('label scheme parsing', () => {
         },
       },
     });
+
     expect(options.destinations.github).toMatchObject({
       labels: [],
       allowedLabelPrefixes: { 'type::': ['*'], 'repo::': ['nas', 'dotfiles'] },
@@ -327,6 +339,7 @@ describe('label scheme parsing', () => {
         },
       },
     });
+
     expect(options.destinations.github).toMatchObject({
       reopenLabels: ['resolution::mitigated'],
       resolutionLabelPrefix: 'resolution::',
@@ -345,6 +358,7 @@ describe('label scheme parsing', () => {
         },
       },
     });
+
     expect(options.destinations.github).toMatchObject({ resolutionLabelPrefix: 'status::' });
   });
 

@@ -42,17 +42,20 @@ export function createFeedbackSubscriptions(options: {
 
   function reconcile() {
     const wanted = new Map([...sessions.values()].flat().map((request) => [request.url, request]));
+
     for (const [url, entry] of entries) {
       if (wanted.has(url)) continue;
       entries.delete(url);
       entry.abort.abort();
       if (entry.timer !== undefined) clearTimer(entry.timer);
     }
+
     for (const [url, request] of wanted) {
       if (entries.has(url)) continue;
       const subscribe = options.capability
         ? options.capability(request)
         : traitsOf(request).feedback?.subscribe;
+
       if (!subscribe) continue;
       const entry = {
         abort: new AbortController(),
@@ -62,6 +65,7 @@ export function createFeedbackSubscriptions(options: {
         retryAt: undefined as number | undefined,
         error: undefined as SubscriptionStatus['error'],
       };
+
       entries.set(url, entry);
       const live = () => !stopped && entries.get(url) === entry;
       const host = new URL(url).origin;
@@ -69,15 +73,19 @@ export function createFeedbackSubscriptions(options: {
         entry.retryAt = now() + delay;
         entry.timer = setTimer(() => void connect(), Math.min(delay, 2_147_483_647));
       };
+
       const connect = async () => {
         if (!live()) return;
+
         entry.timer = undefined;
         entry.retryAt = undefined;
         const remaining = (cooldowns.get(host) ?? 0) - now();
+
         if (remaining > 0) {
           schedule(remaining);
           return;
         }
+
         cooldowns.delete(host);
         try {
           await subscribe(
@@ -87,6 +95,7 @@ export function createFeedbackSubscriptions(options: {
             {
               connected: () => {
                 if (!live()) return;
+
                 entry.connected = true;
                 entry.error = undefined;
                 options.changed(url);
@@ -110,10 +119,12 @@ export function createFeedbackSubscriptions(options: {
           entry.connected = false;
           if (live()) {
             const delay = Math.min(30_000 * 2 ** Math.min(entry.failures++, 5), RECONCILE_INTERVAL);
+
             schedule(Math.max(delay, (cooldowns.get(host) ?? 0) - now()));
           }
         }
       };
+
       void connect();
     }
   }
@@ -121,6 +132,7 @@ export function createFeedbackSubscriptions(options: {
   return {
     update(sessionID: string, requests: ReviewRequest[]) {
       if (stopped) return;
+
       if (requests.length) sessions.set(sessionID, requests);
       else sessions.delete(sessionID);
       reconcile();
@@ -128,11 +140,16 @@ export function createFeedbackSubscriptions(options: {
     connected: (url: string) => entries.get(url)?.connected === true,
     inspect(sessionID: string, url: string): SubscriptionStatus {
       const request = sessions.get(sessionID)?.find((request) => request.url === url);
+
       if (!request) return { state: 'inactive' };
+
       const entry = entries.get(url);
+
       if (!entry) return { state: 'polling-only' };
+
       const cooldownUntil = cooldowns.get(new URL(url).origin);
       let state: SubscriptionStatus['state'] = 'connecting';
+
       if (entry.connected) state = 'connected';
       else if (entry.retryAt !== undefined) state = 'waiting';
       return structuredClone({

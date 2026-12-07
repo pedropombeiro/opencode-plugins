@@ -29,11 +29,13 @@ function fixture() {
       remove: async (key: string) => void records.delete(key),
     },
   } as unknown as Plugin.Context;
+
   return { ctx, state, records };
 }
 
 test('cannot confirm an ordinary compacted turn if session or storage lookup fails', async () => {
   const { ctx, state } = fixture();
+
   await recordTurn(ctx, 'one', () => 29);
   expect(await compactedTurn(ctx, 'one', [checkpoint])).toEqual({ id: 'user', forgekeeper: false });
   state.sessionUnavailable = true;
@@ -45,6 +47,7 @@ test('cannot confirm an ordinary compacted turn if session or storage lookup fai
 
 test('rejects a turn record that predates the last idle boundary', async () => {
   const { ctx, state } = fixture();
+
   await recordTurn(ctx, 'one', () => 21);
   state.idle = 25;
   expect(await compactedTurn(ctx, 'one', [checkpoint])).toBeUndefined();
@@ -53,16 +56,19 @@ test('rejects a turn record that predates the last idle boundary', async () => {
 test('carries a delivered summary across repeated compactions', async () => {
   const { ctx, state } = fixture();
   const id = 'msg_forgekeeper_summary_test';
+
   state.messages.push({ id, type: 'synthetic', time: { created: 25 } });
   await recordTurn(ctx, 'one', () => 29);
   state.messages = [checkpoint];
   await recordTurn(ctx, 'one', () => 35);
   const second = { ...checkpoint, id: 'second', time: { created: 36 } };
+
   expect(await compactedTurn(ctx, 'one', [second])).toEqual({ id, forgekeeper: true });
 });
 
 test('retiring a summary does not delete a newer turn record', async () => {
   const { ctx } = fixture();
+
   await recordTurn(ctx, 'one', () => 29);
   await forgetTurn(ctx, 'one', 'msg_forgekeeper_summary_previous');
   expect(await compactedTurn(ctx, 'one', [checkpoint])).toEqual({ id: 'user', forgekeeper: false });
@@ -71,6 +77,7 @@ test('retiring a summary does not delete a newer turn record', async () => {
 test('prunes expired turn records and keeps recent ones', async () => {
   const { ctx, records } = fixture();
   const now = 10 * 24 * 60 * 60_000;
+
   await recordTurn(ctx, 'expired', () => 29);
   await recordTurn(ctx, 'recent', () => now - 1);
   await pruneTurns(

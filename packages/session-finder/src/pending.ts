@@ -14,8 +14,10 @@ export function waitForReply(
       waiting.delete(requestID);
       resolve(action);
     };
+
     const abort = () => finish(undefined);
     const timer = setTimeout(() => finish(undefined), timeoutMs);
+
     signal?.addEventListener('abort', abort, { once: true });
     waiting.set(requestID, finish);
   });
@@ -23,7 +25,9 @@ export function waitForReply(
 
 export function reply(requestID: string, action: OpenAction): boolean {
   const finish = waiting.get(requestID);
+
   if (!finish) return false;
+
   finish(action);
   return true;
 }

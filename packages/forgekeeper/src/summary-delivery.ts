@@ -70,8 +70,10 @@ const resumeLabels: Record<NonNullable<FeedbackItem['kind']>, string> = {
 export function resumeLabel(item: FeedbackItem, ref: string | undefined): string {
   if (!ref) {
     const phrase = item.kind ? resumeLabels[item.kind] : 'New review feedback';
+
     return phrase.charAt(0).toUpperCase() + phrase.slice(1);
   }
+
   return item.kind ? `${ref} ${resumeLabels[item.kind]}` : `New review feedback on ${ref}`;
 }
 
@@ -83,15 +85,20 @@ function deliveryFooter(options: {
   fullNoun: string;
 }): string {
   const { event, approved, asked, hasAllowedLinks, fullNoun } = options;
+
   if (event) return `Forgekeeper summarizes this ${fullNoun} change without tools.`;
   if (approved) return 'Forgekeeper summarizes this review approval without tools.';
   if (asked) return 'Forgekeeper summarizes this review request without tools.';
+
   if (hasAllowedLinks) {
     return 'Forgekeeper summarizes this review feedback. It can read only the notes these comments link to.';
   }
+
   return 'Forgekeeper summarizes this review feedback without tools.';
 }
+
 const SUMMARY_RETENTION = 7 * 24 * 60 * 60_000;
+
 export const summaryPrefix = (sessionID: string) =>
   `${SUMMARY_STORE}${encodeURIComponent(sessionID)}/`;
 const summaryKey = (sessionID: string, messageID: string) =>
@@ -136,12 +143,14 @@ const receipt = (note: LinkedResult) => {
 
 export const feedbackTarget = (url: string): FeedbackTarget | undefined => {
   const ref = parseUrl(url);
+
   return ref && { forge: ref.forge, url };
 };
 
 export const commentIDsOf = (item: FeedbackItem) => {
   const request = feedbackTarget(item.url);
   const capability = request && traitsOf(request).feedback;
+
   return item.commentIDs ?? item.links.flatMap((link) => capability?.commentID?.(link) ?? []);
 };
 
@@ -163,6 +172,7 @@ export function createSummaryDelivery(
       (entries) => {
         for (const { value } of entries) {
           const record = value as SummaryRecord;
+
           track(record.sessionID, record.messageID);
         }
       },
@@ -171,42 +181,53 @@ export function createSummaryDelivery(
         host.report(error);
       },
     ));
+
   void restore();
 
   const readRecord = async (sessionID: string, messageID: string) => {
     const record = (await ctx.storage
       .get(summaryKey(sessionID, messageID))
       .catch(() => undefined)) as SummaryRecord | undefined;
+
     return record && now() - record.at < SUMMARY_RETENTION ? record : undefined;
   };
 
   async function summaryTurn(sessionID: string): Promise<SummaryRecord | 'failed' | undefined> {
     await restore();
     const pending = summaries.get(sessionID);
+
     if (!pending?.size) return undefined;
+
     let messages;
+
     try {
       messages = await ctx.session.context({ sessionID });
     } catch {
       return 'failed';
     }
+
     for (const messageID of [...pending]) {
       if (!superseded(messages, messageID)) continue;
       pending.delete(messageID);
       host.write(() => ctx.storage.remove(summaryKey(sessionID, messageID)));
     }
+
     const input = turnInput(messages);
+
     if (input?.type === 'user') await retireCompacted(sessionID, messages, pending);
     if (!pending.size) summaries.delete(sessionID);
     if (input?.type === 'user') return undefined;
     if (input) return (await readRecord(sessionID, input.id)) ?? 'failed';
     if (!pending.size) return undefined;
+
     // A compaction removed the turn's input. The turn recorded when it
     // began tells whether this is an ordinary turn, which a queued or
     // finished summary must not take over, or a summary's.
     const turn = await compactedTurn(ctx, sessionID, messages);
+
     if (!turn) return 'failed';
     if (!turn.forgekeeper) return undefined;
+
     return (turn.id && (await readRecord(sessionID, turn.id))) || 'failed';
   }
 
@@ -221,9 +242,11 @@ export function createSummaryDelivery(
   ): Promise<void> {
     const turn = await recordedTurn(ctx, sessionID);
     const id = turn?.forgekeeper ? turn.id : undefined;
+
     if (!id || !pending.has(id)) return;
     if (messages.some((message) => message.id === id)) return;
     if (!messages.some((message) => message.type === 'compaction')) return;
+
     pending.delete(id);
     host.write(async () => {
       await ctx.storage.remove(summaryKey(sessionID, id));
@@ -237,7 +260,9 @@ export function createSummaryDelivery(
     try {
       const messages = await ctx.session.context({ sessionID });
       const input = turnInput(messages);
+
       if (input) return input.type === 'user';
+
       return (await compactedTurn(ctx, sessionID, messages))?.forgekeeper === false;
     } catch {
       return false;
@@ -246,8 +271,10 @@ export function createSummaryDelivery(
 
   async function deliver(item: FeedbackItem, requested = false): Promise<boolean | 'passive'> {
     const mode = requested ? 'summary' : item.delivery;
+
     if (!mode) return false;
     if (!(await host.deliverable(item))) return false;
+
     const hash = createHash('sha256')
       .update(requested ? `${item.id} ${now()}` : item.id)
       .digest('hex');
@@ -271,13 +298,16 @@ export function createSummaryDelivery(
       details &&
       commentIDs.length;
     const summary = (mode === 'summary' && (!!event || asked || approved)) || !!review;
+
     if (requested && !summary)
       throw new Error('This update has no comments that can be summarized');
     if (mode === 'resume') {
       const label = resumeLabel(item, shortReference(item.url));
       const state = await host.inbox();
+
       if (state.paused) throw new Error('Feedback monitoring is paused');
       if (!state.items.some((entry) => entry.id === item.id)) return false;
+
       if (host.closing()) throw new Error('The plugin stopped');
       await ctx.session.synthetic({
         sessionID: item.sessionID,
@@ -296,19 +326,24 @@ export function createSummaryDelivery(
       });
       return true;
     }
+
     if (!summary) return 'passive';
+
     const messageID = `${SUMMARY_PREFIX}${hash}`;
     const described = `${item.title} (${feedbackTime(item)})`;
     // A review request's replies are context, so it's summarized without
     // them when they can't be read.
     const replies = summary && asked ? commentIDs.slice(0, MAX_FINDINGS) : [];
     let read: CommentDetail[] = [];
+
     if (review) {
       read = await details(request, commentIDs.slice(0, MAX_FINDINGS * 2));
     } else if (replies.length && request && details) {
       read = await details(request, replies).catch(() => []);
     }
+
     let findings: string;
+
     if (summary && (event || approved)) {
       findings = lifecycleText({ ...item, kind: event ?? 'approval' }, feedbackTime(item));
     } else if (summary && asked) {
@@ -322,6 +357,7 @@ export function createSummaryDelivery(
     } else {
       findings = findingsText(described, item.url, read);
     }
+
     const allowed = review
       ? (
           traitsOf(request).feedback?.linkedNotes?.(
@@ -332,10 +368,14 @@ export function createSummaryDelivery(
           .filter((url) => url.length <= MAX_LINK_LENGTH)
           .slice(0, MAX_LINKED_NOTES)
       : [];
+
     if (!(await host.deliverable(item))) return false;
+
     const state = await host.inbox();
+
     if (state.paused) throw new Error('Feedback monitoring is paused');
     if (!state.items.some((entry) => entry.id === item.id)) return false;
+
     const record: SummaryRecord = {
       sessionID: item.sessionID,
       messageID,
@@ -347,10 +387,12 @@ export function createSummaryDelivery(
       ...(event || approved ? { system: 'lifecycle' as const } : {}),
       ...(asked && summary ? { system: 'review-request' as const } : {}),
     };
+
     await ctx.storage.set(summaryKey(item.sessionID, messageID), record as never);
     track(item.sessionID, messageID);
     if (host.closing()) throw new Error('The plugin stopped');
     const fullNoun = requestFullNoun(parseReference(item.url)?.ref.forge);
+
     await ctx.session.synthetic({
       sessionID: item.sessionID,
       id: messageID,
@@ -380,6 +422,7 @@ export function createSummaryDelivery(
     const refuse = () =>
       new Error(`${LINKED_NOTE_TOOL} works only while Forgekeeper summarizes review feedback.`);
     const messageID = requesting.get(sessionID);
+
     if (!messageID) throw refuse();
     const url = typeof input === 'string' ? input.trim() : '';
     const key = summaryKey(sessionID, messageID);
@@ -387,22 +430,28 @@ export function createSummaryDelivery(
       if (host.closing()) throw new Error('The plugin stopped');
       await ctx.storage.set(key, record as never);
     };
+
     return queue.run(key, async () => {
       if (host.closing()) throw new Error('The plugin stopped');
       const current = await summaryTurn(sessionID);
+
       if (current === undefined || current === 'failed' || current.messageID !== messageID)
         throw refuse();
       const record = current;
       const linked = record.linked;
+
       if (!record.request || !linked) throw new Error('This summary has no linked notes to read.');
       if (linked.calls >= MAX_LINKED_CALLS)
         throw new Error('The linked-note call limit is reached. Summarize with what you have.');
       const spent: SummaryRecord = { ...record, linked: { ...linked, calls: linked.calls + 1 } };
+
       await store(spent);
       if (!linked.links.includes(url))
         throw new Error('Only the links the request lists as readable can be read.');
       const known = linked.notes.find((note) => note.url === url);
+
       if (known) return receipt(known);
+
       const request = feedbackTarget(record.request);
       const reader =
         deps.linkedNote ??
@@ -410,8 +459,10 @@ export function createSummaryDelivery(
           traitsOf(target).feedback?.linkedNote?.(deps.exec, directory, target, link) ??
           Promise.resolve(undefined));
       const note = request ? await reader(request, url).catch(() => undefined) : undefined;
+
       if (!(await readRecord(sessionID, messageID))) throw new Error('The summary ended.');
       const next: SummaryRecord = { ...spent, linked: addLinked(spent.linked!, url, note) };
+
       await store(next);
       return receipt(next.linked!.notes.find((entry) => entry.url === url)!);
     });
@@ -437,6 +488,7 @@ export function createSummaryDelivery(
       at: now(),
       system: 'relay',
     };
+
     await ctx.storage.set(summaryKey(sessionID, messageID), record as never);
     track(sessionID, messageID);
     if (host.closing()) throw new Error('The plugin stopped');
@@ -461,19 +513,23 @@ export function createSummaryDelivery(
       requesting.delete(event.sessionID);
       const tagged = taggedInput(event.messages);
       let record = await summaryTurn(event.sessionID);
+
       if (!record && tagged && !(await userInput(event.sessionID))) {
         record = (await readRecord(event.sessionID, tagged)) ?? 'failed';
         if (record !== 'failed') track(event.sessionID, record.messageID);
       }
+
       if (!record) {
         return false;
       }
+
       const linked =
         record === 'failed' || !record.linked
           ? undefined
           : linkedContext(record.linked, MAX_TOTAL - record.findings.length - 2);
       const tool = linked?.tool ? event.tools[LINKED_NOTE_TOOL] : undefined;
       let system = summarySystem(!!tool, !!linked);
+
       if (record !== 'failed') {
         switch (record.system) {
           case 'lifecycle':
@@ -487,7 +543,9 @@ export function createSummaryDelivery(
             break;
         }
       }
+
       const incomingMaxTokens = event.options.maxTokens;
+
       restrictRequest(
         event,
         system,
@@ -507,12 +565,15 @@ export function createSummaryDelivery(
     },
     async prune() {
       const at = now();
+
       for (const { key, value } of await host.scan(SUMMARY_STORE)) {
         const record = value as SummaryRecord;
+
         if (at - record.at < SUMMARY_RETENTION) continue;
         await ctx.storage.remove(key);
         summaries.get(record.sessionID)?.delete(record.messageID);
       }
+
       await pruneTurns(ctx, host.scan, at);
     },
   };

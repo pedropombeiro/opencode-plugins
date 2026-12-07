@@ -90,6 +90,7 @@ describe('feedbackProgress and isWaitingForReviewer', () => {
       viewerID: 'viewer',
       comments: [commentOf('20', { resolved: true })],
     };
+
     expect(feedbackProgress(item, snapshot)).toBeUndefined();
     expect(resolvedFeedback(mrUrl, snapshot)(item)).toBe(false);
   });
@@ -129,6 +130,7 @@ describe('feedbackProgress and isWaitingForReviewer', () => {
       requests: [],
       outgoing: [{ order: 35, at: 35_000, reviewers: ['carol'] }],
     };
+
     expect(isWaitingForReviewer(item, snapshot1, historyRequested, mrAwaitingCarol)).toBe(true);
 
     // If carol already finished her review (no longer in awaitingReviewers when reviewersComplete), not waiting.
@@ -149,6 +151,7 @@ describe('feedbackProgress and isWaitingForReviewer', () => {
       viewerID: 'viewer',
       comments: [c1, c2, c3, replyFromCarol],
     };
+
     expect(isWaitingForReviewer(item, snapshotWithReply, historyRequested, mrAwaitingCarol)).toBe(
       false,
     );
@@ -159,6 +162,7 @@ describe('feedbackProgress and isWaitingForReviewer', () => {
       viewerID: 'viewer',
       comments: [c1, c2, { ...c3, resolved: true }],
     };
+
     expect(resolvedFeedback(mrUrl, snapshotAllResolved)(item)).toBe(true);
   });
 
@@ -175,6 +179,7 @@ describe('feedbackProgress and isWaitingForReviewer', () => {
       viewerID: 'viewer',
       comments: [inline, standalone],
     };
+
     expect(feedbackProgress(item, snapshot)).toEqual({
       resolvedThreads: 1,
       totalThreads: 1,
@@ -199,6 +204,7 @@ describe('feedbackProgress and isWaitingForReviewer', () => {
       requests: [],
       outgoing: [{ order: 25, at: 25_000, reviewers: ['alice'] }],
     };
+
     expect(
       isWaitingForReviewer(
         item,

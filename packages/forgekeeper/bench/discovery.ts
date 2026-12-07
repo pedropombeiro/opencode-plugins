@@ -18,11 +18,13 @@ const old = messages(now - RECENT_ACTIVITY * 2);
 
 async function benchmark(size: number) {
   const db = new Database(':memory:');
+
   try {
     db.run('CREATE TABLE sessions (id INTEGER PRIMARY KEY, targets TEXT, directory TEXT)');
     db.run('CREATE TABLE contexts (id INTEGER PRIMARY KEY, messages TEXT)');
     const insert = db.prepare('INSERT INTO sessions VALUES (?, ?, ?)');
     const insertContext = db.prepare('INSERT INTO contexts VALUES (?, ?)');
+
     db.transaction(() => {
       for (let i = 0; i < size; i++) {
         insert.run(i, i % 2 ? '[]' : targets, i % 4 ? '/other' : '/repo');
@@ -66,6 +68,7 @@ async function benchmark(size: number) {
         const context: { type: string; time: { created: number } }[] = JSON.parse(
           getContext.get(id)!.messages,
         );
+
         return context.reduce(
           (latest, m) => (m.type === 'user' ? Math.max(latest, m.time.created) : latest),
           0,
@@ -81,16 +84,20 @@ async function benchmark(size: number) {
       },
     });
     const start = performance.now();
+
     await discovery.refresh();
     const coldMs = performance.now() - start;
     const coldReads = contextReads;
     const times: number[] = [];
+
     for (let i = 0; i < 7; i++) {
       sessionReads = contextReads = 0;
       const start = performance.now();
+
       await discovery.refresh();
       times.push(performance.now() - start);
     }
+
     times.sort((a, b) => a - b);
     process.stdout.write(
       `${size}\t${coldReads}\t${coldMs.toFixed(1)}\t${sessionReads}\t${contextReads}\t${times[3].toFixed(3)}\n`,

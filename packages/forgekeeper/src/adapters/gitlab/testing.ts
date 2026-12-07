@@ -16,7 +16,7 @@ export const projects = [
   { host: 'gitlab.com', path: 'security/project' },
 ];
 
-export const discussions = (nodes: Array<[boolean, boolean]>, endCursor: string | null = null) => ({
+export const discussions = (nodes: [boolean, boolean][], endCursor: string | null = null) => ({
   pageInfo: { hasNextPage: endCursor !== null, endCursor },
   nodes: nodes.map(([resolvable, resolved]) => ({ resolvable, resolved })),
 });

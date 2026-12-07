@@ -3,8 +3,7 @@
 import { errorMessage } from '../../_shared/src/index.ts';
 import type { InboxState } from './feedback-inbox';
 import { HEARTBEAT, type EventData, type Output } from './rpc';
-import { createStatusClient, type StatusClient } from './status-client';
-import type { Place } from './status-client';
+import { createStatusClient, type StatusClient, type Place } from './status-client';
 
 type Location = { location: { directory: string } };
 type Call = (input: never, options: Location) => Promise<unknown>;
@@ -46,6 +45,7 @@ export function createLiveStatus(options: {
   let generation = 0;
   const shown = new Map<string, Place>();
   let visible: Place | undefined;
+
   return {
     get client() {
       return connection?.client;
@@ -60,6 +60,7 @@ export function createLiveStatus(options: {
         connection.client.show(place);
         connection.client.hide(place);
       }
+
       if (visible) connection.client.show(visible);
       options.onChange();
     },
@@ -99,12 +100,15 @@ export function createFeedbackLoader(options: {
   let generation = 0;
   const reload = async (directory: string): Promise<InboxState | undefined> => {
     const request = (requests.get(directory) ?? 0) + 1;
+
     requests.set(directory, request);
     const current = generation;
     const latest = () => current === generation && requests.get(directory) === request;
+
     for (let attempt = 0; ; attempt++) {
       try {
         const state = await options.load(directory);
+
         if (latest()) options.changed(directory, state);
         return state;
       } catch (error) {
@@ -114,11 +118,13 @@ export function createFeedbackLoader(options: {
           await wait(UNAVAILABLE_RETRY_DELAY);
           if (latest()) continue;
         }
+
         if (latest()) options.failed(directory, errorMessage(error));
         return undefined;
       }
     }
   };
+
   return {
     reload,
     has: (directory: string) => requests.has(directory),
@@ -154,8 +160,10 @@ export function connectStatus(
   }, HEARTBEAT);
   const stop = rpc.events.on('status', (event) => {
     const { directory, key, snapshot } = event.data as EventData<'status'>;
+
     client.receive(directory, key, snapshot);
   });
+
   return {
     client,
     dispose() {

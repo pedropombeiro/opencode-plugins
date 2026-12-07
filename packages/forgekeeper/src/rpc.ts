@@ -355,7 +355,7 @@ export const implement = (handlers: Handlers) => ({
   refresh: (input: unknown, context?: HandlerContext) =>
     handlers.refresh(input as Input<'refresh'>, context),
   cleanupCandidates: (input: unknown, context?: HandlerContext) =>
-    handlers.cleanupCandidates((input ?? {}) as Input<'cleanupCandidates'>, context),
+    handlers.cleanupCandidates(input ?? {}, context),
   cleanupSessions: (input: unknown, context?: HandlerContext) =>
     handlers.cleanupSessions(input as Input<'cleanupSessions'>, context),
   cleanupWorktrees: (input: unknown, context?: HandlerContext) =>

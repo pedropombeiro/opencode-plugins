@@ -53,8 +53,10 @@ export function applyFeedback(
   now: number,
 ): FeedbackRecord {
   const announced = [...(record?.announced ?? [])];
+
   for (const id of change.announced ?? []) if (!announced.includes(id)) announced.push(id);
   const baselineIDs = record?.baselineIDs ?? change.baselineIDs;
+
   return {
     baseline: record?.baseline ?? change.baseline ?? 0,
     ...(baselineIDs ? { baselineIDs } : {}),
@@ -127,8 +129,11 @@ export function eligibleFeedback(
 ): ReviewComment[] {
   const human = humanFeedback(snapshot, counts);
   const pending = human.filter((comment) => isNew(comment, seen));
+
   if (pending.length === 0) return [];
+
   const lastActivity = Math.max(...human.map((comment) => comment.editedAt));
+
   return now - lastActivity >= SETTLE_TIME ? pending : [];
 }
 
@@ -145,6 +150,7 @@ const authors = (comments: ReviewComment[]) => [
 
 function list(items: string[]): string {
   if (items.length <= 2) return items.join(' and ');
+
   return `${items.slice(0, -1).join(', ')}, and ${items.at(-1)}`;
 }
 
@@ -152,6 +158,7 @@ export function feedbackMessage(request: ReviewRequest, comments: ReviewComment[
   const links = comments
     .slice(0, MAX_LINKS)
     .map((comment) => `- @${comment.username}: ${comment.url}`);
+
   if (comments.length > MAX_LINKS) links.push(`- and ${comments.length - MAX_LINKS} more`);
   return [
     `New review feedback from ${list(authors(comments))} on ${reference(request)} (${request.url}).`,
@@ -163,6 +170,7 @@ export function feedbackMessage(request: ReviewRequest, comments: ReviewComment[
 
 export function feedbackToast(request: ReviewRequest, comments: ReviewComment[]) {
   const count = comments.length === 1 ? '1 comment' : `${comments.length} comments`;
+
   return {
     title: `New review feedback on ${reference(request)}`,
     message: `${count} from ${list(authors(comments))}. Sent to the agent.`,
@@ -207,8 +215,11 @@ export function createFeedbackWatcher(options: FeedbackWatcherOptions) {
   // Merges the stored and local records. The higher baseline is the safer one.
   const seen = (key: string, shared: FeedbackRecord | undefined): SeenComments | undefined => {
     const mine = local.get(key);
+
     if (!shared && !mine) return undefined;
+
     const latest = (mine?.baseline ?? -1) >= (shared?.baseline ?? -1) ? mine : shared;
+
     return {
       baseline: Math.max(shared?.baseline ?? 0, mine?.baseline ?? 0),
       baselineIDs: latest?.baselineIDs,
@@ -222,6 +233,7 @@ export function createFeedbackWatcher(options: FeedbackWatcherOptions) {
       baselineIDs: change.baselineIDs,
       announced: new Set<string>(),
     };
+
     for (const id of change.announced ?? []) mine.announced.add(id);
     local.set(key, mine);
     options.persist(key, change, at);
@@ -229,33 +241,43 @@ export function createFeedbackWatcher(options: FeedbackWatcherOptions) {
 
   async function observe(sessionID: string, request: ReviewRequest, snapshot: FeedbackSnapshot) {
     if (!snapshot.complete) return;
+
     const key = feedbackKey(sessionID, request);
     const stored = await options.record(key);
     const at = now();
     const previous = seen(key, stored);
+
     settling.delete(key);
     if (!previous) {
       const baseline = baselineOf(snapshot);
       const baselineIDs = snapshot.comments
         .filter((comment) => comment.order === baseline)
         .map((comment) => comment.id);
+
       return remember(key, { baseline, baselineIDs }, at);
     }
+
     if (at < (retryAt.get(key) ?? 0)) return;
+
     const pending = hasPendingFeedback(snapshot, previous, options.counts);
+
     if (options.ready && !options.ready(snapshot, at, request)) {
       if (pending) settling.add(key);
       return;
     }
+
     const comments = eligibleFeedback(snapshot, previous, at, options.counts).filter(
       (comment) => !reserved.has(`${key} ${comment.id}`),
     );
+
     if (comments.length === 0) {
       if (pending) settling.add(key);
       if (stored && at - stored.seenAt > TOUCH_INTERVAL) options.persist(key, {}, at);
       return;
     }
+
     const ids = comments.map((comment) => comment.id);
+
     for (const id of ids) reserved.add(`${key} ${id}`);
     try {
       await options.send(sessionID, request, comments);
@@ -272,6 +294,7 @@ export function createFeedbackWatcher(options: FeedbackWatcherOptions) {
   return {
     invalidate(sessionID: string, request: ReviewRequest) {
       const key = feedbackKey(sessionID, request);
+
       fetchedAt.delete(key);
       snapshots.delete(key);
       dirty.add(key);
@@ -285,8 +308,10 @@ export function createFeedbackWatcher(options: FeedbackWatcherOptions) {
     // recently, and announces settled feedback. Resolves once that work is done.
     async check(sessionID: string, request: ReviewRequest): Promise<void> {
       const key = feedbackKey(sessionID, request);
+
       if (inflight.has(key)) return;
       if (!options.current(sessionID, request)) return;
+
       inflight.add(key);
       try {
         if (
@@ -294,26 +319,33 @@ export function createFeedbackWatcher(options: FeedbackWatcherOptions) {
           (options.interval?.(request) ?? FETCH_INTERVAL)
         ) {
           if (now() - (fetchedAt.get(key) ?? -Infinity) < FETCH_INTERVAL) return;
+
           const snapshot = snapshots.get(key);
           const previous = seen(key, await options.record(key));
+
           if (
             !snapshot ||
             !previous ||
             eligibleFeedback(snapshot, previous, now(), options.counts).length === 0
           )
             return;
+
           if (now() < (retryAt.get(key) ?? 0)) return;
         }
+
         dirty.delete(key);
         fetchedAt.set(key, now());
         const fetched = await options.fetch(sessionID, request);
         const snapshot = fetched && (options.select?.(fetched, request) ?? fetched);
+
         if (!snapshot?.complete) {
           fetchedAt.delete(key);
           snapshots.delete(key);
           return;
         }
+
         if (dirty.has(key) || !options.current(sessionID, request)) return;
+
         if (fetched) options.accepted?.(request, fetched);
         snapshots.set(key, snapshot);
         await observe(sessionID, request, snapshot);

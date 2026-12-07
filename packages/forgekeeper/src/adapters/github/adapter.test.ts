@@ -27,12 +27,15 @@ test.each([
         },
       };
     }
+
     expect(variables.branch).toBe('refs/heads/main');
     if (mode === 'inaccessible') throw new Error('Access denied');
     if (mode === 'missing-ref') return { repository: { ref: null } };
-    const nodes: Array<Record<string, unknown>> = [
+
+    const nodes: Record<string, unknown>[] = [
       { type: mode === 'unknown-rule' ? 'PULL_REQUEST' : 'REQUIRED_STATUS_CHECKS' },
     ];
+
     if (mode === 'ruleset' && variables.after) {
       nodes.push({
         type: 'PULL_REQUEST',
@@ -40,6 +43,7 @@ test.each([
         parameters: { requiredReviewThreadResolution: true },
       });
     }
+
     return {
       repository: {
         ref: {
@@ -55,6 +59,7 @@ test.each([
       },
     };
   });
+
   expect(pr?.discussionResolutionRequired).toBe(
     ['inaccessible', 'missing-ref', 'partial-rules', 'unknown-rule'].includes(mode)
       ? undefined
@@ -67,6 +72,7 @@ test.each([
 
 test('normalizes GitHub status without inventing approval requirements', async () => {
   const pr = await byNumber(async () => ({ repository: { pullRequest: pull() } }));
+
   expect(pr).toMatchObject({
     forge: 'github',
     state: 'opened',
@@ -78,6 +84,7 @@ test('normalizes GitHub status without inventing approval requirements', async (
   });
   expect(pr).not.toHaveProperty('approvalRequirementsSatisfied');
   const snapshot = { loading: false, lookup: { kind: 'found' as const, requests: [pr!] } };
+
   expect(detailsMessage(snapshot)).toContain('Conflicts: unknown');
   expect(detailsMessage(snapshot)).toContain('Review decision: changes requested');
   expect(responsiveFooterSegments(snapshot, 100).map((segment) => segment.text)).toContain('#1');
@@ -109,12 +116,14 @@ test('deduplicates old failures after reading later check pages', async () => {
       workflowRun: { workflow: { id: 'ci' } },
     },
   };
+
   Object.assign(contexts, { nodes: [check], pageInfo: { hasNextPage: true, endCursor: 'next' } });
   const pr = await byNumber(async (_host, query, variables) => {
     expect(query).toContain(
       'startedAt checkSuite { createdAt app { id } workflowRun { workflow { id } } }',
     );
     if (!variables.after) return { repository: { pullRequest: first } };
+
     return {
       repository: {
         object: {
@@ -135,6 +144,7 @@ test('deduplicates old failures after reading later check pages', async () => {
       },
     };
   });
+
   expect(pr?.pipeline).toMatchObject({
     status: 'SUCCESS',
     label: '1 check passed',
@@ -224,6 +234,7 @@ test('normalizes active GitHub approvers and excludes pending re-reviews', async
       },
     },
   }));
+
   expect(pr?.approvers).toEqual([
     { id: 'U_ALICE', username: 'alice', reviewID: 'R_ALICE' },
     { id: 'B_SEC', username: 'sec[bot]', bot: true, reviewID: 'R_SEC' },
@@ -284,6 +295,7 @@ test('never classifies a human User as Copilot or Bot and matches pending reques
       },
     },
   }));
+
   // Human User keeps bare login and has neither bot nor automated flags.
   // Bot `sec[bot]` is NOT suppressed by pending human User `sec` with distinct ID.
   expect(pr?.approvers).toEqual([
@@ -313,6 +325,7 @@ test('paginates latestOpinionatedReviews and marks truncated pages incomplete', 
         },
       };
     }
+
     return {
       repository: {
         pullRequest: {
@@ -331,6 +344,7 @@ test('paginates latestOpinionatedReviews and marks truncated pages incomplete', 
       },
     };
   });
+
   expect(pr?.approvalsComplete).toBe(true);
   expect(pr?.approvers?.map((entry) => entry.username)).toEqual(['alice', 'bob']);
 
@@ -345,6 +359,7 @@ test('paginates latestOpinionatedReviews and marks truncated pages incomplete', 
       },
     },
   }));
+
   expect(truncated?.approvalsComplete).toBe(false);
 
   // Null first connection is never treated as a complete empty list.
@@ -356,6 +371,7 @@ test('paginates latestOpinionatedReviews and marks truncated pages incomplete', 
       },
     },
   }));
+
   expect(missing?.approvalsComplete).toBe(false);
 });
 
@@ -368,10 +384,12 @@ test('markReady runs markPullRequestReadyForReview for a draft GitHub PR', async
         markPullRequestReadyForReview: { pullRequest: { id: 'PR_1', isDraft: false } },
       };
     }
+
     return {
       repository: { pullRequest: { id: 'PR_1', isDraft: true, state: 'OPEN' } },
     };
   });
+
   await forge.markReady({ forge: 'github', host: 'github.com', project: 'o/r', iid: '7' });
   expect(queries).toHaveLength(2);
   expect(queries[1]).toContain('markPullRequestReadyForReview');
@@ -379,6 +397,7 @@ test('markReady runs markPullRequestReadyForReview for a draft GitHub PR', async
 
 test('loads subsequent unresolved-thread pages', async () => {
   const first = pull();
+
   first.reviewThreads.pageInfo = {
     hasNextPage: true,
     endCursor: 'next',
@@ -394,6 +413,7 @@ test('loads subsequent unresolved-thread pages', async () => {
         }
       : { repository: { pullRequest: first } },
   );
+
   expect(pr?.unresolvedThreads).toBe(2);
   expect(pr?.threadsComplete).toBe(true);
 });
@@ -401,6 +421,7 @@ test('loads subsequent unresolved-thread pages', async () => {
 test('loads check pages and distinguishes authentication from rate limits', async () => {
   const first = pull();
   const contexts = first.commits.nodes[0].commit.statusCheckRollup.contexts;
+
   contexts.nodes = [{ __typename: 'CheckRun', status: 'COMPLETED', conclusion: 'SUCCESS' }];
   contexts.pageInfo = { hasNextPage: true, endCursor: 'checks' } as typeof contexts.pageInfo;
   const pr = await byNumber(async (_host, query) =>
@@ -419,6 +440,7 @@ test('loads check pages and distinguishes authentication from rate limits', asyn
         }
       : { repository: { pullRequest: first } },
   );
+
   expect(pr?.pipeline).toMatchObject({ status: 'PENDING', label: '1 check pending' });
   for (const [message, kind] of [
     ['API rate limit exceeded', 'rate-limit'],
@@ -428,6 +450,7 @@ test('loads check pages and distinguishes authentication from rate limits', asyn
       async () => ({ code: 1, stdout: JSON.stringify({ errors: [{ message }] }), stderr: '' }),
       '/repo',
     );
+
     await expect(gh('github.com', 'query', {})).rejects.toMatchObject({ kind });
   }
 });
@@ -435,6 +458,7 @@ test('loads check pages and distinguishes authentication from rate limits', asyn
 test("reads Copilot's review from the pending reviewers and its newest review", async () => {
   const read = async (node: ReturnType<typeof copilotReviewOf>) =>
     (await byNumber(async () => ({ repository: { pullRequest: node } })))?.copilotReview;
+
   expect(await read(copilotReviewOf(false))).toBeUndefined();
   expect(await read(copilotReviewOf(true))).toEqual({
     requested: true,
@@ -457,6 +481,7 @@ test('never lists a bot reviewer as awaiting review', async () => {
   const pr = await byNumber(async () => ({
     repository: { pullRequest: copilotReviewOf(true) },
   }));
+
   expect(pr?.awaitingReviewers).toEqual(['human']);
 });
 
@@ -480,6 +505,7 @@ test('shows changes requested without branch protection and withholds approved w
       },
     },
   }));
+
   expect(withoutReviewDecision).toMatchObject({
     approved: false,
     awaitingReviewers: [],
@@ -516,6 +542,7 @@ test('shows changes requested without branch protection and withholds approved w
       },
     },
   }));
+
   expect(withOtherRequester).toMatchObject({
     approved: false,
     awaitingReviewers: [],
@@ -544,6 +571,7 @@ test('finds Copilot on a later page of pending reviewers', async () => {
         : first,
     },
   }));
+
   expect(pr?.copilotReview?.requested).toBe(true);
   expect(pr?.awaitingReviewers).toEqual(['human']);
   expect(pr?.reviewersComplete).toBe(true);
@@ -551,11 +579,13 @@ test('finds Copilot on a later page of pending reviewers', async () => {
 
 test('copes with a response that has no Copilot reviews', async () => {
   const pr = await byNumber(async () => ({ repository: { pullRequest: pull() } }));
+
   expect(pr?.copilotReview).toBeUndefined();
 });
 
 test("asks for Copilot's newest submitted review by its author login", async () => {
   const queries: string[] = [];
+
   await byNumber(async (_host, query) => {
     queries.push(query);
     return { repository: { pullRequest: pull() } };
@@ -580,6 +610,7 @@ test("lists requested reviewers' and past reviewers' account IDs once each", asy
       },
     },
   }));
+
   expect(pr?.reviewerIDs).toEqual(['U_1', 'U_2']);
 });
 
@@ -593,10 +624,12 @@ test('markReady runs beforeMutate after lookup and aborts before sending the mut
       mutations.push(queryText);
       return { markPullRequestReadyForReview: { pullRequest: { id: 'PR_1', isDraft: false } } };
     }
+
     lookupStarted();
     await new Promise<void>((resolve) => (releaseLookup = resolve));
     return { repository: { pullRequest: { id: 'PR_1', isDraft: true, state: 'OPEN' } } };
   };
+
   let cancelled = false;
   const pending = new GitHubForge(transport).markReady(
     { forge: 'github', host: 'github.com', project: 'owner/repo', iid: '1' },
@@ -606,6 +639,7 @@ test('markReady runs beforeMutate after lookup and aborts before sending the mut
       },
     },
   );
+
   await started;
   cancelled = true;
   releaseLookup();
@@ -614,7 +648,7 @@ test('markReady runs beforeMutate after lookup and aborts before sending the mut
 });
 
 test('unresolvedDiscussions reads open review threads and resolveDiscussion resolves a thread', async () => {
-  const calls: Array<{ query: string; variables: Record<string, unknown> }> = [];
+  const calls: { query: string; variables: Record<string, unknown> }[] = [];
   const forge = new GitHubForge(async (_host, query, variables) => {
     calls.push({ query, variables });
     if (query.includes('resolveReviewThread')) {
@@ -624,6 +658,7 @@ test('unresolvedDiscussions reads open review threads and resolveDiscussion reso
         },
       };
     }
+
     if (query.includes('node(id:$id)')) {
       const notes = Array.from({ length: 21 }, (_, index) => ({
         id: `note-${index}`,
@@ -631,6 +666,7 @@ test('unresolvedDiscussions reads open review threads and resolveDiscussion reso
         isMinimized: index === 20 && variables.id === 'hidden-reply',
         author: { login: 'alice' },
       }));
+
       return {
         node: {
           id: variables.id,
@@ -646,6 +682,7 @@ test('unresolvedDiscussions reads open review threads and resolveDiscussion reso
         },
       };
     }
+
     return {
       repository: {
         pullRequest: {
@@ -683,6 +720,7 @@ test('unresolvedDiscussions reads open review threads and resolveDiscussion reso
   });
   const ref = { forge: 'github' as const, host: 'github.com', project: 'o/r', iid: '7' };
   const unresolved = await forge.unresolvedDiscussions(ref);
+
   expect(unresolved).toMatchObject({
     complete: true,
     discussions: [{ id: 'PRRT_1', incomplete: false }],

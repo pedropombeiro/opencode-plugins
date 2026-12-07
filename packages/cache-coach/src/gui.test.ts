@@ -20,6 +20,7 @@ beforeAll(async () => {
       },
     },
   );
+
   expect(result.stderr).toBe('');
   expect(result.code).toBe(0);
 }, 30_000);
@@ -34,6 +35,7 @@ test('Desktop wiring isolates servers and survives navigation and reconnects', a
     join(import.meta.dir, 'gui.fixture.ts'),
     bundle,
   ]);
+
   expect(result.stderr).toBe('');
   expect(result.code).toBe(0);
 });
@@ -41,6 +43,7 @@ test('Desktop wiring isolates servers and survives navigation and reconnects', a
 test('Desktop bundle uses only host-provided runtime modules', async () => {
   const source = await readFile(bundle, 'utf8');
   const imports = [...source.matchAll(/require\(["']([^"']+)["']\)/g)].map((match) => match[1]);
+
   expect([...new Set(imports)].sort()).toEqual([
     '@opencode/plugin/gui',
     'solid-js',

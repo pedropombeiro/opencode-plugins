@@ -44,14 +44,13 @@ const mr = (iid: string, overrides: Partial<GitLabMergeRequest> = {}): ReviewReq
     ...overrides,
   }) as ReviewRequest;
 
-const pr = (iid: string, overrides: Partial<GitHubPullRequest> = {}): ReviewRequest =>
-  ({
-    ...mr(iid),
-    forge: 'github',
-    title: `PR ${iid}`,
-    url: `https://github.com/o/r/pull/${iid}`,
-    ...overrides,
-  }) as ReviewRequest;
+const pr = (iid: string, overrides: Partial<GitHubPullRequest> = {}): ReviewRequest => ({
+  ...mr(iid),
+  forge: 'github',
+  title: `PR ${iid}`,
+  url: `https://github.com/o/r/pull/${iid}`,
+  ...overrides,
+});
 
 const duo: ReviewerApproval = {
   id: 'duo-id',
@@ -74,10 +73,13 @@ function run(
 ) {
   let records = new Map<string, ApprovalRecord>();
   let at = 0;
+
   for (const requests of lookups) {
     const next = observeApprovals('one', requests, records, reference, ++at, watches, delivery);
+
     records = new Map([...records, ...next.map((record) => [record.url, record] as const)]);
   }
+
   return records;
 }
 
@@ -87,6 +89,7 @@ const pendingIDs = (records: Map<string, ApprovalRecord>) =>
 describe('approvalTitle and approvalDetails', () => {
   test('uses the automated reviewer display name and @username for others', () => {
     const request = mr('45');
+
     expect(approvalTitle(request, duo, '!45')).toBe('GitLab Duo approved !45');
     expect(approvalTitle(request, alice, '!45')).toBe('@alice approved !45');
     expect(approvalTitle(request, secBot, '!45')).toBe(
@@ -104,6 +107,7 @@ describe('approvalTitle and approvalDetails', () => {
         pipeline: { status: 'RUNNING', label: 'running' },
       }),
     );
+
     expect(details).toEqual([
       'The MR is still a draft.',
       'The MR has merge conflicts.',
@@ -150,6 +154,7 @@ describe('approvalTitle and approvalDetails', () => {
 describe('observeApprovals', () => {
   test('records the first lookup as a baseline without emitting events', () => {
     const records = run([[mr('1', { approvers: [duo, alice] })]]);
+
     expect(pendingIDs(records)).toEqual([]);
     expect(records.get(mr('1').url)?.approvers).toEqual(['id:alice-id', 'id:duo-id']);
     expect(records.get(mr('1').url)?.generation).toBeTruthy();
@@ -163,6 +168,7 @@ describe('observeApprovals', () => {
     ]);
     const record = records.get(mr('1').url)!;
     const gen = record.generation!;
+
     expect(record.pending).toHaveLength(1);
     expect(record.pending[0]).toMatchObject({
       id: JSON.stringify(['one', mr('1').url, 'approval', gen, 'id:duo-id', 1]),
@@ -178,6 +184,7 @@ describe('observeApprovals', () => {
       reference,
       4,
     );
+
     map = new Map([[unapproved[0].url, unapproved[0]]]);
     expect(unapproved[0].approvers).toEqual([]);
     expect(unapproved[0].pending).toEqual([]);
@@ -189,6 +196,7 @@ describe('observeApprovals', () => {
       reference,
       5,
     );
+
     expect(reapproved[0].pending.map((event) => event.id)).toEqual([
       JSON.stringify(['one', mr('1').url, 'approval', gen, 'id:duo-id', 2]),
     ]);
@@ -200,6 +208,7 @@ describe('observeApprovals', () => {
       [mr('1', { approvers: [duo] })],
       [mr('1', { approvers: [] })],
     ]);
+
     expect(pendingIDs(unapproved)).toEqual([]);
 
     const closed = run([
@@ -207,6 +216,7 @@ describe('observeApprovals', () => {
       [mr('1', { approvers: [duo] })],
       [mr('1', { state: 'merged', approvers: [duo] })],
     ]);
+
     expect(pendingIDs(closed)).toEqual([]);
   });
 
@@ -218,6 +228,7 @@ describe('observeApprovals', () => {
       () => 'summary',
     );
     const pending = records.get(mr('1').url)!.pending;
+
     expect(pending.map((event) => event.approver.username)).toEqual([
       'GitLabDuo',
       'duo-security-review-gitlab-org',
@@ -227,6 +238,7 @@ describe('observeApprovals', () => {
 
   test('waits for complete reviewer list before recording baseline or transitions', () => {
     const first = run([[mr('1', { reviewersComplete: false, approvers: [] })]]);
+
     expect(first.size).toBe(0);
 
     const preserved = run([
@@ -234,6 +246,7 @@ describe('observeApprovals', () => {
       [mr('1', { reviewersComplete: false, approvers: [] })],
       [mr('1', { reviewersComplete: true, approvers: [alice] })],
     ]);
+
     expect(pendingIDs(preserved)).toEqual([]);
   });
 
@@ -241,10 +254,12 @@ describe('observeApprovals', () => {
     const first = { ...duo, reviewID: '2026-11-24T07:00:00Z' };
     const second = { ...duo, reviewID: '2026-11-24T07:10:00Z' };
     const unchanged = run([[mr('1', { approvers: [first] })], [mr('1', { approvers: [first] })]]);
+
     expect(pendingIDs(unchanged)).toEqual([]);
 
     const reapproved = run([[mr('1', { approvers: [first] })], [mr('1', { approvers: [second] })]]);
     const gen = reapproved.get(mr('1').url)!.generation!;
+
     expect(pendingIDs(reapproved)).toEqual([
       JSON.stringify(['one', mr('1').url, 'approval', gen, 'id:duo-id', 1]),
     ]);
@@ -268,6 +283,7 @@ describe('observeApprovals', () => {
       reference,
       2,
     );
+
     expect(upgraded[0].pending).toEqual([]);
     expect(upgraded[0].tokens).toEqual({ 'id:duo-id': '2026-11-24T07:00:00Z' });
   });
@@ -287,6 +303,7 @@ describe('observeApprovals', () => {
       [mr('1', { approvers: [] })],
       [mr('1', { approvers: [r1] })],
     ]);
+
     expect(pendingIDs(sameReview)).toEqual([]);
 
     // Same sequence ending in a genuinely new approval R2 emits one event.
@@ -295,6 +312,7 @@ describe('observeApprovals', () => {
       [mr('1', { approvers: [] })],
       [mr('1', { approvers: [r2] })],
     ]);
+
     expect(pendingIDs(newReview)).toHaveLength(1);
     expect(newReview.get(mr('1').url)?.pending[0]?.approver.reviewID).toBe('R2');
   });
@@ -316,6 +334,7 @@ describe('observeApprovals', () => {
       [mr('1', { approvers: [original] })],
       [mr('1', { approvers: [renamedSameToken] })],
     ]);
+
     expect(pendingIDs(afterRename)).toEqual([]);
 
     // Genuinely new token after rename -> one delivery.
@@ -324,6 +343,7 @@ describe('observeApprovals', () => {
       [mr('1', { approvers: [renamedSameToken] })],
       [mr('1', { approvers: [renamedNewToken] })],
     ]);
+
     expect(pendingIDs(afterNewToken)).toHaveLength(1);
 
     // Different account ID acquiring the old username (tokenless) -> one new delivery.
@@ -333,6 +353,7 @@ describe('observeApprovals', () => {
       [mr('1', { approvers: [tokenlessOriginal] })],
       [mr('1', { approvers: [tokenlessDifferentID] })],
     ]);
+
     expect(pendingIDs(reused)).toHaveLength(1);
     expect(reused.get(mr('1').url)?.pending[0]?.approver.id).toBe('U_2');
   });
@@ -358,6 +379,7 @@ describe('observeApprovals', () => {
       undefined,
       () => 'gen-1',
     );
+
     expect(unchangedApproval(a, b)).toBe(true);
     expect(unchangedApproval(a, { ...b, approvers: ['id:alice-id'] })).toBe(false);
     expect(unchangedApproval(undefined, b)).toBe(false);
@@ -380,6 +402,7 @@ describe('createApprovalWatcher', () => {
       reference,
       now: () => 1,
     });
+
     return { watcher, stored, writes };
   }
 
@@ -390,6 +413,7 @@ describe('createApprovalWatcher', () => {
       if (fail) throw new Error('paused');
       delivered.push(event.id);
     });
+
     await app.watcher.observe('one', [mr('1')]);
     expect(app.writes).toHaveLength(1);
     await app.watcher.observe('one', [mr('1')]);
@@ -404,6 +428,7 @@ describe('createApprovalWatcher', () => {
     fail = false;
     await app.watcher.retry();
     const gen = app.stored.get(mr('1').url)!.generation!;
+
     expect(delivered).toEqual([
       JSON.stringify(['one', mr('1').url, 'approval', gen, 'id:duo-id', 1]),
     ]);
@@ -423,14 +448,17 @@ describe('createApprovalWatcher', () => {
       deliver: async (_record, event, fresh) => {
         if (fail) throw new Error('storage busy');
         const current = fresh ?? live;
+
         if (!current.approvers?.some((approver) => approver.id === event.approver.id)) {
           return { reconcile: current };
         }
+
         delivered.push(event.id);
       },
       reference,
       now: () => 1,
     });
+
     // Baseline -> Duo approves (tokenless) -> delivery fails.
     await watcher.observe('one', [mr('1', { approvers: [] })]);
     await expect(watcher.observe('one', [mr('1', { approvers: [duo] })])).rejects.toThrow(
@@ -467,8 +495,10 @@ describe('createApprovalWatcher', () => {
       reference,
       now: () => 1,
     });
+
     await watcher.observe('one', [mr('1', { approvers: [] })]);
     const firstGen = stored.get(mr('1').url)!.generation!;
+
     await watcher.observe('one', [mr('1', { approvers: [duo] })]);
     expect(delivered).toHaveLength(1);
     expect(retiredReceipts).toEqual(delivered);
@@ -480,6 +510,7 @@ describe('createApprovalWatcher', () => {
     await watcher.observe('one', [mr('1', { approvers: [alice] })]);
     expect(delivered).toHaveLength(1);
     const secondGen = stored.get(mr('1').url)!.generation!;
+
     expect(secondGen).not.toBe(firstGen);
 
     // Next new approval from Duo uses the new generation and delivers cleanly.
@@ -493,6 +524,7 @@ describe('createApprovalWatcher', () => {
     const app = harness(async (_record, event) => {
       delivered.push(event.id);
     });
+
     await app.watcher.observe('one', [mr('1')]);
     await Promise.all([
       app.watcher.observe('one', [mr('1', { approvers: [duo] })]),
@@ -593,6 +625,7 @@ describe('approval record pruning', () => {
         storedTargets: async (sessionID) => {
           if (sessionID === 's1') throw new Error('storage busy');
           if (sessionID === 's2') return [{ kind: 'merge-request', url: urlB }];
+
           return [];
         },
         fetch: async () => undefined,
@@ -715,6 +748,7 @@ describe('approval record pruning', () => {
 
     await monitoring.approvals?.observe('one', [mr('1', { approvers: [] })]);
     const pending = monitoring.approvals?.observe('one', [mr('1', { approvers: [alice] })]);
+
     await viewerCalled;
     targeted = false;
     releaseViewer();
@@ -732,6 +766,7 @@ describe('approval record pruning', () => {
       approverID: 'duo-id',
       approvalToken: '2026-11-24T07:00:00Z',
     };
+
     expect(
       settledFeedback(item, {
         kind: 'found',

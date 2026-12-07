@@ -28,15 +28,19 @@ export interface SessionUI {
 
 export function openRequested(ui: SessionUI, request: OpenRequest): OpenAction | undefined {
   if (!showsSource(ui.router.current(), request)) return;
+
   const tabsEnabled = ui.tabs.enabled();
   const action = openAction(tabsEnabled, request);
+
   if (action === 'tab') ui.tabs.focus(request.sessionID);
   else ui.router.navigate({ type: 'session', sessionID: request.sessionID });
 
   const current = ui.router.current();
+
   if (current.type !== 'session' || current.sessionID !== request.sessionID) return;
 
   const sourceRootID = request.sourceSessionIDs[request.sourceSessionIDs.length - 1];
+
   if (
     request.closeSource &&
     tabsEnabled &&
@@ -45,5 +49,6 @@ export function openRequested(ui: SessionUI, request: OpenRequest): OpenAction |
   ) {
     ui.tabs.close(sourceRootID);
   }
+
   return action;
 }

@@ -37,6 +37,7 @@ async function locateTargets(
   cached?: Hints['request'],
 ): Promise<Lookup> {
   const requests = targets.flatMap((target) => (target.kind === 'merge-request' ? [target] : []));
+
   // An explicit target that isn't a PR/MR, such as an issue, means the session
   // isn't about one, so the branch's PR/MR would be misleading.
   if (requests.length === 0) {
@@ -46,6 +47,7 @@ async function locateTargets(
       targets.length === 1
         ? `The session target is not ${aNoun} (${targets[0].url})`
         : `No session target is ${aNoun}`;
+
     return { kind: 'none', reason, ...(scope ? { forge: scope } : {}) };
   }
 
@@ -54,10 +56,13 @@ async function locateTargets(
   const outcomes = await mapLimit(requests, CONCURRENCY, async ({ ref }): Promise<Outcome> => {
     const adapter =
       forges.kind(ref.host) === ref.forge ? forges.forHost(ref.host, directory) : undefined;
+
     if (!adapter) return { missing: 'Unsupported session target host' };
+
     try {
       const load = () => adapter.findByNumber([{ host: ref.host, path: ref.project }], ref.iid);
       const request = await (cached ? cached(ref, load) : load());
+
       return request
         ? { request }
         : { missing: `Explicit ${requestNoun(ref.forge)} target could not be resolved` };
@@ -70,21 +75,27 @@ async function locateTargets(
   const found: ReviewRequest[] = [];
   const failed: { url: string; reason: string }[] = [];
   let error: unknown;
+
   outcomes.forEach((outcome, index) => {
     const { ref, url } = requests[index];
+
     if ('request' in outcome) {
       found.push(outcome.request);
       return;
     }
+
     if ('missing' in outcome) {
       failed.push({ url, reason: outcome.missing });
       return;
     }
+
     error ??= outcome.error;
     const last = earlier.find((request) => {
       const parsed = parseUrl(request.url);
+
       return parsed && sameRef(parsed, ref);
     });
+
     if (last) found.push(last);
     failed.push({
       url,
@@ -105,6 +116,7 @@ async function locateTargets(
       explicitTarget: true,
       ...(scope ? { forge: scope } : {}),
     };
+
   return {
     kind: 'found',
     sessionTarget:
@@ -120,6 +132,8 @@ async function locateTargets(
 
 export async function locate(forges: ForgeCatalog, hints: Hints): Promise<Lookup> {
   const { directory, targets } = hints;
+
   if (!targets?.length) return { kind: 'none', reason: 'No session target is set' };
+
   return locateTargets(forges, directory, targets, hints.previous, hints.request);
 }

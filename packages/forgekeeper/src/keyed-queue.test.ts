@@ -16,6 +16,7 @@ test('serializes a key, lets other keys progress, and recovers after rejection',
     started.push('next');
     return 42;
   });
+
   await queue.run('two', async () => {
     started.push('other');
   });
@@ -36,6 +37,7 @@ test('keeps a later task tracked when an earlier task completes', async () => {
   const gate = deferred();
   const first = queue.run('one', async () => 1);
   const next = queue.run('one', () => gate.promise);
+
   await first;
   await flush();
   expect(queue.tasks()).toHaveLength(1);

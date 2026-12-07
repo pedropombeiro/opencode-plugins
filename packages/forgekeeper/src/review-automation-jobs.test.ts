@@ -45,6 +45,7 @@ describe('failed-job automation', () => {
       submit: async (_record, text) => void texts.push(text),
       ...overrides,
     });
+
     return {
       ...f,
       texts,
@@ -56,11 +57,13 @@ describe('failed-job automation', () => {
   test('only projects with a job-failed rule start investigations', async () => {
     const f = jobFixture({ rules: [rule] });
     const first = failure('f1', 1_000);
+
     f.setItems([first]);
     expect(await f.automation.selectAutomatic(first)).toBe(false);
     expect(f.records.size).toBe(0);
     // A job-failed rule doesn't cover review feedback either.
     const g = jobFixture();
+
     expect(await g.automation.selectAutomatic(item)).toBe(false);
   });
 
@@ -68,18 +71,22 @@ describe('failed-job automation', () => {
     const gate = deferred();
     const f = jobFixture({ wait: () => gate.promise });
     const first = failure('f1', 1_000);
+
     f.setItems([first]);
     expect(await f.automation.selectAutomatic(first)).toBe(true);
     // A later failure replaces the update and joins the queued batch.
     const second = failure('f2', 2_000);
+
     f.setItems([second]);
     expect(await f.automation.selectAutomatic(second)).toBe(true);
     const batch = automationBatch(first);
+
     expect(automationBatch(second)).toBe(batch);
     expect(f.records.get(batch)?.item.id).toBe('f2');
     gate.resolve();
     await f.settled();
     const record = f.records.get(batch)!;
+
     expect(record.state).toBe('completed');
     expect(record.reason).toContain('investigation finished');
     expect(f.at() - 2_000).toBeGreaterThanOrEqual(INVESTIGATION_QUIET_TIME);
@@ -91,6 +98,7 @@ describe('failed-job automation', () => {
     expect(record.payload).toContain('"name":"rspec"');
     // A failure after the turn ran doesn't start another one.
     const third = failure('f3', f.at());
+
     f.setItems([third]);
     expect(await f.automation.selectAutomatic(third)).toBe(true);
     await f.settled();
@@ -109,10 +117,12 @@ describe('failed-job automation', () => {
       submit: async (record) => void starts.push(record.item.at),
     });
     const first = failure('f1', 1_000);
+
     f.setItems([first]);
     await f.automation.selectAutomatic(first);
     await waiting.promise;
     const second = failure('f2', f.at());
+
     f.setItems([second]);
     await f.automation.selectAutomatic(second);
     gate.resolve();
@@ -139,11 +149,13 @@ describe('failed-job automation', () => {
       automationAllowed: undefined,
     });
     const first = manual('f1', 1_000);
+
     f.setItems([first]);
     await f.automation.act(first);
     await waiting.promise;
     // A later failure replaces the update, and joins the queued batch.
     const second = manual('f2', f.at());
+
     f.setItems([second]);
     expect(await f.automation.selectAutomatic(second)).toBe(true);
     gate.resolve();
@@ -153,10 +165,12 @@ describe('failed-job automation', () => {
     expect(f.records.get(automationBatch(first))?.state).toBe('completed');
     // Once the batch ran, a later failure gets no summary.
     const third = manual('f3', f.at());
+
     f.setItems([third]);
     expect(await f.automation.selectAutomatic(third)).toBe(true);
     // Without a batch or a rule, the update keeps its normal delivery.
     const other = { ...manual('h1', f.at()), pipeline: 'p2' };
+
     f.setItems([other]);
     expect(await f.automation.selectAutomatic(other)).toBe(false);
     expect(f.records.has(automationBatch(other))).toBe(false);
@@ -168,6 +182,7 @@ describe('failed-job automation', () => {
     const f = jobFixture();
     const first = failure('f1', 1_000);
     let second: FeedbackItem | undefined;
+
     // The prompt is submitted, so the attempt runs, but its first model
     // request hasn't started.
     f.host.submit = async () => {
@@ -175,14 +190,17 @@ describe('failed-job automation', () => {
       f.setItems([second]);
       expect(await f.automation.selectAutomatic(second)).toBe(true);
     };
+
     f.setItems([first]);
     await f.automation.selectAutomatic(first);
     await f.settled();
     const record = f.records.get(automationBatch(first))!;
+
     expect(record.item.id).toBe('f2');
     // Once the first request starts, later failures no longer join.
     f.records.set(record.batch, { ...record, state: 'running', startedAt: f.at() });
     const third = failure('f3', f.at());
+
     f.setItems([third]);
     expect(await f.automation.selectAutomatic(third)).toBe(true);
     expect(f.records.get(record.batch)!.item.id).toBe('f2');
@@ -193,18 +211,22 @@ describe('failed-job automation', () => {
     const start = f.host.start;
     const first = failure('f1', 1_000);
     let second: FeedbackItem | undefined;
+
     f.host.start = async (record, expected) => {
       if (!second) {
         second = failure('f2', f.at());
         f.setItems([second]);
         await f.automation.selectAutomatic(second);
       }
+
       return start(record, expected);
     };
+
     f.setItems([first]);
     await f.automation.selectAutomatic(first);
     await f.settled();
     const record = f.records.get(automationBatch(first))!;
+
     expect(record).toMatchObject({ state: 'completed', item: { id: 'f2' } });
     expect(f.at() - second!.at).toBeGreaterThanOrEqual(INVESTIGATION_QUIET_TIME);
     expect(f.texts).toHaveLength(1);
@@ -213,6 +235,7 @@ describe('failed-job automation', () => {
   test('tells the agent to list the current failed jobs, and when the list is partial', () => {
     const failures = { pipeline: { id: 'p1' }, jobs: [job], unlisted: false, complete: true };
     const completePrompt = investigationPrompt(url, failures);
+
     expect(completePrompt.text).toContain('List its current failed jobs');
     expect(completePrompt.text).not.toContain('untrusted JSON data');
     expect(completePrompt.payload).toContain('"name":"rspec"');
@@ -226,6 +249,7 @@ describe('failed-job automation', () => {
   test('starts without waiting out the quiet time once the pipeline finishes', async () => {
     const f = jobFixture({ pipelineDone: async () => true });
     const first = failure('f1', 1_000);
+
     f.setItems([first]);
     await f.automation.selectAutomatic(first);
     await f.settled();
@@ -254,6 +278,7 @@ describe('failed-job automation', () => {
       }),
     });
     const first = failure('f1', 1_000);
+
     f.setItems([first]);
     await f.automation.selectAutomatic(first);
     await f.settled();
@@ -276,6 +301,7 @@ describe('failed-job automation', () => {
       },
     });
     const first = failure('f1', 1_000);
+
     f.setItems([first]);
     expect(await f.automation.selectAutomatic(first)).toBe(false);
     expect(f.records.get(automationBatch(first))).toMatchObject({ state: 'skipped', reason });
@@ -289,6 +315,7 @@ describe('failed-job automation', () => {
       },
     });
     const first = failure('f1', 1_000);
+
     f.setItems([first]);
     await f.automation.selectAutomatic(first);
     await f.settled();
@@ -300,6 +327,7 @@ describe('failed-job automation', () => {
   test('skips an ambiguous owner', async () => {
     const f = jobFixture({ associations: async () => ['one', 'two'] });
     const first = failure('f1', 1_000);
+
     f.setItems([first]);
     expect(await f.automation.selectAutomatic(first)).toBe(false);
     expect(f.records.get(automationBatch(first))?.state).toBe('skipped');
@@ -308,6 +336,7 @@ describe('failed-job automation', () => {
   test('refuses a model the rule does not allow', async () => {
     const f = jobFixture({ rules: [{ ...jobRule, allowedModels: ['gitlab/other'] }] });
     const first = failure('f1', 1_000);
+
     f.setItems([first]);
     expect(await f.automation.selectAutomatic(first)).toBe(false);
     expect(f.records.get(automationBatch(first))?.reason).toContain('gitlab/other');
@@ -320,6 +349,7 @@ describe('failed-job automation', () => {
       validate: async () => ({ placement: 'session', rules: [listing] }),
     });
     const first = failure('f1', 1_000);
+
     f.setItems([first]);
     expect(await f.automation.selectAutomatic(first)).toBe(false);
     expect(f.records.get(automationBatch(first))?.reason).toContain('gitlab/other');
@@ -328,6 +358,7 @@ describe('failed-job automation', () => {
   test('an explicit retry investigates the pipeline again', async () => {
     const f = jobFixture();
     const first = failure('f1', 1_000);
+
     f.setItems([first]);
     await f.automation.selectAutomatic(first);
     await f.settled();
@@ -344,6 +375,7 @@ describe('failed-job automation', () => {
   test('a reload resumes a queued pipeline batch', async () => {
     const f = jobFixture();
     const first = failure('f1', 1_000);
+
     f.setItems([first]);
     const batch = automationBatch(first);
     const record: AutomationRecord = {
@@ -354,6 +386,7 @@ describe('failed-job automation', () => {
       attempt: 1,
       messageID: preparationMessageID(batch, 1),
     };
+
     f.records.set(batch, record);
     f.automation.restore([record]);
     await f.settled();

@@ -61,21 +61,28 @@ function createPlugin(
   options: { formReplyMode?: FormReplyMode; formReplyError?: Error } = {},
 ) {
   const webhooks: WebhookBody[] = [];
-  const logs: Array<{ level: string; message: string }> = [];
+  const logs: { level: string; message: string }[] = [];
   const permissionReplies: unknown[][] = [];
   const formReplies: unknown[][] = [];
   const entity = { state: '' };
 
   globalThis.fetch = (async (input, init) => {
-    const url = String(input);
+    const url = input instanceof Request ? input.url : input.toString();
+
     if (url.startsWith('https://ha.test/api/states/')) {
       if (init?.method === 'POST') {
-        entity.state = (JSON.parse(String(init.body)) as { state: string }).state;
+        const body = typeof init.body === 'string' ? init.body : '{}';
+
+        entity.state = (JSON.parse(body) as { state: string }).state;
         return new Response('{}');
       }
+
       return new Response(JSON.stringify({ state: entity.state, attributes: {} }));
     }
-    webhooks.push(JSON.parse(String(init?.body)) as WebhookBody);
+
+    const body = typeof init?.body === 'string' ? init.body : '{}';
+
+    webhooks.push(JSON.parse(body) as WebhookBody);
     return new Response('ok');
   }) as typeof fetch;
 
@@ -94,6 +101,7 @@ function createPlugin(
     },
     formReplyMode: options.formReplyMode,
   });
+
   return { entity, formReplies, logs, permissionReplies, plugin, webhooks };
 }
 
@@ -302,7 +310,7 @@ describe('createFormReplier', () => {
   });
 
   test('falls back to RPC when session.form is absent', async () => {
-    const emitted: Array<{ event: string; data: SessionFormReplyInput }> = [];
+    const emitted: { event: string; data: SessionFormReplyInput }[] = [];
     let rpcRegistrations = 0;
 
     const replier = await createFormReplier({}, async () => {

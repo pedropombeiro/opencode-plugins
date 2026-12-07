@@ -43,7 +43,7 @@ export interface HttpTransportOptions {
 
 interface GraphQLPayload {
   data?: object | null;
-  errors?: Array<{ type?: string; message?: unknown }>;
+  errors?: { type?: string; message?: unknown }[];
 }
 
 const isGraphQLPayload = (body: unknown): body is GraphQLPayload =>
@@ -67,43 +67,53 @@ function resolveEndpoint(
   allowInsecureHttp = false,
 ): { endpoint: string; allowedHost: string } {
   let originUrl: URL;
+
   try {
     originUrl = new URL(originInput);
   } catch {
     throw new ForgeError('request', `Invalid transport origin: ${originInput}`);
   }
+
   if (!['https:', 'http:'].includes(originUrl.protocol)) {
     throw new ForgeError('request', `Unsupported transport origin protocol: ${originUrl.protocol}`);
   }
+
   if (originUrl.protocol === 'http:' && !allowInsecureHttp && !isLoopbackHost(originUrl.hostname)) {
     throw new ForgeError(
       'auth',
       `Refused insecure http: transport origin "${originUrl.origin}" (use https: or set allowInsecureHttp: true)`,
     );
   }
+
   if (originUrl.username || originUrl.password) {
     throw new ForgeError('request', 'Transport origin must not contain embedded credentials');
   }
+
   const path = endpointPath ?? defaultPath;
   let endpointUrl: URL;
+
   try {
     endpointUrl = new URL(path, originUrl.origin);
   } catch {
     throw new ForgeError('request', `Invalid GraphQL endpoint path: ${path}`);
   }
+
   if (endpointUrl.origin !== originUrl.origin) {
     throw new ForgeError(
       'auth',
       `GraphQL endpoint "${path}" escapes bound origin "${originUrl.origin}"`,
     );
   }
+
   const originHost = originUrl.host.toLowerCase();
   const allowedHost = (hostOverride ?? defaultHostForOrigin?.(originHost) ?? originHost)
     .trim()
     .toLowerCase();
+
   if (!allowedHost) {
     throw new ForgeError('request', 'Transport allowed host must not be empty');
   }
+
   return { endpoint: endpointUrl.toString(), allowedHost };
 }
 
@@ -115,6 +125,7 @@ function classifyHttpError(
 ): ForgeError {
   const clean = message.trim() || `${forge} GraphQL request failed with HTTP ${status}`;
   const firstLine = clean.split('\n')[0];
+
   if (
     status === 429 ||
     headers?.get('x-ratelimit-remaining') === '0' ||
@@ -122,21 +133,26 @@ function classifyHttpError(
   ) {
     return new ForgeError('rate-limit', `${forge} rate limit reached`);
   }
+
   if (
     status === 401 ||
     /\b401\b|unauthori[sz]ed|bad credentials|invalid token|token.*expired|authenticate/i.test(clean)
   ) {
     return new ForgeError('auth', `${forge} authentication failed: ${firstLine}`);
   }
+
   if (status === 403) {
     return new ForgeError('auth', `${forge} authorization failed: ${firstLine}`);
   }
+
   return new ForgeError('request', firstLine);
 }
 
 async function readJsonSafely(response: Response): Promise<{ parsed?: unknown; text: string }> {
   const text = await response.text();
+
   if (!text) return { text: '' };
+
   try {
     return { parsed: JSON.parse(text), text };
   } catch {
@@ -147,6 +163,7 @@ async function readJsonSafely(response: Response): Promise<{ parsed?: unknown; t
 function extractMessage(value: unknown): string {
   if (typeof value === 'string') return value;
   if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+
   return '';
 }
 
@@ -162,22 +179,29 @@ function buildHeaders(
   token: string | undefined,
 ): Record<string, string> {
   const entries = new Map<string, [string, string]>();
+
   for (const [key, value] of Object.entries(customHeaders ?? {})) {
     const lower = key.toLowerCase();
+
     entries.set(lower, [CANONICAL_HEADERS[lower] ?? key, value]);
   }
+
   entries.set('accept', ['Accept', 'application/json']);
   entries.set('content-type', ['Content-Type', 'application/json']);
   if (!entries.has('user-agent')) {
     entries.set('user-agent', ['User-Agent', 'opencode-merge-readiness']);
   }
+
   if (token) {
     entries.set('authorization', ['Authorization', `Bearer ${token}`]);
   }
+
   const headers: Record<string, string> = {};
+
   for (const [key, value] of entries.values()) {
     headers[key] = value;
   }
+
   return headers;
 }
 
@@ -192,6 +216,7 @@ function createHttpTransport<Variables extends Record<string, string | number>>(
 
   return async (host, query, variables) => {
     const normalizedHost = host.trim().toLowerCase();
+
     if (normalizedHost !== allowedHost) {
       throw new ForgeError(
         'auth',
@@ -202,6 +227,7 @@ function createHttpTransport<Variables extends Record<string, string | number>>(
     const headers = buildHeaders(options.headers, options.token);
 
     let response: Response;
+
     try {
       response = await fetchImpl(endpoint, {
         method: 'POST',
@@ -213,11 +239,13 @@ function createHttpTransport<Variables extends Record<string, string | number>>(
     } catch (error) {
       if (error instanceof ForgeError) throw error;
       const detail = error instanceof Error ? error.message : String(error);
+
       throw new ForgeError('request', `${forge} GraphQL network request failed: ${detail}`);
     }
 
     if (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400)) {
       const statusLabel = response.type === 'opaqueredirect' ? 'opaque' : String(response.status);
+
       throw new ForgeError(
         'request',
         `Refused HTTP ${statusLabel} redirect from ${forge} GraphQL endpoint`,
@@ -234,6 +262,7 @@ function createHttpTransport<Variables extends Record<string, string | number>>(
           ? extractMessage((parsed as { message?: unknown }).message)
           : '';
       const errorMessage = payloadError || parsedMessage || text;
+
       throw classifyHttpError(forge, response.status, errorMessage, response.headers);
     }
 
@@ -244,8 +273,10 @@ function createHttpTransport<Variables extends Record<string, string | number>>(
     const errors = (payload.errors ?? []).filter((error) =>
       ignoreNotFound ? error.type !== 'NOT_FOUND' : true,
     );
+
     if (errors.length > 0) {
       const message = extractMessage(errors[0]?.message) || `Unknown ${forge} GraphQL error`;
+
       throw classifyHttpError(forge, response.status, message, response.headers);
     }
 
@@ -268,6 +299,7 @@ export function createGitLabHttpTransport(
     undefined,
     options.allowInsecureHttp,
   );
+
   return createHttpTransport<GitLabVariables>('GitLab', options, endpoint, allowedHost, false);
 }
 
@@ -291,5 +323,6 @@ export function createGitHubHttpTransport(
     (originHost) => (originHost === 'api.github.com' ? 'github.com' : originHost),
     options.allowInsecureHttp,
   );
+
   return createHttpTransport<GitHubVariables>('GitHub', options, endpoint, allowedHost, true);
 }

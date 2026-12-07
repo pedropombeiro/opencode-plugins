@@ -7,6 +7,7 @@ import plugin from './index.ts';
 import type { Result } from './db.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'session-finder-index-'));
+
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 type Tool = {
@@ -49,6 +50,7 @@ const sessions: Record<
 function database() {
   const path = join(dir, 'opencode.db');
   const db = new Database(path);
+
   db.run(
     'CREATE TABLE session_v2 (id text, project_id text, parent_id text, directory text, ' +
       'title text, time_created integer, time_updated integer, time_archived integer)',
@@ -74,6 +76,7 @@ function database() {
       JSON.stringify({ text: 'needle' }),
     ]);
   }
+
   db.close();
   return path;
 }
@@ -90,6 +93,7 @@ async function setup() {
     session: {
       get: async ({ sessionID }: { sessionID: string }) => {
         const session = sessions[sessionID];
+
         if (!session) throw new Error('not found');
         return session;
       },
@@ -102,7 +106,7 @@ async function setup() {
             emit: async (name: string, data: Record<string, unknown>) => {
               emitted.push({ name, data });
               queueMicrotask(() =>
-                handlers['handled']!(
+                handlers['handled'](
                   { requestID: data['requestID'], action: 'tab' },
                   { signal: new AbortController().signal },
                 ),
@@ -120,6 +124,7 @@ async function setup() {
       },
     },
   };
+
   await plugin.setup(ctx as never);
   return { tools, handlers: () => handlers, emitted };
 }
@@ -133,25 +138,28 @@ test('search_sessions excludes the calling session', async () => {
   const { tools } = await setup();
   const output = await tools.get('search_sessions')!.execute({ query: 'needle' }, context());
   const result = JSON.parse(output.content) as Result;
+
   expect(result.sessions.map((session) => session.id)).toEqual(['ses_target']);
-  expect(result.sessions[0]!.same_project).toBe(true);
+  expect(result.sessions[0].same_project).toBe(true);
 });
 
 test('the search RPC method serves the palette', async () => {
   const { handlers } = await setup();
-  const result = (await handlers()['search']!(
+  const result = (await handlers()['search'](
     { query: 'needle', sessionID: 'ses_target' },
     { signal: new AbortController().signal },
   )) as Result;
-  expect(result.sessions.map((session) => session.id)).toEqual(['ses_current']);
-  expect(result.sessions[0]!.matches).toHaveLength(1);
 
-  const titles = (await handlers()['search']!(
+  expect(result.sessions.map((session) => session.id)).toEqual(['ses_current']);
+  expect(result.sessions[0].matches).toHaveLength(1);
+
+  const titles = (await handlers()['search'](
     { query: 'ses_target', titles: true },
     { signal: new AbortController().signal },
   )) as Result;
+
   expect(titles.sessions.map((session) => session.id)).toEqual(['ses_target']);
-  expect(titles.sessions[0]!.matches[0]!.source).toBe('title');
+  expect(titles.sessions[0].matches[0].source).toBe('title');
 });
 
 test('open_session asks the terminal to open the target and reports the action', async () => {
@@ -159,6 +167,7 @@ test('open_session asks the terminal to open the target and reports the action',
   const output = await tools
     .get('open_session')!
     .execute({ session_id: 'ses_child', close_source: true }, context());
+
   expect(emitted).toEqual([
     {
       name: 'requested',
@@ -177,6 +186,7 @@ test('open_session asks the terminal to open the target and reports the action',
 test('open_session rejects sessions of other projects and unknown sessions', async () => {
   const { tools } = await setup();
   const open = tools.get('open_session')!;
+
   await expect(open.execute({ session_id: 'ses_other' }, context())).rejects.toThrow(
     'belongs to another project',
   );

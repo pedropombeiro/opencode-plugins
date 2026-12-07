@@ -49,6 +49,7 @@ describe('reconcileTitle', () => {
   test('keeps the managed prefix whole, so it can be removed later', () => {
     const prefix = '[!101, !102, !103, +3]';
     const title = reconcileTitle(`Review ${'x'.repeat(120)}`, prefix);
+
     expect(title).toHaveLength(100);
     expect(title.startsWith(`${prefix} Review`)).toBe(true);
     expect(reconcileTitle(title, undefined, prefix).startsWith('Review')).toBe(true);
@@ -63,6 +64,7 @@ describe('reconcileTitle', () => {
 
   test('truncates titles to 100 characters', () => {
     const result = reconcileTitle('x'.repeat(120), '[#1, #2]');
+
     expect(result).toHaveLength(100);
     expect(result.startsWith('[#1, #2] ')).toBe(true);
   });

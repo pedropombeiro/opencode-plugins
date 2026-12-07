@@ -25,6 +25,7 @@ describe('review automation in a worktree', () => {
           throw new PromptRefused('Session archived');
         },
       });
+
       expect(await f.automation.selectAutomatic(item)).toBe(true);
       await f.settled();
       expect(f.record()).toMatchObject({ state: 'failed', reason: 'Session archived' });
@@ -35,10 +36,12 @@ describe('review automation in a worktree', () => {
 
   test('runs a batch whose checkout is elsewhere in a linked session, for its owner', async () => {
     const f = worktreeFixture();
+
     expect(await f.automation.selectAutomatic(item)).toBe(true);
     await f.settled();
     expect(f.submitted).toHaveLength(1);
     const [record] = f.submitted;
+
     expect(record.placement).toBe('environment');
     expect(record.execution).toMatchObject({
       stage: 'submitting',
@@ -62,7 +65,7 @@ describe('review automation in a worktree', () => {
       execution: 'environment' as const,
     };
     const other = { ...rule, reviewers: ['alice'], allowedModels: ['gitlab/other'] };
-    const read: Array<string[] | undefined> = [];
+    const read: (string[] | undefined)[] = [];
     const f = worktreeFixture({
       rules: [listing, other],
       validate: async (_item, automatic) => ({
@@ -74,6 +77,7 @@ describe('review automation in a worktree', () => {
         return [{ ...finding, reviewer: 'gitlabduo' }];
       },
     });
+
     expect(await f.automation.selectAutomatic(item)).toBe(true);
     await f.settled();
     expect(read).toEqual([['gitlabduo'], ['gitlabduo']]);
@@ -91,6 +95,7 @@ describe('review automation in a worktree', () => {
         throw new Ineligible('The checkout does not match the PR/MR source project and branch');
       },
     });
+
     expect(await f.automation.selectAutomatic(item)).toBe(false);
     expect(f.record()).toMatchObject({ state: 'skipped' });
     expect(f.submitted).toEqual([]);
@@ -102,6 +107,7 @@ describe('review automation in a worktree', () => {
         throw new Ineligible('The head commit is not available');
       },
     });
+
     expect(await f.automation.selectAutomatic(item)).toBe(true);
     await f.settled();
     expect(f.submitted).toEqual([]);
@@ -121,6 +127,7 @@ describe('review automation in a worktree', () => {
         throw new EnvironmentUncertain('Creation cannot be confirmed');
       },
     });
+
     expect(await f.automation.selectAutomatic(item)).toBe(true);
     await f.settled();
     expect(f.record()).toMatchObject({ state: 'failed', reason: 'Creation cannot be confirmed' });
@@ -137,6 +144,7 @@ describe('review automation in a worktree', () => {
       placement: 'environment',
       execution: { ...linked, stage: 'provisioning', state: {} },
     };
+
     f.records.set(record.batch, structuredClone(record));
     f.automation.restore([record]);
     await f.settled();
@@ -160,6 +168,7 @@ describe('review automation in a worktree', () => {
       placement: 'environment',
       execution: linked,
     };
+
     f.records.set(record.batch, structuredClone(record));
     f.automation.restore([record]);
     await f.settled();
@@ -177,6 +186,7 @@ describe('review automation in a worktree', () => {
       placement: 'environment',
       execution: linked,
     };
+
     f.records.set(record.batch, record);
     f.host.environments!.default = 'other';
     f.automation.restore([record]);
@@ -195,11 +205,13 @@ describe('review automation in a worktree', () => {
       placement: 'environment',
       execution: { ...linked, stage: 'provisioning', state: { resource: 'box:123' } },
     };
+
     f.records.set(record.batch, record);
     f.host.environments!.default = 'other';
     f.host.environments!.providers[0].recover = async () => {
       throw new Error('Provisioning unresolved');
     };
+
     f.automation.restore([record]);
     await f.settled();
     expect(f.record()).toMatchObject({ state: 'failed', execution: { provider: 'fixture' } });
@@ -215,6 +227,7 @@ describe('review automation in a worktree', () => {
       const f = worktreeFixture();
       const seeded = await f.seed('running');
       const record: AutomationRecord = { ...seeded, execution };
+
       f.records.set(record.batch, record);
       f.automation.restore([record]);
       await f.settled();
@@ -229,23 +242,29 @@ describe('review automation in a worktree', () => {
   test('a provider can monitor opaque identities without local session access', async () => {
     const f = worktreeFixture();
     const provider = f.host.environments!.providers[0];
+
     provider.wait = async (record) => {
       expect(record.execution!.state).toEqual(linked.state);
     };
+
     provider.exists = async () => true;
     provider.outcome = async () => 'completed';
     provider.submit = async (record) => {
       f.records.set(record.batch, { ...record, startedAt: 100 });
     };
+
     f.host.wait = async () => {
       throw new Error('Local wait must not run');
     };
+
     f.host.submit = async () => {
       throw new Error('Local submission must not run');
     };
+
     f.host.outcome = async () => {
       throw new Error('Local transcript must not be read');
     };
+
     expect(await f.automation.selectAutomatic(item)).toBe(true);
     await f.settled();
     expect(f.record().state).toBe('completed');
@@ -262,6 +281,7 @@ describe('review automation in a worktree', () => {
     const f = worktreeFixture({
       submit: async (record) => void structuredClone(record),
     });
+
     expect(await f.automation.selectAutomatic(item)).toBe(true);
     await f.settled();
     expect(f.record()).toMatchObject({ state: 'failed' });
@@ -276,8 +296,10 @@ describe('review automation in a worktree', () => {
       outcome: async () => 'running',
     });
     const seeded = await f.seed('running');
+
     f.records.set(seeded.batch, { ...seeded, placement: 'environment', execution: linked });
     const other = { ...item, sessionID: 'two' };
+
     await expect(f.automation.act(other)).rejects.toThrow('still running in its linked session');
     expect(f.record().state).toBe('running');
     expect(f.claim()).toBeDefined();
@@ -289,8 +311,10 @@ describe('review automation in a worktree', () => {
       outcome: async () => 'completed',
     });
     const seeded = await f.seed('running');
+
     f.records.set(seeded.batch, { ...seeded, placement: 'environment', execution: linked });
     const other = { ...item, sessionID: 'two' };
+
     await f.automation.act(other, true);
     await f.settled();
     // The ended turn was recorded, which freed the PR/MR for the new attempt.
@@ -303,8 +327,10 @@ describe('review automation in a worktree', () => {
       outcome: async () => 'unknown',
     });
     const seeded = await f.seed('running');
+
     f.records.set(seeded.batch, { ...seeded, placement: 'environment', execution: linked });
     const other = { ...item, sessionID: 'two' };
+
     await expect(f.automation.act(other)).rejects.toThrow('Use explicit retry');
     expect(f.record()).toMatchObject({ state: 'failed', attempt: 1 });
     expect(f.record().reason).toContain('uncertain');
@@ -317,6 +343,7 @@ describe('review automation in a worktree', () => {
   test("records the end of the linked session's turn, not the owner's", async () => {
     const f = worktreeFixture();
     const seeded = await f.seed('running');
+
     f.records.set(seeded.batch, {
       ...seeded,
       startedAt: 50,
@@ -334,6 +361,7 @@ describe('review automation in a worktree', () => {
       // The owning session runs a long task on another branch.
       wait: (sessionID) => (sessionID === 'one' ? new Promise<void>(() => {}) : Promise.resolve()),
     });
+
     await f.automation.act(item);
     await f.settled();
     expect(f.submitted).toHaveLength(1);
@@ -351,6 +379,7 @@ describe('review automation in a worktree', () => {
   test('a manual action in the owning session still waits for it', async () => {
     const waited: string[] = [];
     const f = fixture({ wait: async (sessionID) => void waited.push(sessionID) });
+
     await f.automation.act(item);
     await f.settled();
     expect(waited[0]).toBe('one');
@@ -378,6 +407,7 @@ describe('review automation in a worktree', () => {
     });
     const first = failure('f1', 100);
     const batch = automationBatch(first);
+
     type Step = 'worktree' | 'session' | 'verification';
 
     // Investigates `first`, running `during` at each step of the preparation.
@@ -400,6 +430,7 @@ describe('review automation in a worktree', () => {
         },
         verifyExecution: async () => void (await during('verification', f)),
       });
+
       f.setItems([first]);
       return f;
     }
@@ -409,9 +440,11 @@ describe('review automation in a worktree', () => {
         const second = failure('f2', 200);
         const f = preparing(async (at, f) => {
           if (at !== step) return;
+
           f.setItems([second]);
           expect(await f.automation.selectAutomatic(second)).toBe(true);
         });
+
         expect(await f.automation.selectAutomatic(first)).toBe(true);
         await f.settled();
         expect(f.submitted).toHaveLength(1);
@@ -427,18 +460,21 @@ describe('review automation in a worktree', () => {
         ended: (stored) => ({ ...stored, state: 'failed', reason: 'Canceled' }),
         replaced: (stored) => ({ ...stored, messageID: 'another', attempt: 2 }),
       };
+
       for (const change of Object.values(changes)) {
         let changed: AutomationRecord | undefined;
         const f = preparing((at, f) => {
           if (at !== 'session') return;
+
           changed = change(f.records.get(batch)!);
           f.records.set(batch, structuredClone(changed));
         });
+
         expect(await f.automation.selectAutomatic(first)).toBe(true);
         await f.settled();
         expect(f.submitted).toEqual([]);
         // The other writer's record stays as it stored it.
-        expect(f.records.get(batch)).toEqual(changed!);
+        expect(f.records.get(batch)).toEqual(changed);
       }
     });
   });

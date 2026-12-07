@@ -60,6 +60,7 @@ function record() {
       calls.push(`error:${id}`);
     },
   });
+
   return { tracker, calls, details };
 }
 

@@ -12,7 +12,6 @@ import {
   toOptions,
   withTitleMatches,
   type Alert,
-  type PromptRequest,
 } from './present.ts';
 import { openRequested } from './route.ts';
 import { SessionSearchRpc, type OpenRequest, type SearchRequest } from './rpc.ts';
@@ -34,11 +33,13 @@ export default {
         (sessionID ? context.data.session.get(sessionID)?.location.directory : undefined) ??
         context.location?.directory ??
         context.data.location.default().directory;
+
       return { sessionID, directory };
     }
 
     function failed(error: unknown) {
       const reason = errorMessage(error);
+
       toast({ title: 'Session search failed', message: reason, variant: 'error' });
     }
 
@@ -57,14 +58,17 @@ export default {
       let preview: Result | undefined;
       const close = () => {
         if (!open) return;
+
         open = false;
         stop();
         context.ui.dialog.clear();
       };
+
       lifetime.signal.addEventListener('abort', close, { once: true });
       void titles.then(
         (found) => {
           if (!open || complete || !found.sessions.length) return;
+
           preview = found;
           setKept(found.sessions.length);
           setResult(found);
@@ -75,12 +79,14 @@ export default {
         .then(
           (found) => {
             if (!open) return;
+
             complete = true;
             setResult(preview ? withTitleMatches(found, preview) : found);
             setSearching(false);
           },
           (error) => {
             if (!open) return;
+
             failed(error);
             setFailure(true);
             setSearching(false);
@@ -92,6 +98,7 @@ export default {
         ? (value: string) => context.ui.format.path(value)
         : undefined;
       let id: string | undefined;
+
       try {
         id = await context.ui.dialog.select<string>({
           get title() {
@@ -112,16 +119,19 @@ export default {
             {
               bind: 'ctrl+s',
               title: 'Summarize here',
-              onTrigger: async (value: string) => {
-                const session = find(value);
-                if (!session) return;
-                context.ui.dialog.clear();
-                toast(
-                  await summarize(query, session, context.ui.router.current(), (request) =>
-                    context.client.session.prompt(request as PromptRequest),
-                  ),
-                );
-              },
+              onTrigger: (value: string) =>
+                void (async () => {
+                  const session = find(value);
+
+                  if (!session) return;
+
+                  context.ui.dialog.clear();
+                  toast(
+                    await summarize(query, session, context.ui.router.current(), (request) =>
+                      context.client.session.prompt(request),
+                    ),
+                  );
+                })(),
             },
           ],
         });
@@ -130,11 +140,15 @@ export default {
         open = false;
         stop();
       }
+
       const session = id ? find(id) : undefined;
+
       if (!session) return undefined;
+
       const project = session.project_id
         ? context.data.project?.get(session.project_id)
         : undefined;
+
       return openSession(context.ui, session, project);
     }
 
@@ -147,6 +161,7 @@ export default {
             placeholder: 'Keyword or sentence',
           })
         )?.trim();
+
       if (!query) return;
 
       const { sessionID, directory } = location();
@@ -169,13 +184,17 @@ export default {
       const full = search(request);
       const titles = search({ ...request, titles: true });
       let alert: Alert | undefined;
+
       try {
         alert = await choose(query, titles, full);
       } finally {
         cancel.abort();
       }
+
       if (!alert || lifetime.signal.aborted) return;
+
       const dismiss = () => context.ui.dialog.clear();
+
       lifetime.signal.addEventListener('abort', dismiss, { once: true });
       try {
         await context.ui.dialog.alert(alert);
@@ -208,8 +227,11 @@ export default {
     const stopEvents = rpc.events.on('requested', (event) => {
       const request = event.data as unknown as OpenRequest;
       const action = openRequested(context.ui, request);
+
       if (!action) return;
+
       const target = event.location ?? context.location ?? context.data.location.default();
+
       void rpc
         .handled({ requestID: request.requestID, action }, { location: target })
         .catch(() => {});

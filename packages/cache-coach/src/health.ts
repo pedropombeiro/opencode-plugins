@@ -169,11 +169,13 @@ function summarize(samples: readonly Sample[]): Window {
   let read = 0;
   let input = 0;
   let written = 0;
+
   for (const sample of samples) {
     read += sample.read;
     input += sample.input;
     written += sample.write;
   }
+
   return { share: input > 0 ? read / input : 0, input, written, requests: samples.length };
 }
 
@@ -191,11 +193,13 @@ export function createHealth(
 
   function sessionOf(sessionID: string): SessionState {
     let state = sessions.get(sessionID);
+
     if (state) {
       sessions.delete(sessionID);
       sessions.set(sessionID, state);
       return state;
     }
+
     state = {
       reset: false,
       seen: new Set(),
@@ -205,48 +209,61 @@ export function createHealth(
     sessions.set(sessionID, state);
     while (sessions.size > thresholds.sessions) {
       const oldest = sessions.keys().next().value;
+
       if (oldest === undefined) break;
       sessions.delete(oldest);
     }
+
     return state;
   }
 
   function see(state: SessionState, stepID: string): boolean {
     if (state.seen.has(stepID)) return false;
+
     state.seen.add(stepID);
     if (state.seen.size > thresholds.seen) {
       const oldest = state.seen.values().next().value;
+
       if (oldest !== undefined) state.seen.delete(oldest);
     }
+
     return true;
   }
 
   function trackOf(state: SessionState, key: string): Track {
     let track = state.tracks.get(key);
+
     if (!track) {
       track = { telemetry: false, assumed: false, recent: [], history: [], incidents: 0 };
       state.tracks.set(key, track);
     }
+
     return track;
   }
 
   function baselineOf(track: Track): number | undefined {
     if (track.history.length < thresholds.baselineRequests) return undefined;
+
     const { share } = summarize(track.history);
+
     return share >= thresholds.baselineShare ? share : undefined;
   }
 
   function record(track: Track, sample: Sample) {
     track.recent.push(sample);
     if (track.recent.length <= thresholds.missRequests) return;
+
     const left = track.recent.shift();
+
     if (!left || track.incident) return;
+
     track.history.push(left);
     if (track.history.length > thresholds.history) track.history.shift();
   }
 
   function account(incident: Incident, sample: Sample) {
     const { record, totals } = incident;
+
     record.requests += 1;
     record.lost += sample.lost;
     if (sample.extra !== undefined) record.extra = (record.extra ?? 0) + sample.extra;
@@ -254,13 +271,17 @@ export function createHealth(
       totals.lost += sample.lost;
       if (sample.extra !== undefined) totals.extra = (totals.extra ?? 0) + sample.extra;
     }
+
     const share = sample.input > 0 ? sample.read / sample.input : 0;
+
     if (share >= thresholds.regressionShare) return;
+
     if (share < thresholds.fullShare) incident.full += 1;
     else {
       incident.partial += 1;
       incident.partialRead += share;
     }
+
     record.pattern = incident.partial > incident.full ? 'partial' : 'full';
     if (record.pattern === 'partial') record.partialShare = incident.partialRead / incident.partial;
     else delete record.partialShare;
@@ -268,6 +289,7 @@ export function createHealth(
 
   function close(incident: Incident) {
     if (!incident.record.open) return;
+
     incident.record.open = false;
     if (!incident.assumed) incident.totals.open -= 1;
   }
@@ -279,14 +301,19 @@ export function createHealth(
     opened: number,
   ): Finding | undefined {
     if (track.recent.length < thresholds.missRequests) return undefined;
+
     const window = summarize(track.recent);
+
     if (window.input < thresholds.missInput) return undefined;
+
     const baseline = baselineOf(track);
     const regressed =
       baseline !== undefined &&
       window.share < thresholds.regressionShare &&
       baseline - window.share >= thresholds.regressionDrop;
+
     if (!regressed && window.share >= thresholds.missShare) return undefined;
+
     track.incidents += 1;
     const assumed = !track.telemetry;
     const record: IncidentRecord = {
@@ -313,11 +340,13 @@ export function createHealth(
       partialRead: 0,
       ...(regressed ? { baseline } : {}),
     };
+
     if (assumed) state.totals.assumed += 1;
     else {
       state.totals.incidents += 1;
       state.totals.open += 1;
     }
+
     for (const sample of track.recent) account(incident, sample);
     track.incident = incident;
     state.last = record;
@@ -334,7 +363,9 @@ export function createHealth(
 
   function recover(key: string, track: Track, sample: Sample): Finding | undefined {
     const incident = track.incident;
+
     if (!incident) return undefined;
+
     account(incident, sample);
     incident.since.push(sample);
     if (incident.since.length > thresholds.recoveryRequests) incident.since.shift();
@@ -343,6 +374,7 @@ export function createHealth(
       thresholds.recoveryShare,
       (incident.baseline ?? 0) - thresholds.recoveryMargin,
     );
+
     if (incident.since.length >= thresholds.recoveryRequests && window.share >= target) {
       track.incident = undefined;
       track.recent = [];
@@ -356,11 +388,15 @@ export function createHealth(
         record: { ...incident.record },
       };
     }
+
     const share = sample.input > 0 ? sample.read / sample.input : 0;
+
     if (share >= thresholds.regressionShare) return undefined;
+
     incident.after += 1;
     if (incident.assumed || incident.record.notified) return undefined;
     if (incident.after < thresholds.persistRequests) return undefined;
+
     incident.record.notified = true;
     return {
       type: 'persistent',
@@ -378,31 +414,45 @@ export function createHealth(
     const fresh = tokens.input + write;
     const lost = Math.min(fresh, Math.max(0, (track.prompt ?? 0) - read));
     const sample: Sample = { read, write, input: read + fresh, lost };
+
     if (!price || fresh === 0) return sample;
+
     const paid = (write * price.write + tokens.input * price.input) / fresh;
+
     return { ...sample, extra: usd(lost, Math.max(0, paid - price.read)) };
   }
 
   function observe(input: Observation): Finding | undefined {
     const { tokens } = input;
     const parts = [tokens.input, tokens.cache.read, tokens.cache.write];
+
     if (!parts.every(valid)) return skip('invalid');
+
     const state = sessionOf(input.sessionID);
+
     if (!see(state, input.stepID)) return skip('duplicate');
+
     const prompt = promptTokens(tokens);
+
     if (prompt === 0) return skip('empty');
+
     const key = contextKey(input.model, input.agent);
     const track = trackOf(state, key);
+
     if (track.last !== undefined && input.started < track.last) return skip('late');
+
     const reported = tokens.cache.read + tokens.cache.write > 0;
+
     if (reported && !track.telemetry && track.incident?.assumed) {
       close(track.incident);
       track.incident = undefined;
       track.recent = [];
     }
+
     if (reported) track.telemetry = true;
     track.assumed = !track.telemetry && input.cachePriced;
     const previous = track.prompt;
+
     track.prompt = prompt;
     const switched = state.current !== key;
     const continuous =
@@ -410,6 +460,7 @@ export function createHealth(
       !state.reset &&
       track.last !== undefined &&
       input.started - track.last <= input.ttl;
+
     state.current = key;
     state.reset = false;
     track.last = input.started;
@@ -418,22 +469,28 @@ export function createHealth(
       if (track.incident) track.incident.since = [];
       return skip('reset');
     }
+
     if (!track.telemetry && !input.cachePriced) return skip('telemetry');
     if (prompt < thresholds.minPrompt) return skip('small');
+
     trace('eligible');
     const sample = sampleOf({ ...track, prompt: previous }, tokens, input.price);
+
     if (track.incident) {
       track.recent.push(sample);
       if (track.recent.length > thresholds.missRequests) track.recent.shift();
       return recover(key, track, sample);
     }
+
     record(track, sample);
     return detect(key, state, track, input.started);
   }
 
   function compacted(sessionID: string) {
     const state = sessions.get(sessionID);
+
     if (!state) return;
+
     state.reset = true;
     for (const track of state.tracks.values()) {
       track.recent = [];
@@ -446,7 +503,9 @@ export function createHealth(
 
   function summary(sessionID: string): Summary {
     const state = sessions.get(sessionID);
+
     if (!state) return { incidents: 0, open: 0, lost: 0, assumed: 0 };
+
     return { ...state.totals, ...(state.last ? { last: { ...state.last } } : {}) };
   }
 
@@ -456,7 +515,9 @@ export function createHealth(
     agent?: string,
   ): Status {
     const track = sessions.get(sessionID)?.tracks.get(contextKey(model, agent));
+
     if (!track || (!track.telemetry && !track.assumed)) return { kind: 'unknown' };
+
     if (track.incident)
       return {
         kind: 'low',
@@ -466,7 +527,9 @@ export function createHealth(
             : summarize(track.recent),
         ...(track.incident.baseline === undefined ? {} : { baseline: track.incident.baseline }),
       };
+
     if (track.recent.length < thresholds.missRequests) return { kind: 'waiting' };
+
     return { kind: 'ok', window: summarize(track.recent) };
   }
 

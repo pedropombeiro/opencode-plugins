@@ -28,7 +28,7 @@ declare const shape: unique symbol;
 
 export type Query<Data> = string & { readonly [shape]?: Data };
 
-export const query = <Data>(text: string): Query<Data> => text as Query<Data>;
+export const query = <Data>(text: string): Query<Data> => text;
 
 export type TypedTransport<Variables> = <Data>(
   host: string,
@@ -64,18 +64,24 @@ export async function discussionPages<T>(
   const nodes: T[] = [];
   const cursors = new Set<string>();
   let after: string | undefined;
+
   for (let page = 0; page < limit; page++) {
     const result = await read(after);
+
     if (!result) break;
     nodes.push(...result.nodes);
     const info = result.pageInfo;
+
     if (!info) break;
     if (!info.hasNextPage) return { nodes, complete: true };
+
     const cursor = info.endCursor;
+
     if (!cursor || cursors.has(cursor)) break;
     cursors.add(cursor);
     after = cursor;
   }
+
   return { nodes, complete: false };
 }
 
@@ -104,7 +110,7 @@ export interface MergeReadinessSource<Request extends ReviewRequest = ReviewRequ
 
 interface GitLabDiscussionPage {
   pageInfo: { hasNextPage: boolean; endCursor: string | null };
-  nodes: Array<{ resolvable: boolean; resolved: boolean }>;
+  nodes: { resolvable: boolean; resolved: boolean }[];
 }
 
 interface GitLabConnectionPage<T> {
@@ -123,7 +129,7 @@ interface ApprovalRuleNode {
   type: string | null;
   approvalsRequired: number | null;
   approved: boolean | null;
-  eligibleApprovers: Array<{ username: string; type: string; bot: boolean }> | null;
+  eligibleApprovers: { username: string; type: string; bot: boolean }[] | null;
 }
 
 interface GitLabReviewerNode {
@@ -168,13 +174,13 @@ interface MergeRequestNode {
     detailedStatus: { label: string | null } | null;
     jobs?: {
       pageInfo?: { hasNextPage: boolean } | null;
-      nodes: Array<{
+      nodes: {
         id?: string | null;
         name: string | null;
         allowFailure: boolean;
         webPath: string | null;
         stage: { name: string | null } | null;
-      }>;
+      }[];
     } | null;
   } | null;
   discussions: GitLabDiscussionPage;
@@ -251,7 +257,7 @@ const mergeRequestFields = (includeApprovedAt: boolean, includeExtendedStatus: b
   discussions(first: ${GITLAB_PAGE_SIZE}) { ${GITLAB_DISCUSSIONS} }
 `;
 
-type Projects<T> = { [alias: `p${number}`]: T | null | undefined };
+type Projects<T> = Record<`p${number}`, T | null | undefined>;
 
 export function mergeRequestsQuery(
   projectCount: number,
@@ -269,6 +275,7 @@ export function mergeRequestsQuery(
         mergeRequests(sourceBranches: [$branch], state: opened, first: 20) { nodes { ${fields} } }
       }`,
   ).join('\n');
+
   return query(`query($branch: String!, ${variables}) {\n${projects}\n}`);
 }
 
@@ -286,6 +293,7 @@ export function mergeRequestQuery(
     (_, index) =>
       `p${index}: project(fullPath: $p${index}) { mergeRequest(iid: $iid) { ${fields} } }`,
   ).join('\n');
+
   return query(`query($iid: String!, ${variables}) {\n${projects}\n}`);
 }
 
@@ -376,15 +384,19 @@ const isMissingApprovedAt = (error: unknown) =>
 
 export function classifyGitLabError(message: string, code: number): ForgeError {
   const text = message.trim().replace(/^glab:\s*/, '') || `glab exited with code ${code}`;
+
   if (/ENOENT|command not found/i.test(text))
     return new ForgeError('missing-glab', 'glab is not installed');
+
   if (
     /\b401\b|unauthori[sz]ed|not logged in|authenticate|invalid token|token.*expired/i.test(text)
   ) {
     return new ForgeError('auth', 'GitLab authentication failed. Run `glab auth status`.');
   }
+
   if (/\b429\b|rate limit|too many requests/i.test(text))
     return new ForgeError('rate-limit', 'GitLab rate limit reached');
+
   return new ForgeError('request', text.split('\n')[0]);
 }
 
@@ -408,6 +420,7 @@ function requiredFailures(host: string, nodes: FailedJobPage['nodes']): FailedJo
 
 function gitlabFailedJobs(host: string, pipeline: NonNullable<MergeRequestNode['headPipeline']>) {
   if (!pipeline.id || !pipeline.jobs) return {};
+
   return {
     id: pipeline.id,
     failedJobs: requiredFailures(host, pipeline.jobs.nodes),
@@ -426,11 +439,14 @@ function mergeReviewerEntry(found: ReviewerApproval[], entry: ReviewerApproval) 
       ? existing.id === entry.id
       : existing.username.toLowerCase() === lower && (!entry.id || !existing.id),
   );
+
   if (index < 0) {
     found.push(entry);
     return;
   }
+
   const existing = found[index];
+
   found[index] = {
     ...existing,
     ...entry,
@@ -449,14 +465,18 @@ function normalizeGitLabApprovers(
 ): ReviewerApproval[] {
   const byId = new Map<string, GitLabReviewerNode>();
   const byUsername = new Map<string, GitLabReviewerNode>();
+
   for (const reviewer of reviewers) {
     if (reviewer.id) byId.set(reviewer.id, reviewer);
     if (reviewer.username) byUsername.set(reviewer.username.toLowerCase(), reviewer);
   }
+
   const inactiveReview = (reviewer?: GitLabReviewerNode) => {
     const state = reviewer?.mergeRequestInteraction?.reviewState;
+
     return !!state && state !== 'APPROVED';
   };
+
   const found: ReviewerApproval[] = [];
 
   for (const reviewer of reviewers) {
@@ -464,11 +484,14 @@ function normalizeGitLabApprovers(
     const approving =
       interaction?.reviewState === 'APPROVED' ||
       (!interaction?.reviewState && interaction?.approved === true);
+
     if (!approving) continue;
     const duo = isGitLabDuo(reviewer, reviewer.username, reviewer.bot);
     const username = reviewer.username ?? (duo ? 'GitLabDuo' : undefined);
+
     if (!username) continue;
     const bot = reviewer.bot === true || duo;
+
     mergeReviewerEntry(found, {
       ...(reviewer.id ? { id: reviewer.id } : {}),
       username,
@@ -482,6 +505,7 @@ function normalizeGitLabApprovers(
     const matched =
       (approver.id ? byId.get(approver.id) : undefined) ??
       (approver.username ? byUsername.get(approver.username.toLowerCase()) : undefined);
+
     if (inactiveReview(matched)) continue;
     const duo = isGitLabDuo(
       matched,
@@ -489,8 +513,10 @@ function normalizeGitLabApprovers(
       approver.bot ?? matched?.bot,
     );
     const username = approver.username ?? matched?.username ?? (duo ? 'GitLabDuo' : undefined);
+
     if (!username) continue;
     const bot = approver.bot === true || matched?.bot === true || duo;
+
     mergeReviewerEntry(found, {
       ...(approver.id || matched?.id ? { id: approver.id ?? matched?.id ?? undefined } : {}),
       username,
@@ -513,19 +539,24 @@ function normalizeGitLabChangeRequesters(
 
   for (const reviewer of reviewers) {
     const state = reviewer.mergeRequestInteraction?.reviewState;
+
     if (!state) {
       allStatesKnown = false;
       continue;
     }
+
     if (state !== 'REQUESTED_CHANGES') continue;
     anyRequested = true;
     const duo = isGitLabDuo(reviewer, reviewer.username, reviewer.bot);
     const username = reviewer.username ?? (duo ? 'GitLabDuo' : undefined);
+
     if (!username) {
       allRequestersIdentified = false;
       continue;
     }
+
     const bot = reviewer.bot === true || duo;
+
     mergeReviewerEntry(found, {
       ...(reviewer.id ? { id: reviewer.id } : {}),
       username,
@@ -536,6 +567,7 @@ function normalizeGitLabChangeRequesters(
 
   const allComplete = complete && allStatesKnown && allRequestersIdentified;
   let changesRequested: boolean | undefined;
+
   if (anyRequested) changesRequested = true;
   else if (complete && allStatesKnown) changesRequested = false;
 
@@ -567,6 +599,7 @@ export function createGitLabSource(
     if (unsupportedApprovedAt.has(host)) {
       return graphql(host, build(false), variables);
     }
+
     try {
       return await graphql(host, build(true), variables);
     } catch (error) {
@@ -583,7 +616,9 @@ export function createGitLabSource(
   ): Promise<T> {
     const run = (extended: boolean) =>
       queryWithApprovedAt(host, (approvedAt) => build(approvedAt, extended), variables);
+
     if (unsupportedExtendedStatus.has(host)) return run(false);
+
     try {
       return await run(true);
     } catch (error) {
@@ -595,6 +630,7 @@ export function createGitLabSource(
 
   async function discussionRequirement(host: string, node: MergeRequestNode) {
     if (node.detailedMergeStatus === 'DISCUSSIONS_NOT_RESOLVED') return true;
+
     const data = await graphql(
       host,
       query<{ project?: { onlyAllowMergeIfAllDiscussionsAreResolved?: boolean } }>(
@@ -602,6 +638,7 @@ export function createGitLabSource(
       ),
       { project: node.targetProject.fullPath },
     ).catch(() => undefined);
+
     return data?.project?.onlyAllowMergeIfAllDiscussionsAreResolved ?? undefined;
   }
 
@@ -609,6 +646,7 @@ export function createGitLabSource(
     let count = countUnresolved(node.discussions);
     let page = node.discussions.pageInfo;
     let pages = 1;
+
     while (page.hasNextPage && page.endCursor && pages < MAX_DISCUSSION_PAGES) {
       const data = await graphql(host, DISCUSSIONS_QUERY, {
         project: node.targetProject.fullPath,
@@ -616,20 +654,24 @@ export function createGitLabSource(
         after: page.endCursor,
       });
       const next = data.project?.mergeRequest?.discussions;
+
       if (!next) break;
       count += countUnresolved(next);
       page = next.pageInfo;
       pages++;
     }
+
     return { count, complete: !page.hasNextPage };
   }
 
   async function allReviewers(host: string, node: MergeRequestNode) {
     if (!node.reviewers?.pageInfo)
       return { nodes: [...(node.reviewers?.nodes ?? [])], complete: false };
+
     const nodes = [...node.reviewers.nodes];
     let page: { hasNextPage: boolean; endCursor?: string | null } = node.reviewers.pageInfo;
     let pages = 1;
+
     while (page.hasNextPage && page.endCursor && pages < MAX_DISCUSSION_PAGES) {
       const data = await queryWithApprovedAt(
         host,
@@ -641,20 +683,25 @@ export function createGitLabSource(
         },
       );
       const next = data.project?.mergeRequest?.reviewers;
+
       if (!next?.pageInfo) return { nodes, complete: false };
+
       nodes.push(...next.nodes);
       page = next.pageInfo;
       pages++;
     }
+
     return { nodes, complete: !page.hasNextPage };
   }
 
   async function allApprovedBy(host: string, node: MergeRequestNode) {
     if (!node.approvedBy?.pageInfo)
       return { nodes: [...(node.approvedBy?.nodes ?? [])], complete: false };
+
     const nodes = [...node.approvedBy.nodes];
     let page: { hasNextPage: boolean; endCursor?: string | null } = node.approvedBy.pageInfo;
     let pages = 1;
+
     while (page.hasNextPage && page.endCursor && pages < MAX_DISCUSSION_PAGES) {
       const data = await graphql(host, APPROVED_BY_QUERY, {
         project: node.targetProject.fullPath,
@@ -662,11 +709,14 @@ export function createGitLabSource(
         after: page.endCursor,
       });
       const next = data.project?.mergeRequest?.approvedBy;
+
       if (!next?.pageInfo) return { nodes, complete: false };
+
       nodes.push(...next.nodes);
       page = next.pageInfo;
       pages++;
     }
+
     return { nodes, complete: !page.hasNextPage };
   }
 
@@ -704,6 +754,7 @@ export function createGitLabSource(
     const missingRules = (node.approvalState?.rules ?? []).flatMap((rule) => {
       if (rule.approvalsRequired == null || rule.approvalsRequired <= 0 || rule.approved !== false)
         return [];
+
       const eligible = (rule.eligibleApprovers ?? []).filter(
         ({ username, bot }) => !bot && !approvedNames.has(username.toLowerCase()),
       );
@@ -718,6 +769,7 @@ export function createGitLabSource(
             Number(humanNames.has(b.toLowerCase())) - Number(humanNames.has(a.toLowerCase())),
         );
       const candidates = humans.length ? humans : eligible;
+
       return [
         {
           name: rule.name ?? 'Unnamed approval rule',
@@ -780,6 +832,7 @@ export function createGitLabSource(
         reviewersPage.nodes.find((reviewer) => reviewer.type === 'DUO_CODE_REVIEW_BOT')
           ?.mergeRequestInteraction?.reviewState ?? undefined,
     };
+
     if (autoMergeCandidate(request) === true && request.headSha) {
       const data = await graphql(
         host,
@@ -802,6 +855,7 @@ export function createGitLabSource(
         { project: request.targetProject, iid: request.iid },
       ).catch(() => undefined);
       const live = data?.project?.mergeRequest;
+
       if (
         live?.diffHeadSha === request.headSha &&
         live.autoMergeEnabled === false &&
@@ -810,6 +864,7 @@ export function createGitLabSource(
         if (typeof live.userPermissions?.canMerge === 'boolean') {
           request.canMerge = live.userPermissions.canMerge;
         }
+
         if (live.userPermissions?.canMerge === false) request.autoMergeAvailable = false;
         else if (
           live.userPermissions?.canMerge === true &&
@@ -818,6 +873,7 @@ export function createGitLabSource(
           request.autoMergeAvailable = live.availableAutoMergeStrategies.length > 0;
       }
     }
+
     return request;
   }
 
@@ -826,6 +882,7 @@ export function createGitLabSource(
     { id, anchor }: Pick<UnresolvedDiscussion, 'id' | 'anchor'>,
   ): Promise<UnresolvedDiscussion | 'resolved' | undefined> {
     if (!anchor) return undefined;
+
     let resolved = false;
     let owned = false;
     const replies = await discussionPages(10, async (after) => {
@@ -835,6 +892,7 @@ export function createGitLabSource(
       });
       const thread = data.note?.discussion;
       const owner = thread?.noteable?.webUrl && parseGitLabUrl(thread.noteable.webUrl);
+
       owned = Boolean(
         thread?.id === id &&
         owner &&
@@ -843,19 +901,24 @@ export function createGitLabSource(
         owner.iid === ref.iid,
       );
       if (!owned || !thread) return undefined;
+
       resolved = thread.resolved;
       return resolved || !thread.resolvable ? undefined : thread.notes;
     });
+
     if (!owned) return undefined;
     if (resolved) return 'resolved' as const;
+
     const notes: DiscussionNoteItem[] = [];
     let incomplete = !replies.complete;
+
     for (const note of replies.nodes) {
       if (note.system) continue;
       if (!note.id || !note.author?.username || typeof note.body !== 'string') {
         incomplete = true;
         continue;
       }
+
       notes.push({
         id: note.id.slice(note.id.lastIndexOf('/') + 1),
         url: note.url ?? undefined,
@@ -868,6 +931,7 @@ export function createGitLabSource(
         line: note.position?.newLine ?? note.position?.oldLine ?? undefined,
       });
     }
+
     return {
       id,
       anchor,
@@ -886,19 +950,23 @@ export function createGitLabSource(
         iid: ref.iid,
         ...(after ? { after } : {}),
       });
+
       return data.project?.mergeRequest?.discussions;
     });
     const discussions: UnresolvedDiscussion[] = [];
     const candidates = list.nodes.filter(
       ({ id, resolvable, resolved }) => id && resolvable && !resolved,
     );
+
     for (const node of candidates.slice(0, MAX_REVIEW_THREADS)) {
       const noteID = node.notes?.nodes[0]?.id?.match(/^gid:\/\/gitlab\/\w+\/(\d+)$/)?.[1];
       const anchor = noteID ? `gid://gitlab/Note/${noteID}` : undefined;
       const thread = await discussion(ref, { id: node.id, anchor }).catch(() => undefined);
+
       if (thread !== 'resolved')
         discussions.push(thread ?? { id: node.id, notes: [], incomplete: true });
     }
+
     return { complete: list.complete && candidates.length <= MAX_REVIEW_THREADS, discussions };
   }
 
@@ -907,18 +975,23 @@ export function createGitLabSource(
     iid: string,
   ): Promise<GitLabMergeRequest | undefined> {
     if (projects.length === 0) return undefined;
+
     const host = projects[0].host;
     const variables: GitLabVariables = { iid };
+
     projects.forEach((project, index) => (variables[`p${index}`] = project.path));
     const data = await queryStatus(
       host,
       (approvedAt, extended) => mergeRequestQuery(projects.length, approvedAt, extended),
       variables,
     );
+
     for (let index = 0; index < projects.length; index++) {
       const node = data[`p${index}`]?.mergeRequest;
+
       if (node) return normalize(host, node);
     }
+
     return undefined;
   }
 
@@ -928,7 +1001,9 @@ export function createGitLabSource(
     sourceBranch: string,
   ): Promise<GitLabMergeRequest[]> {
     if (targets.length === 0) return [];
+
     const variables: GitLabVariables = { branch: sourceBranch };
+
     targets.forEach((target, index) => (variables[`p${index}`] = target.path));
     const data = await queryStatus(
       source.host,
@@ -939,11 +1014,13 @@ export function createGitLabSource(
     const sourcePath = source.path.toLowerCase();
     const seen = new Set<string>();
     const nodes: MergeRequestNode[] = [];
+
     targets.forEach((_, index) => {
       for (const node of data[`p${index}`]?.mergeRequests?.nodes ?? []) {
         // Another project's branch with the same name must not match this repo's MR.
         if (node.sourceProject?.fullPath.toLowerCase() !== sourcePath) continue;
         const key = `${node.targetProject.fullPath}!${node.iid}`;
+
         if (seen.has(key)) continue;
         seen.add(key);
         nodes.push(node);
@@ -951,13 +1028,16 @@ export function createGitLabSource(
     });
 
     const requests = await Promise.all(nodes.map((node) => normalize(source.host, node)));
+
     return requests.sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
   }
 
   async function viewer(host: string): Promise<ViewerIdentity | undefined> {
     const data = await graphql(host, GITLAB_VIEWER_QUERY, {});
     const user = data.currentUser;
+
     if (!user?.id && !user?.username) return undefined;
+
     return {
       ...(user.id ? { id: user.id } : {}),
       ...(user.username ? { username: user.username } : {}),
@@ -1029,21 +1109,23 @@ interface PullNode {
     requestedReviewer?: { __typename?: string; login?: string; name?: string; id?: string } | null;
   }>;
   latestReviews?: {
-    nodes?: Array<ReviewSummaryNode | null> | null;
+    nodes?: (ReviewSummaryNode | null)[] | null;
   } | null;
   latestOpinionatedReviews?: GitHubConnection<ReviewSummaryNode | null> | null;
   copilotReviews?: {
-    nodes?: Array<{
-      id: string;
-      state: string;
-      comments: { totalCount: number };
-      author?: { __typename?: string; id?: string; login?: string } | null;
-    } | null> | null;
+    nodes?:
+      | ({
+          id: string;
+          state: string;
+          comments: { totalCount: number };
+          author?: { __typename?: string; id?: string; login?: string } | null;
+        } | null)[]
+      | null;
   } | null;
   commits: {
-    nodes: Array<{
+    nodes: {
       commit: { statusCheckRollup?: { contexts: GitHubConnection<GitHubCheck> } | null };
-    }>;
+    }[];
   };
 }
 
@@ -1080,12 +1162,16 @@ const GITHUB_VIEWER_QUERY = query<{
 
 export function classifyGitHubError(message: string, code: number): ForgeError {
   const text = message.trim() || `gh exited with code ${code}`;
+
   if (/ENOENT|command not found/i.test(text))
     return new ForgeError('missing-gh', 'gh is not installed');
+
   if (/401|unauthori[sz]ed|authenticate|not logged|token.*expired/i.test(text))
     return new ForgeError('auth', 'GitHub authentication failed. Run `gh auth status`.');
+
   if (/429|rate limit|too many requests/i.test(text))
     return new ForgeError('rate-limit', 'GitHub rate limit reached');
+
   return new ForgeError('request', text.split('\n')[0]);
 }
 
@@ -1123,16 +1209,21 @@ export function checks(
   id?: string,
 ): Pipeline {
   const latest = new Map<string, GitHubCheck>();
+
   for (const node of nodes) {
     const time = checkTime(node);
     const key = checkKey(node);
+
     if (!key || !Number.isFinite(time)) continue;
     const previous = latest.get(key);
+
     if (!previous || newerCheck(node, previous)) latest.set(key, node);
   }
+
   nodes = nodes.filter((node) => {
     const key = checkKey(node);
     const replacement = key && latest.get(key);
+
     return !replacement || !newerCheck(replacement, node);
   });
   const count = (value: number) => `${value} check${value === 1 ? '' : 's'}`;
@@ -1152,6 +1243,7 @@ export function checks(
         failedJobs: failing.flatMap((node) => {
           const name = node.name ?? node.context;
           const link = node.detailsUrl ?? node.targetUrl;
+
           return name
             ? [{ ...(node.id ? { id: node.id } : {}), name, ...(link ? { url: link } : {}) }]
             : [];
@@ -1167,6 +1259,7 @@ export function checks(
       ? !CHECK_CONCLUSIONS.includes(node.conclusion ?? '')
       : !node.status && !CHECK_STATES.includes(node.state ?? ''),
   );
+
   if (failed)
     return {
       status: 'FAILED',
@@ -1180,6 +1273,7 @@ export function checks(
       ...run,
       running: pending > 0,
     };
+
   if (pending || !complete || unknown)
     return {
       status: 'PENDING',
@@ -1189,7 +1283,9 @@ export function checks(
       url,
       ...run,
     };
+
   if (cancelled || stale) return { status: 'CANCELLED', label: stopped.join(', '), url, ...run };
+
   const label = [
     ['SUCCESS', 'passed'],
     ['SKIPPED', 'skipped'],
@@ -1197,9 +1293,11 @@ export function checks(
   ]
     .flatMap(([result, text]) => {
       const total = nodes.filter((node) => (node.conclusion ?? node.state) === result).length;
+
       return total ? [`${count(total)} ${text}`] : [];
     })
     .join(', ');
+
   return { status: 'SUCCESS', label: label || '0 checks', url, ...run };
 }
 
@@ -1218,7 +1316,9 @@ function copilotReview(node: PullNode): CopilotReview | undefined {
     isCopilotBot(request.requestedReviewer),
   );
   const latest = node.copilotReviews?.nodes?.find((review) => review);
+
   if (!requested && !latest) return undefined;
+
   return {
     requested,
     reviewID: latest?.id,
@@ -1233,18 +1333,24 @@ function pendingReviewer(reviewers: PullNode['reviewRequests']) {
   const pendingTypedLogins = new Set<string>();
   const typedLoginKey = (typename: string | undefined, login: string) =>
     `${typename ?? 'Unknown'}:${botUsername(login, typename).toLowerCase()}`;
+
   for (const request of reviewers.nodes) {
     const reviewer = request.requestedReviewer;
+
     if (reviewer?.id) pendingIDs.add(reviewer.id);
     if (reviewer?.login) {
       const key = typedLoginKey(reviewer.__typename, reviewer.login);
+
       pendingTypedLogins.add(key);
       if (!reviewer.id) pendingWithoutID.add(key);
     }
   }
+
   return (id: string | undefined, typename: string | undefined, login: string) => {
     const key = typedLoginKey(typename, login);
+
     if (id) return pendingIDs.has(id) || pendingWithoutID.has(key);
+
     return pendingTypedLogins.has(key);
   };
 }
@@ -1259,10 +1365,12 @@ function normalizeGitHubApprovers(
   const add = (entry: ReviewerApproval) => {
     const key = `${entry.bot ? 'bot' : 'user'}:${entry.username.toLowerCase()}`;
     const existing = found.get(key);
+
     if (!existing) {
       found.set(key, entry);
       return;
     }
+
     found.set(key, {
       ...existing,
       ...entry,
@@ -1278,10 +1386,12 @@ function normalizeGitHubApprovers(
   for (const review of opinionated) {
     if (review?.state !== 'APPROVED' || !review.author?.login) continue;
     const { id, login, __typename } = review.author;
+
     if (isPending(id, __typename, login)) continue;
     const bot = __typename === 'Bot';
     const automated = bot && isCopilotReviewer(login);
     const username = automated ? COPILOT_AUTHOR : botUsername(login, __typename);
+
     add({
       ...(id ? { id } : {}),
       username,
@@ -1293,6 +1403,7 @@ function normalizeGitHubApprovers(
 
   const latestCopilot = node.copilotReviews?.nodes?.find((review) => review);
   const copilotPending = reviewers.nodes.some((request) => isCopilotBot(request.requestedReviewer));
+
   if (
     latestCopilot?.state === 'APPROVED' &&
     isCopilotBot(latestCopilot.author) &&
@@ -1320,23 +1431,28 @@ function changeRequests(
   if (!reviewers.pageInfo || reviewers.pageInfo.hasNextPage) {
     return { changeRequestersComplete: false };
   }
+
   const pending = pendingReviewer(reviewers);
   const ids: string[] = [];
   const found = new Map<string, ChangeRequester>();
   let complete = opinionated.complete;
+
   for (const review of opinionated.nodes) {
     if (review?.state !== 'CHANGES_REQUESTED') continue;
     const author = review.author;
+
     if (!author?.login || !review.id) {
       complete = false;
       continue;
     }
+
     if (pending(author.id, author.__typename, author.login)) continue;
     ids.push(review.id);
     const bot = author.__typename === 'Bot';
     const automated = bot && isCopilotReviewer(author.login);
     const username = automated ? COPILOT_AUTHOR : botUsername(author.login, author.__typename);
     const key = author.id ? `id:${author.id}` : `${bot ? 'bot' : 'user'}:${username.toLowerCase()}`;
+
     found.set(key, {
       ...(author.id ? { id: author.id } : {}),
       username,
@@ -1345,6 +1461,7 @@ function changeRequests(
       reviewID: review.id,
     });
   }
+
   if (ids.length) {
     return {
       changesRequested: true,
@@ -1353,6 +1470,7 @@ function changeRequests(
       changeRequestersComplete: complete,
     };
   }
+
   return complete
     ? { changesRequested: false, changeRequesters: [], changeRequestersComplete: true }
     : { changeRequestersComplete: false };
@@ -1377,6 +1495,7 @@ export function createGitHubSource(
     if (unsupportedAutoMerge.has(host)) {
       return graphql(host, build(false), variables);
     }
+
     try {
       return await graphql(host, build(true), variables);
     } catch (error) {
@@ -1388,6 +1507,7 @@ export function createGitHubSource(
 
   async function discussionRequirement(host: string, node: PullNode) {
     const [owner, repo] = node.baseRepository.nameWithOwner.split('/');
+
     type Rule = {
       type: string;
       repositoryRuleset?: { enforcement: string } | null;
@@ -1395,6 +1515,7 @@ export function createGitHubSource(
     };
     let after: string | undefined;
     let unknown = false;
+
     for (let page = 0; page < GITHUB_MAX_PAGES; page++) {
       const response = await graphql(
         host,
@@ -1419,21 +1540,32 @@ export function createGitHubSource(
         { owner, repo, branch: `refs/heads/${node.baseRefName}`, ...(after ? { after } : {}) },
       ).catch(() => undefined);
       const ref = response?.repository?.ref;
+
       if (ref?.branchProtectionRule?.requiresConversationResolution) return true;
+
       const rules = ref?.rules;
+
       if (!rules?.pageInfo) return undefined;
+
       for (const rule of rules.nodes) {
         if (rule.type !== 'PULL_REQUEST') continue;
         const required = rule.parameters?.requiredReviewThreadResolution;
         const enforcement = rule.repositoryRuleset?.enforcement;
+
         if (enforcement === 'ACTIVE' && required === true) return true;
+
         if (!enforcement || required === undefined) unknown = true;
       }
+
       if (!rules.pageInfo.hasNextPage) return unknown ? undefined : false;
+
       const cursor = rules.pageInfo.endCursor;
+
       if (!cursor || cursor === after) return undefined;
+
       after = cursor;
     }
+
     return undefined;
   }
 
@@ -1441,6 +1573,7 @@ export function createGitHubSource(
     const [owner, repo] = node.baseRepository.nameWithOwner.split('/');
     const items = [...node.reviewThreads.nodes];
     let page = node.reviewThreads.pageInfo;
+
     for (let count = 1; page?.hasNextPage && page.endCursor && count < GITHUB_MAX_PAGES; count++) {
       const data = await graphql(
         host,
@@ -1457,10 +1590,12 @@ export function createGitHubSource(
         { owner, repo, number: node.number, after: page.endCursor },
       );
       const next = data.repository?.pullRequest?.reviewThreads;
+
       if (!next) break;
       items.push(...next.nodes);
       page = next.pageInfo;
     }
+
     return {
       unresolved: items.filter((thread) => !thread.isResolved).length,
       complete: !page?.hasNextPage,
@@ -1472,6 +1607,7 @@ export function createGitHubSource(
     const rollup = node.commits.nodes[0]?.commit.statusCheckRollup?.contexts;
     const items = [...(rollup?.nodes ?? [])];
     let cursor = rollup?.pageInfo;
+
     for (
       let count = 1;
       cursor?.hasNextPage && cursor.endCursor && count < GITHUB_MAX_PAGES;
@@ -1492,20 +1628,24 @@ export function createGitHubSource(
         { owner, repo, oid: node.headRefOid, after: cursor.endCursor },
       );
       const next = data.repository?.object?.statusCheckRollup?.contexts;
+
       if (!next) break;
       items.push(...next.nodes);
       cursor = next.pageInfo;
     }
+
     return { nodes: items, complete: !cursor?.hasNextPage };
   }
 
   async function reviewers(host: string, node: PullNode): Promise<PullNode['reviewRequests']> {
     const nodes = [...node.reviewRequests.nodes];
     let reviewerPage = node.reviewRequests.pageInfo;
+
     for (let count = 1; reviewerPage?.hasNextPage && count < GITHUB_MAX_PAGES; count++) {
       if (!reviewerPage.endCursor) {
         return { nodes, pageInfo: { hasNextPage: true } };
       }
+
       const [owner, repo] = node.baseRepository.nameWithOwner.split('/');
       const data = await graphql(
         host,
@@ -1524,18 +1664,23 @@ export function createGitHubSource(
         { owner, repo, number: node.number, after: reviewerPage.endCursor },
       );
       const next = data.repository?.pullRequest?.reviewRequests;
+
       if (!next) return { nodes, pageInfo: { hasNextPage: true } };
+
       nodes.push(...next.nodes);
       reviewerPage = next.pageInfo;
     }
+
     return { nodes, pageInfo: reviewerPage };
   }
 
   async function opinionatedReviews(host: string, node: PullNode) {
     if (!node.latestOpinionatedReviews?.pageInfo)
       return { nodes: [...(node.latestOpinionatedReviews?.nodes ?? [])], complete: false };
+
     const nodes = [...node.latestOpinionatedReviews.nodes];
     let page: { hasNextPage: boolean; endCursor?: string } = node.latestOpinionatedReviews.pageInfo;
+
     for (let count = 1; page.hasNextPage && page.endCursor && count < GITHUB_MAX_PAGES; count++) {
       const [owner, repo] = node.baseRepository.nameWithOwner.split('/');
       const data = await graphql(
@@ -1559,10 +1704,13 @@ export function createGitHubSource(
         { owner, repo, number: node.number, after: page.endCursor },
       );
       const next = data.repository?.pullRequest?.latestOpinionatedReviews;
+
       if (!next?.pageInfo) return { nodes, complete: false };
+
       nodes.push(...next.nodes);
       page = next.pageInfo;
     }
+
     return { nodes, complete: !page.hasNextPage };
   }
 
@@ -1576,15 +1724,21 @@ export function createGitHubSource(
     const changes = changeRequests(reviewerList, opinionated);
     const awaitingReviewers = reviewerList.nodes.flatMap((request) => {
       const reviewer = request.requestedReviewer;
+
       if (reviewer?.__typename === 'Bot') return [];
+
       const name = reviewer?.login || reviewer?.name;
+
       return name ? [name] : [];
     });
     const pendingHumanReviewers = reviewerList.nodes.flatMap((request) => {
       const reviewer = request.requestedReviewer;
+
       if (reviewer?.__typename !== 'User' || !reviewer.login) return [];
+
       return [{ ...(reviewer.id ? { id: reviewer.id } : {}), username: reviewer.login }];
     });
+
     return {
       forge: 'github',
       iid: String(node.number),
@@ -1681,6 +1835,7 @@ export function createGitHubSource(
       );
       const candidate = data.node;
       const owner = candidate?.pullRequest && parseGitHubUrl(candidate.pullRequest.url);
+
       if (
         !candidate ||
         candidate.id !== id ||
@@ -1692,15 +1847,20 @@ export function createGitHubSource(
         thread = undefined;
         return undefined;
       }
+
       thread = candidate;
       return thread.isResolved ? undefined : thread.comments;
     });
+
     if (!thread) return undefined;
     if (thread.isResolved) return 'resolved' as const;
+
     const notes: DiscussionNoteItem[] = [];
     let incomplete = !replies.complete;
+
     for (const comment of replies.nodes) {
       const author = comment.author;
+
       if (
         !comment.id ||
         comment.isMinimized ||
@@ -1710,6 +1870,7 @@ export function createGitHubSource(
         incomplete = true;
         continue;
       }
+
       notes.push({
         id: comment.id,
         url: comment.url,
@@ -1722,6 +1883,7 @@ export function createGitHubSource(
         line: thread.line ?? undefined,
       });
     }
+
     return {
       id,
       notes,
@@ -1735,7 +1897,9 @@ export function createGitHubSource(
   ): Promise<{ complete: boolean; discussions: UnresolvedDiscussion[] } | undefined> {
     const [owner, repo] = ref.project.split('/');
     const number = Number(ref.iid);
+
     if (!owner || !repo || !Number.isInteger(number) || number < 1) return undefined;
+
     const list = await discussionPages(GITHUB_MAX_PAGES, async (after) => {
       const data = await graphql(
         ref.host,
@@ -1759,14 +1923,18 @@ export function createGitHubSource(
         ),
         { owner, repo, number, ...(after ? { after } : {}) },
       );
+
       return data.repository?.pullRequest?.reviewThreads;
     });
     const discussions: UnresolvedDiscussion[] = [];
     const candidates = list.nodes.filter(({ id, isResolved }) => id && !isResolved);
+
     for (const { id } of candidates.slice(0, MAX_REVIEW_THREADS)) {
       const thread = await discussion(ref, { id }).catch(() => undefined);
+
       if (thread !== 'resolved') discussions.push(thread ?? { id, notes: [], incomplete: true });
     }
+
     return { complete: list.complete && candidates.length <= MAX_REVIEW_THREADS, discussions };
   }
 
@@ -1787,8 +1955,10 @@ export function createGitHubSource(
         { owner, repo, number: Number(number) },
       );
       const node = data.repository?.pullRequest;
+
       if (node) return normalize(project.host, node);
     }
+
     return undefined;
   }
 
@@ -1798,10 +1968,12 @@ export function createGitHubSource(
     sourceBranch: string,
   ): Promise<GitHubPullRequest[]> {
     const found = new Map<string, GitHubPullRequest>();
+
     for (const target of targets) {
       const [owner, repo] = target.path.split('/');
       let after: string | undefined;
       let complete = false;
+
       for (let page = 0; page < GITHUB_MAX_PAGES; page++) {
         const data = await queryPull(
           target.host,
@@ -1815,6 +1987,7 @@ export function createGitHubSource(
           { owner, repo, branch: sourceBranch, ...(after ? { after } : {}) },
         );
         const pulls = data.repository?.pullRequests;
+
         if (!pulls) throw new ForgeError('request', 'GitHub repository unavailable');
         for (const node of pulls.nodes) {
           // A fork's branch with the same name must not match this repo's PR.
@@ -1822,23 +1995,29 @@ export function createGitHubSource(
             continue;
           if (!found.has(node.url)) found.set(node.url, await normalize(target.host, node));
         }
+
         if (!pulls.pageInfo?.hasNextPage) {
           complete = true;
           break;
         }
+
         after = pulls.pageInfo.endCursor;
         if (!after) break;
       }
+
       if (!complete)
         throw new ForgeError('request', 'GitHub PR discovery exceeded its pagination limit');
     }
+
     return [...found.values()].sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
   }
 
   async function viewer(host: string): Promise<ViewerIdentity | undefined> {
     const data = await graphql(host, GITHUB_VIEWER_QUERY, {});
     const user = data.viewer;
+
     if (!user?.id && !user?.login) return undefined;
+
     return {
       ...(user.id ? { id: user.id } : {}),
       ...(user.login ? { username: user.login } : {}),

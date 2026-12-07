@@ -32,6 +32,7 @@ export default {
   id: 'opencode-vent',
   async setup(ctx) {
     const options = resolveOptions(ctx.options);
+
     if (Object.keys(options.destinations).length === 0) {
       return;
     }
@@ -41,6 +42,7 @@ export default {
 
     async function ownsSession(sessionID: string): Promise<boolean> {
       const session = await ctx.session.get({ sessionID });
+
       return session.location.directory === ctx.location.directory;
     }
 
@@ -62,9 +64,11 @@ export default {
           const directory = session.location.directory;
 
           let branch: string | undefined;
+
           try {
             const vcs = await ctx.vcs.get({ location: session.location });
             const current = vcs.data?.branch?.current;
+
             branch = current && current !== 'HEAD' ? current : undefined;
           } catch {
             branch = undefined;
@@ -80,6 +84,7 @@ export default {
             appVersion: ctx.app.version,
             host,
           });
+
           return { content: formatVentResult(result) };
         },
       });
@@ -90,10 +95,13 @@ export default {
         input: buildSessionTitleInputSchema(),
         execute: async (input, { sessionID }) => {
           const raw = (input as { title?: unknown }).title;
+
           if (typeof raw !== 'string' || !raw.trim()) {
             throw new Error('Provide a `title` string for the session.');
           }
+
           const title = raw.replace(/\s+/g, ' ').trim();
+
           await ctx.session.update({ sessionID, title });
           return { content: `Session title: ${title}` };
         },
@@ -103,6 +111,7 @@ export default {
     const contextHook = await ctx.session.hook('context', async (event) => {
       try {
         if (!(await ownsSession(event.sessionID))) return;
+
         event.system.push({ type: 'text', text: VENT_GUIDANCE });
       } catch {
         // Ignore session lookup errors during context assembly

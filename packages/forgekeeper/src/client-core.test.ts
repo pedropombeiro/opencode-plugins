@@ -10,7 +10,7 @@ import { deferred, flush } from './testing';
 import type { InboxState } from './feedback-inbox';
 
 function fakeRpc() {
-  const calls: Array<{ method: string; input: unknown; directory: string }> = [];
+  const calls: { method: string; input: unknown; directory: string }[] = [];
   const listeners = new Map<string, (event: { data: unknown }) => void>();
   const stopped: string[] = [];
   const method =
@@ -19,6 +19,7 @@ function fakeRpc() {
       calls.push({ method: name, input, directory: options.location.directory });
       return result;
     };
+
   const rpc = {
     watch: method('watch', { enabled: true, statuses: {} }),
     refresh: method('refresh', { enabled: true, snapshot: { loading: false } }),
@@ -31,6 +32,7 @@ function fakeRpc() {
       },
     },
   } as unknown as ForgeRpcClient;
+
   return { rpc, calls, listeners, stopped };
 }
 
@@ -40,6 +42,7 @@ describe('client connection', () => {
     const second = fakeRpc();
     const live = createLiveStatus({ clientID: 'gui', onChange: () => {} });
     const place = { directory: '/repo', key: 'one' };
+
     live.show(place);
     live.connect(first.rpc);
     await flush();
@@ -67,6 +70,7 @@ describe('client connection', () => {
   test('restores hidden leases without making them visible', async () => {
     const { rpc, calls } = fakeRpc();
     const live = createLiveStatus({ clientID: 'gui', onChange: () => {} });
+
     live.show({ directory: '/old', key: 'one' });
     live.show({ directory: '/new', key: 'one' });
     live.hide({ directory: '/new', key: 'one' });
@@ -81,6 +85,7 @@ describe('client connection', () => {
     const { rpc, calls, listeners, stopped } = fakeRpc();
     let changes = 0;
     const connection = connectStatus(rpc, { clientID: 'gui', onChange: () => changes++ });
+
     connection.client.show({ directory: '/repo', key: 'one' });
     await flush();
     expect(calls[0]).toEqual({
@@ -102,6 +107,7 @@ describe('client connection', () => {
 
   test("reads a checkout's inbox from its own server instance", async () => {
     const { rpc, calls } = fakeRpc();
+
     expect(await loadFeedback(rpc, '/repo')).toEqual({ items: [], paused: true });
     expect(calls).toEqual([{ method: 'feedback', input: {}, directory: '/repo' }]);
   });
@@ -115,12 +121,14 @@ describe('feedback loading', () => {
     const state = { items: [], paused: true };
     const loader = createFeedbackLoader({
       load: async () => {
+        // eslint-disable-next-line @typescript-eslint/only-throw-error -- simulates OpenCode RPC failure object
         if (++attempts === 1) throw { type: 'rpc.internal', message: 'offline' };
         return state;
       },
       changed: (_directory, value) => states.push(value),
       failed: (_directory, error) => errors.push(error),
     });
+
     expect(await loader.reload('/repo')).toBeUndefined();
     expect(loader.has('/repo')).toBe(true);
     expect(errors).toEqual(['offline']);
@@ -136,6 +144,7 @@ describe('feedback loading', () => {
     const state = { items: [], paused: false };
     const loader = createFeedbackLoader({
       load: async () => {
+        // eslint-disable-next-line @typescript-eslint/only-throw-error -- simulates OpenCode RPC failure object
         if (++attempts <= 2) throw unavailable;
         return state;
       },
@@ -143,6 +152,7 @@ describe('feedback loading', () => {
       failed: (_directory, error) => errors.push(error),
       wait: async () => {},
     });
+
     expect(await loader.reload('/repo')).toEqual(state);
     expect(attempts).toBe(3);
     expect(states).toEqual([state]);
@@ -155,12 +165,14 @@ describe('feedback loading', () => {
     const loader = createFeedbackLoader({
       load: async () => {
         attempts++;
+        // eslint-disable-next-line @typescript-eslint/only-throw-error -- simulates OpenCode RPC failure object
         throw { type: 'rpc.unavailable', message: 'RPC is unavailable: forgekeeper' };
       },
       changed: () => {},
       failed: (_directory, error) => errors.push(error),
       wait: async () => {},
     });
+
     expect(await loader.reload('/repo')).toBeUndefined();
     expect(attempts).toBe(11);
     expect(errors).toEqual(['RPC is unavailable: forgekeeper']);
@@ -178,9 +190,11 @@ describe('feedback loading', () => {
       },
     });
     const first = loader.reload('/repo');
+
     loader.invalidate();
     const second = loader.refresh();
     const third = loader.reload('/repo');
+
     pending[2].resolve({ items: [], paused: true });
     await third;
     pending[1].resolve({ items: [], paused: false });

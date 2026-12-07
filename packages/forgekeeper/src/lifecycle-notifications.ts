@@ -43,6 +43,7 @@ const lifecycleKey = (sessionID: string, url: string) =>
 
 function splitFailures(ci: PipelineState, keys: readonly string[]) {
   const wanted = new Set(keys);
+
   return {
     fresh: ci.jobs.filter((job) => wanted.has(jobKey(job))),
     earlier: ci.jobs.filter((job) => !wanted.has(jobKey(job))),
@@ -57,8 +58,11 @@ function failureTitle(
   word: string,
 ) {
   const { fresh } = failures;
+
   if (!fresh.length) return `${reference}: its ${word} failed`;
+
   const what = fresh.length === 1 ? `job ${fresh[0].name} failed` : `${fresh.length} jobs failed`;
+
   return `${reference}: ${what} in its ${word}${ci.running ? ', which is still running' : ''}`;
 }
 
@@ -71,6 +75,7 @@ function failureDetails(ci: PipelineState, failures: ReturnType<typeof splitFail
   ];
   const more = listed.length - MAX_LISTED_JOBS;
   let unlistedNotice: string[] = [];
+
   if (failures.unlisted) {
     unlistedNotice = [
       'A job that is not allowed to fail failed the pipeline, but it is not among the failed jobs Forgekeeper reads.',
@@ -78,6 +83,7 @@ function failureDetails(ci: PipelineState, failures: ReturnType<typeof splitFail
   } else if (!ci.complete) {
     unlistedNotice = ['More jobs failed than Forgekeeper reads.'];
   }
+
   return [
     ...listed.slice(0, MAX_LISTED_JOBS),
     ...(more > 0 ? [`${more} more jobs failed.`] : []),
@@ -88,6 +94,7 @@ function failureDetails(ci: PipelineState, failures: ReturnType<typeof splitFail
 
 function mergeBlockedTitle(reference: string, event: LifecycleEvent): string {
   const blocker = event.blocker ?? 'threads';
+
   switch (blocker) {
     case 'threads':
       return event.autoMergeEnabled
@@ -107,17 +114,20 @@ function mergeBlockedTitle(reference: string, event: LifecycleEvent): string {
 function mergeBlockedDetails(event: LifecycleEvent): string[] {
   const details: string[] = [];
   const blocker = event.blocker ?? 'threads';
+
   if (event.autoMergeEnabled) details.push('Auto-merge is enabled.');
   switch (blocker) {
     case 'threads': {
       const count = event.unresolvedThreads ?? 1;
       const singular = count === 1 && event.threadsComplete !== false;
+
       details.push(
         `${count}${event.threadsComplete === false ? '+' : ''} unresolved thread${singular ? ' prevents' : 's prevent'} merging.`,
         'In /forge-feedback, select this merge-blocked item and choose Review blocking threads. Forgekeeper can resolve threads that need no further action.',
       );
       break;
     }
+
     case 'rebase':
       details.push('The branch must be rebased onto the target branch before merging.');
       break;
@@ -131,6 +141,7 @@ function mergeBlockedDetails(event: LifecycleEvent): string[] {
       details.push('Another merge request or blocker prevents merging.');
       break;
   }
+
   return details;
 }
 
@@ -164,10 +175,13 @@ function changeRequestedTitle(
   forge: FeedbackTarget | undefined,
 ): string {
   if (!requester) return `${reference}: a reviewer requested changes`;
+
   if (requester.automated) {
     const label = (forge ? traitsOf(forge).automatedReview?.name : undefined) ?? requester.username;
+
     return `${label} requested changes on ${reference}`;
   }
+
   return `@${requester.username} requested changes on ${reference}`;
 }
 
@@ -175,15 +189,19 @@ function supersedesLifecycleItem(item: FeedbackItem, entry: FeedbackItem): boole
   if (entry.sessionID !== item.sessionID || entry.url !== item.url || entry.kind !== item.kind) {
     return false;
   }
+
   switch (item.kind) {
     case 'ci-failed':
       return entry.pipeline === item.pipeline;
     case 'changes-requested':
       if (item.requesterID && entry.requesterID) return entry.requesterID === item.requesterID;
+
       if (item.reviewers?.length && entry.reviewers?.length) {
         const names = new Set(item.reviewers.map((name) => name.toLowerCase()));
+
         return entry.reviewers.some((name) => names.has(name.toLowerCase()));
       }
+
       return false;
     case 'merge-blocked':
     case 'ready-to-merge':
@@ -221,13 +239,16 @@ export function createLifecycleNotifications(
   async function fresh(url: string): Promise<ReviewRequest | undefined> {
     const ref = parseUrl(url);
     const forge = ref && deps.forges.forHost(ref.host, directory);
+
     if (!ref || !forge) return undefined;
+
     return forge.findByNumber([{ host: ref.host, path: ref.project }], ref.iid);
   }
 
   async function publish(item: FeedbackItem, supersedes?: (entry: FeedbackItem) => boolean) {
     await host.record(item, supersedes);
     const forge = parseReference(item.url)?.ref.forge;
+
     host.notice({
       sessionID: item.sessionID,
       title: item.title,
@@ -250,14 +271,17 @@ export function createLifecycleNotifications(
   function isMergeBlockedCurrent(record: LifecycleRecord, event: LifecycleEvent): boolean {
     if (record.state !== 'opened' || record.mergeBlocked === 'none') return false;
     if (event.blocker && record.mergeBlocked && record.mergeBlocked !== event.blocker) return false;
+
     return true;
   }
 
   function isReadyToMergeCurrent(record: LifecycleRecord, event: LifecycleEvent): boolean {
     if (record.state !== 'opened' || record.readyToMerge !== true) return false;
+
     if (event.readyMode && record.readyToMergeMode && record.readyToMergeMode !== event.readyMode) {
       return false;
     }
+
     return true;
   }
 
@@ -267,17 +291,24 @@ export function createLifecycleNotifications(
     records: readonly LifecycleRecord[],
   ): Promise<void> {
     const targets = await host.targets(record.sessionID, record.url);
+
     if (!targets) return;
+
     if (event.kind === 'conflict' && (record.state !== 'opened' || record.conflicts === false))
       return;
+
     if (event.kind === 'changes-requested') {
       if (record.state !== 'opened' || record.changesRequested === false) return;
+
       if (event.requester) {
         const key = changeRequesterKey(event.requester);
+
         if (record.changeRequesters !== undefined && !record.changeRequesters.includes(key)) {
           return;
         }
+
         const currentCycle = record.changeRequesterCycles?.[key];
+
         if (
           event.cycle !== undefined &&
           currentCycle !== undefined &&
@@ -286,6 +317,7 @@ export function createLifecycleNotifications(
           return;
         }
       }
+
       if (
         event.requester &&
         !event.requester.bot &&
@@ -294,14 +326,20 @@ export function createLifecycleNotifications(
         host.viewerID
       ) {
         const viewer = await host.viewerID(record.url);
+
         if (viewer && event.requester.id === viewer) return;
+
         const latest = await host.targets(record.sessionID, record.url);
+
         if (!latest) return;
       }
     }
+
     if (event.kind === 'merge-blocked' && !isMergeBlockedCurrent(record, event)) return;
     if (event.kind === 'ready-to-merge' && !isReadyToMergeCurrent(record, event)) return;
+
     const still = new Set(record.ci ? failureKeys(record.ci) : []);
+
     if (
       event.kind === 'ci-failed' &&
       (record.state !== 'opened' ||
@@ -309,6 +347,7 @@ export function createLifecycleNotifications(
         !(event.jobs ?? []).some((key) => still.has(key)))
     )
       return;
+
     const children = records.filter(
       (entry) =>
         entry.parent === record.url &&
@@ -316,6 +355,7 @@ export function createLifecycleNotifications(
         includesRequest(targets, entry.url),
     );
     let proposals: string[] = [];
+
     if (event.kind === 'merged' && children.length) {
       const lines = await proposeRetargets({
         parent: record,
@@ -324,14 +364,18 @@ export function createLifecycleNotifications(
         fetch: fresh,
       });
       const latest = await host.targets(record.sessionID, record.url);
+
       if (!latest) return;
+
       proposals = lines
         .filter((line) => includesRequest(latest, line.url))
         .map((line) => line.text);
     }
+
     const ci = event.kind === 'ci-failed' ? record.ci : undefined;
     const failures = ci && splitFailures(ci, event.jobs ?? []);
     let details: string[] = proposals;
+
     if (ci && failures) {
       details = failureDetails(ci, failures);
     } else if (event.kind === 'merge-blocked') {
@@ -339,6 +383,7 @@ export function createLifecycleNotifications(
     } else if (event.kind === 'ready-to-merge') {
       details = readyToMergeDetails(event);
     }
+
     const forge = feedbackTarget(record.url);
     const resolveTitle = (): string => {
       if (ci && failures) {
@@ -349,6 +394,7 @@ export function createLifecycleNotifications(
           forge ? traitsOf(forge).ci : 'pipeline',
         );
       }
+
       switch (event.kind) {
         case 'conflict':
           return `${record.reference} can no longer merge: it conflicts with ${record.targetBranch}`;
@@ -362,6 +408,7 @@ export function createLifecycleNotifications(
           return `${record.reference} merged into ${record.targetBranch}`;
       }
     };
+
     const title = resolveTitle();
     const item: FeedbackItem = {
       id: event.id,
@@ -387,6 +434,7 @@ export function createLifecycleNotifications(
       ...(event.delivery ? { delivery: event.delivery } : {}),
       at: event.detectedAt,
     };
+
     await publish(item, (entry) => supersedesLifecycleItem(item, entry));
   }
 
@@ -402,9 +450,11 @@ export function createLifecycleNotifications(
           const here = await Promise.all(
             [...new Set(waiting.map((record) => record.sessionID))].map(async (sessionID) => {
               const session = await ctx.session.get({ sessionID }).catch(() => undefined);
+
               return session?.location.directory === directory ? sessionID : undefined;
             }),
           );
+
           return waiting.filter((record) => here.includes(record.sessionID));
         },
         deliver: record,
@@ -430,11 +480,14 @@ export function createLifecycleNotifications(
     reconcileIssues: issues?.reconcile,
     async prune() {
       const at = (deps.now ?? Date.now)();
+
       await issues?.prune(at - LIFECYCLE_RETENTION);
       for (const { key, value } of await host.scan(LIFECYCLE_STORE)) {
         const record = value as LifecycleRecord;
+
         if (record.pending.length || at - record.at < LIFECYCLE_RETENTION) continue;
         const targets = await host.storedTargets(record.sessionID).catch(() => undefined);
+
         if (targets && !includesRequest(targets, record.url)) await ctx.storage.remove(key);
       }
     },

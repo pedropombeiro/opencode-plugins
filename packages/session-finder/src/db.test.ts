@@ -17,6 +17,7 @@ const DAY = 86_400_000;
 const T0 = new Date(2026, 9, 1).getTime();
 
 const dirs: string[] = [];
+
 afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
@@ -44,11 +45,13 @@ function fixture(
   options: { table?: 'session_v2' | 'session'; projects?: [string, string, string[]][] } = {},
 ) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'session-finder-')));
+
   dirs.push(dir);
   const path = join(dir, 'opencode.db');
   const db = new Database(path);
   const table = options.table ?? 'session_v2';
   const archived = table === 'session_v2' ? ', time_archived integer' : '';
+
   db.run(
     `CREATE TABLE ${table} (id text PRIMARY KEY, project_id text NOT NULL, parent_id text, ` +
       `directory text NOT NULL, title text, time_created integer NOT NULL, ` +
@@ -62,6 +65,7 @@ function fixture(
   for (const [id, worktree, sandboxes] of options.projects ?? []) {
     db.run('INSERT INTO project VALUES (?, ?, ?)', [id, worktree, JSON.stringify(sandboxes)]);
   }
+
   for (const session of sessions) {
     const values: (string | number | null)[] = [
       session.id,
@@ -72,9 +76,11 @@ function fixture(
       session.created ?? T0,
       session.created ?? T0,
     ];
+
     if (archived) values.push(session.archived ? T0 : null);
     db.run(`INSERT INTO ${table} VALUES (${values.map(() => '?').join(',')})`, values);
   }
+
   messages.forEach((message, index) => {
     db.run('INSERT INTO session_message VALUES (?, ?, ?, ?, ?)', [
       `msg_${index}`,
@@ -117,9 +123,10 @@ describe('searchSessions', () => {
       ],
     );
     const result = run(path, { query: 'move the plugin' });
+
     expect(result.mode).toBe('phrase');
     expect(result.sessions.map((session) => session.id)).toEqual(['ses_b', 'ses_a']);
-    expect(result.sessions[1]!.matches[0]).toMatchObject({
+    expect(result.sessions[1].matches[0]).toMatchObject({
       source: 'user',
       message_id: 'msg_0',
       excerpt: 'We should Move The Plugin',
@@ -139,18 +146,21 @@ describe('searchSessions', () => {
       ],
     );
     const words = run(path, { query: 'beta alpha' });
+
     expect(words.mode).toBe('words');
     expect(words.sessions.map((session) => session.id)).toEqual(['ses_words']);
-    expect(words.sessions[0]!.matches.map((match) => match.term)).toEqual(['beta', 'alpha']);
+    expect(words.sessions[0].matches.map((match) => match.term)).toEqual(['beta', 'alpha']);
 
     const tools = run(path, { query: 'gamma' });
+
     expect(tools.searches.map((search) => [search.mode, search.include])).toEqual([
       ['phrase', []],
       ['phrase', ['tools']],
     ]);
-    expect(tools.sessions[0]!.matches[0]!.source).toBe('tool:shell:input');
+    expect(tools.sessions[0].matches[0].source).toBe('tool:shell:input');
 
     const none = run(path, { query: 'gamma', fallback: false });
+
     expect(none.searches).toHaveLength(1);
     expect(none.sessions).toEqual([]);
   });
@@ -176,16 +186,18 @@ describe('searchSessions', () => {
         },
       ],
     );
+
     expect(run(path, { query: 'secret', fallback: false }).sessions).toEqual([]);
     expect(
-      run(path, { query: 'secret', include: ['reasoning'] }).sessions[0]!.matches[0]!.source,
+      run(path, { query: 'secret', include: ['reasoning'] }).sessions[0].matches[0].source,
     ).toBe('reasoning');
     expect(run(path, { query: 'system note', fallback: false }).sessions).toEqual([]);
     expect(run(path, { query: 'system note', include: ['system'] }).sessions).toHaveLength(1);
-    expect(run(path, { query: 'compacted' }).sessions[0]!.matches[0]!.source).toBe('compaction');
+    expect(run(path, { query: 'compacted' }).sessions[0].matches[0].source).toBe('compaction');
     const sources = run(path, { query: 'hidden', include: ['tools'], excerpts: 10 })
-      .sessions[0]!.matches.map((match) => match.source)
+      .sessions[0].matches.map((match) => match.source)
       .sort();
+
     expect(sources).toEqual([
       'shell:command',
       'shell:output',
@@ -203,8 +215,9 @@ describe('searchSessions', () => {
       [user('ses_a', 'unrelated'), user('ses_b', 'unrelated')],
     );
     const result = run(path, { query: 'deploy pipeline', words: true, fallback: false });
+
     expect(result.sessions.map((session) => session.id)).toEqual(['ses_a']);
-    expect(result.sessions[0]!.matches.every((match) => match.source === 'title')).toBe(true);
+    expect(result.sessions[0].matches.every((match) => match.source === 'title')).toBe(true);
   });
 
   test('searches only titles, without fallbacks', () => {
@@ -222,18 +235,22 @@ describe('searchSessions', () => {
       ],
     );
     const result = run(path, { query: '!267387', titles: true });
+
     expect(result.sessions.map((session) => session.id)).toEqual(['ses_title']);
     expect(result.searches).toEqual([{ mode: 'phrase', include: [], total_sessions: 1 }]);
 
     const phrase = run(path, { query: 'fleet runner', titles: true });
+
     expect(phrase.sessions).toEqual([]);
     expect(phrase.searches).toEqual([{ mode: 'phrase', include: [], total_sessions: 0 }]);
 
     const words = run(path, { query: 'fleet runner', words: true, titles: true });
+
     expect(words.sessions.map((session) => session.id)).toEqual(['ses_words']);
     expect(words.searches).toEqual([{ mode: 'words', include: [], total_sessions: 1 }]);
 
     const none = run(path, { query: 'missing', titles: true });
+
     expect(none.searches).toEqual([{ mode: 'phrase', include: [], total_sessions: 0 }]);
   });
 
@@ -242,6 +259,7 @@ describe('searchSessions', () => {
       [{ id: 'ses_a' }, { id: 'ses_b' }],
       [user('ses_a', 'run "a.b" at 100%_ok'), user('ses_b', 'run axb at 100xyok')],
     );
+
     expect(run(path, { query: '"a.b"', fallback: false }).sessions.map((s) => s.id)).toEqual([
       'ses_a',
     ]);
@@ -265,9 +283,11 @@ describe('searchSessions', () => {
     );
     const ids = (options: Omit<SearchOptions, 'database' | 'query'>) =>
       run(path, { query: 'needle', ...options }).sessions.map((session) => session.id);
+
     expect(ids({ sessionID: 'ses_b' })).toEqual(['ses_b']);
     expect(ids({ directory: '/repo/' })).toEqual(['ses_b', 'ses_a']);
     const day = (offset: number) => iso(T0 + offset * DAY).slice(0, 10);
+
     expect(ids({ since: day(1) })).toEqual(['ses_c', 'ses_b']);
     expect(ids({ until: day(1) })).toEqual(['ses_a']);
   });
@@ -283,6 +303,7 @@ describe('searchSessions', () => {
     const day = (offset: number) => iso(T0 + offset * DAY).slice(0, 10);
     const ids = (options: Omit<SearchOptions, 'database' | 'query'>) =>
       run(path, { query: 'needle', ...options }).sessions.map((session) => session.id);
+
     expect(ids({ since: day(1) })).toEqual(['ses_new']);
     expect(ids({ until: day(1) })).toEqual(['ses_old']);
     expect(ids({ since: day(1), titles: true })).toEqual(['ses_new']);
@@ -300,6 +321,7 @@ describe('searchSessions', () => {
     );
     const result = run(path, { query: 'needle', currentSessionID: 'ses_current' });
     const same = Object.fromEntries(result.sessions.map((s) => [s.id, s.same_project]));
+
     expect(same).toEqual({ ses_worktree: true, ses_other: false, ses_global: false });
 
     const current = run(path, {
@@ -307,6 +329,7 @@ describe('searchSessions', () => {
       currentSessionID: 'ses_current',
       currentProject: true,
     });
+
     expect(current.sessions.map((s) => s.id)).toEqual(['ses_worktree']);
 
     const included = run(path, {
@@ -314,11 +337,13 @@ describe('searchSessions', () => {
       currentSessionID: 'ses_current',
       includeCurrent: true,
     });
+
     expect(included.sessions).toHaveLength(4);
   });
 
   test('takes the project from the directory without a current session', () => {
     const base = realpathSync(mkdtempSync(join(tmpdir(), 'session-finder-cwd-')));
+
     dirs.push(base);
     mkdirSync(join(base, 'repo', 'deep'), { recursive: true });
     mkdirSync(join(base, 'sandbox'));
@@ -340,6 +365,7 @@ describe('searchSessions', () => {
       Object.fromEntries(
         run(path, { query: 'needle', cwd }).sessions.map((s) => [s.id, s.same_project]),
       );
+
     expect(same(join(base, 'repo', 'deep'))).toMatchObject({ ses_repo: true, ses_other: false });
     expect(same(join(base, 'sandbox'))).toMatchObject({ ses_repo: true });
     expect(same(join(base, 'loose'))).toMatchObject({ ses_repo: false, ses_global: true });
@@ -350,6 +376,7 @@ describe('searchSessions', () => {
       table: 'session',
     });
     const result = run(path, { query: 'needle' });
+
     expect(result.sessions[0]).toMatchObject({ id: 'ses_old', archived: false });
   });
 
@@ -359,9 +386,11 @@ describe('searchSessions', () => {
       [user('ses_a', 'needle needle needle'), user('ses_b', 'needle'), user('ses_c', 'needle')],
     );
     const result = run(path, { query: 'needle', limit: 2, excerpts: 2 });
+
     expect(result.total_sessions).toBe(3);
     expect(result.sessions).toHaveLength(2);
-    const archived = run(path, { query: 'needle', sessionID: 'ses_a', excerpts: 2 }).sessions[0]!;
+    const archived = run(path, { query: 'needle', sessionID: 'ses_a', excerpts: 2 }).sessions[0];
+
     expect(archived.archived).toBe(true);
     expect(archived.match_count).toBe(3);
     expect(archived.matches).toHaveLength(2);
@@ -369,10 +398,12 @@ describe('searchSessions', () => {
 
   test('rejects bad input and unsupported databases', () => {
     const { path, dir } = fixture([], []);
+
     expect(() => run(path, { query: '  ' })).toThrow('The query is empty.');
     expect(() => run(join(dir, 'missing.db'), { query: 'x' })).toThrow('Database not found');
     expect(() => run(path, { query: 'x', since: '2026-13-01' })).toThrow('Invalid date');
     const empty = join(dir, 'empty.db');
+
     new Database(empty).close();
     expect(() => run(empty, { query: 'x' })).toThrow('no session_message table');
   });
@@ -382,6 +413,7 @@ describe('helpers', () => {
   test('attempts retries a multi-word phrase as words, then with tools', () => {
     const list = (query: string, words = false, include: string[] = []) =>
       [...attempts(query, words, new Set(include as never[]))].map(([w, s]) => [w, [...s]]);
+
     expect(list('one two')).toEqual([
       [false, []],
       [true, []],
@@ -403,6 +435,7 @@ describe('helpers', () => {
 
   test('parseDate uses local midnight and iso uses the local offset', () => {
     const ms = parseDate('2026-10-27');
+
     expect(new Date(ms).getHours()).toBe(0);
     expect(iso(ms).startsWith('2026-10-27T00:00:00')).toBe(true);
   });

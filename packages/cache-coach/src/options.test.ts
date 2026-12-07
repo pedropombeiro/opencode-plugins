@@ -104,6 +104,7 @@ describe('ttlForModel', () => {
 
   test('lets * match across slashes, case-sensitively', () => {
     const nested = parseOptions({ ttl: { 'a*z': '1m', 'openrouter/*/opus': '1h' } }).ttl;
+
     expect(ttlForModel(nested, ref('openrouter', 'anthropic/opus'))).toBe(60 * MINUTE);
     expect(ttlForModel(nested, ref('a', 'b/z'))).toBe(MINUTE);
     expect(ttlForModel(nested, ref('openrouter', 'anthropic/Opus'))).toBeUndefined();
@@ -111,11 +112,13 @@ describe('ttlForModel', () => {
 
   test('treats other characters literally', () => {
     const dotted = parseOptions({ ttl: { 'a/gpt-6.1': '1m' } }).ttl;
+
     expect(ttlForModel(dotted, ref('a', 'gpt-6x1'))).toBeUndefined();
   });
 
   test('finds nothing without a matching key or model', () => {
     const only = parseOptions({ ttl: { 'gitlab/*': '1m' } }).ttl;
+
     expect(ttlForModel(only, ref('anthropic', 'opus'))).toBeUndefined();
     expect(ttlForModel(only, undefined)).toBeUndefined();
   });

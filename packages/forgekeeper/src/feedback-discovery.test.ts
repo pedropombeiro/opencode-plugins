@@ -31,6 +31,7 @@ describe('feedback discovery', () => {
       },
       error: () => {},
     });
+
     await discovery.refresh();
     expect(watched).toEqual(['old']);
     reads.length = 0;
@@ -74,6 +75,7 @@ describe('feedback discovery', () => {
         throw error;
       },
     });
+
     await discovery.refresh();
     reads.length = 0;
     await discovery.refresh('two');
@@ -125,6 +127,7 @@ describe('feedback discovery', () => {
         throw error;
       },
     });
+
     await discovery.refresh();
     expect(watched).toEqual([['boundary', 'recent']]);
     paused = true;
@@ -149,6 +152,7 @@ describe('feedback discovery', () => {
       error: () => {},
     });
     const running = discovery.refresh();
+
     discovery.stop();
     gate.resolve(['one']);
     await running;

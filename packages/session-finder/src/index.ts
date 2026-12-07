@@ -22,10 +22,12 @@ type SessionGet = (input: { sessionID: string }) => Promise<SessionRef & { title
 async function ancestry(get: SessionGet, session: SessionRef): Promise<string[]> {
   const ids = [session.id];
   let parentID = session.parentID;
+
   while (parentID && ids.length <= MAX_ANCESTORS) {
     ids.push(parentID);
     parentID = (await get({ sessionID: parentID })).parentID;
   }
+
   return ids;
 }
 
@@ -35,7 +37,9 @@ function describe(action: OpenAction): string {
 
 function databaseOption(options: unknown): string | undefined {
   if (!options || typeof options !== 'object') return undefined;
+
   const value = (options as Record<string, unknown>)['database'];
+
   return typeof value === 'string' && value ? value : undefined;
 }
 
@@ -48,6 +52,7 @@ export default {
     const rpc = await ctx.rpc.register(SessionSearchRpc, {
       handled: async (input) => {
         const { requestID, action } = input as { requestID: string; action: OpenAction };
+
         reply(requestID, action);
         return {};
       },
@@ -65,7 +70,8 @@ export default {
           },
           signal,
         );
-        return result as unknown as Record<string, unknown>;
+
+        return result;
       },
     });
 
@@ -84,6 +90,7 @@ export default {
             }),
             signal,
           );
+
           return { content: JSON.stringify(result, null, 2) };
         },
       });
@@ -99,27 +106,32 @@ export default {
           };
           const source = await get({ sessionID });
           let target: Awaited<ReturnType<SessionGet>>;
+
           try {
             target = await get({ sessionID: targetID });
           } catch {
             throw new Error(`Session ${targetID} was not found.`);
           }
+
           const reason = rejectReason(source, target);
+
           if (reason) throw new Error(reason);
 
           const sourceSessionIDs = await ancestry(get, source);
           const targetSessionIDs = await ancestry(get, target);
           const requestID = randomUUID();
           const replied = waitForReply(requestID, REPLY_TIMEOUT_MS, signal);
+
           await rpc.events.emit('requested', {
             requestID,
             sourceSessionIDs,
             sessionID: target.id,
-            rootSessionID: targetSessionIDs[targetSessionIDs.length - 1]!,
+            rootSessionID: targetSessionIDs[targetSessionIDs.length - 1],
             root: !target.parentID,
             closeSource,
           });
           const action = await replied;
+
           if (!action) {
             throw new Error(
               `No terminal showing this session opened ${target.id}. ` +
@@ -127,7 +139,9 @@ export default {
                 `or run \`opencode --session ${target.id}\`.`,
             );
           }
+
           const title = target.title ? `"${target.title}" (${target.id})` : target.id;
+
           return { content: `Opened ${title}: the terminal ${describe(action)}.` };
         },
       });

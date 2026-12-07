@@ -23,6 +23,7 @@ describe('similarity matching', () => {
       candidates,
       0.45,
     );
+
     expect(match?.item.id).toBe('1');
     expect(match!.score).toBeGreaterThanOrEqual(0.45);
   });
@@ -38,6 +39,7 @@ describe('similarity matching', () => {
         body: 'Querying build duration over 90 days times out after 30 seconds.',
       },
     );
+
     expect(score).toBeLessThan(0.2);
   });
 
@@ -50,6 +52,7 @@ describe('similarity matching', () => {
       },
       sampleMetadata,
     );
+
     expect(extractIdentifiers(metadataBlock).size).toBe(0);
 
     const score = similarityScore(
@@ -69,6 +72,7 @@ describe('similarity matching', () => {
         body: metadataBlock,
       },
     );
+
     expect(score).toBeLessThan(0.1);
   });
 
@@ -79,6 +83,7 @@ describe('similarity matching', () => {
       evidence: 'Invoking `markdownlint-cli2` prints `No version is set for shim`.',
     });
     const ids = extractIdentifiers(`${query.title}\n${query.body}`);
+
     expect(ids.has('markdownlint-cli2')).toBe(true);
     expect(ids.has('no version is set for shim')).toBe(true);
   });

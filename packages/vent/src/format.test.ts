@@ -4,6 +4,7 @@ import { sampleInput, sampleMetadata } from './testing.ts';
 describe('formatting', () => {
   test('formats structured issue body and comment body with session metadata', () => {
     const issueBody = formatIssueBody(sampleInput, sampleMetadata);
+
     expect(issueBody).toContain('## Friction');
     expect(issueBody).toContain('## Context');
     expect(issueBody).toContain('## Evidence / Reproduction');
@@ -16,6 +17,7 @@ describe('formatting', () => {
     );
 
     const commentBody = formatCommentBody(sampleInput, sampleMetadata);
+
     expect(commentBody).toContain('Additional occurrence reported on 2026-11-20.');
     expect(commentBody).toContain('### Context');
   });
@@ -23,6 +25,7 @@ describe('formatting', () => {
   test('omits the forge project URL when the remote has no dot-separated host or path', () => {
     for (const remote of ['local-path', 'noslash', 'not-a-forge/repo']) {
       const body = formatIssueBody(sampleInput, { ...sampleMetadata, remote });
+
       expect(body).toContain(`- **Repository**: \`${remote}\``);
       expect(body).not.toMatch(/https?:\/\//);
     }
@@ -35,6 +38,7 @@ describe('formatting', () => {
       appVersion: '2.4.2',
       host: 'nas (linux 6.12.1)',
     });
+
     expect(body).toContain('- **Plugin**: `opencode-vent@0.8.0`');
     expect(body).toContain('- **OpenCode**: `2.4.2`');
     expect(body).toContain('- **Host**: `nas (linux 6.12.1)`');
@@ -49,6 +53,7 @@ describe('formatting', () => {
       branch: undefined,
       unrelatedReason: 'The friction concerns the NAS shell, not this checkout.',
     });
+
     expect(body).toContain(
       '- **Unrelated**: The friction concerns the NAS shell, not this checkout.',
     );

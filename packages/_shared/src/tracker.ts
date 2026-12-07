@@ -49,10 +49,12 @@ export function createAgentStateTracker(options: AgentStateOptions) {
 
   async function setState(sessionID: string, state: AgentState): Promise<void> {
     if (state === 'busy' && hasWait(sessionID)) return;
+
     if (states.get(sessionID) === state) {
       if (state === 'busy' && options.emitRepeatedBusy) await options.onBusy?.(sessionID);
       return;
     }
+
     states.set(sessionID, state);
     if (state === 'busy') await options.onBusy?.(sessionID);
     if (state === 'idle') await options.onIdle?.(sessionID);
@@ -67,6 +69,7 @@ export function createAgentStateTracker(options: AgentStateOptions) {
 
   async function wait(sessionID: string, id: string, detail: WaitingDetail): Promise<void> {
     if (waits.has(id)) return;
+
     waits.set(id, sessionID);
     states.set(sessionID, 'waiting');
     await options.onWaiting?.(sessionID, detail);
@@ -74,6 +77,7 @@ export function createAgentStateTracker(options: AgentStateOptions) {
 
   async function resolve(sessionID: string, id: string): Promise<void> {
     if (waits.get(id) !== sessionID) return;
+
     await options.onResolved?.(sessionID, id);
     waits.delete(id);
     if (!hasWait(sessionID) && isActive(sessionID)) await setState(sessionID, 'busy');
@@ -83,10 +87,12 @@ export function createAgentStateTracker(options: AgentStateOptions) {
     switch (event.type) {
       case 'session.status': {
         const { sessionID, status } = event.data;
+
         if (status.type === 'busy') await setState(sessionID, 'busy');
         if (status.type === 'idle') await finish(sessionID, 'idle');
         return;
       }
+
       case 'session.execution.started':
         await setState(event.data.sessionID, 'busy');
         return;
@@ -94,6 +100,7 @@ export function createAgentStateTracker(options: AgentStateOptions) {
         if (options.emitRepeatedBusy && states.get(event.data.sessionID) === 'busy') {
           await options.onBusy?.(event.data.sessionID);
         }
+
         return;
       case 'session.idle':
       case 'session.execution.succeeded':

@@ -73,6 +73,7 @@ describe('failed-job checks', () => {
       viewerID: async () => overrides.viewer ?? 'author',
       reviewerID: async (_ref: unknown, name: string) => {
         const account = overrides.accounts?.[name];
+
         if (account instanceof Error) throw account;
         return account;
       },
@@ -106,8 +107,7 @@ describe('failed-job checks', () => {
           automation: async () => {},
         },
         deliverable: async () => true,
-        readFeedback: async () =>
-          comment ? ({ complete: true, comments: [comment] } as never) : undefined,
+        readFeedback: async () => (comment ? { complete: true, comments: [comment] } : undefined),
         scan: async () =>
           (overrides.sessions?.() ?? ['one']).map((id) => ({
             key: `sessions/${id}`,
@@ -121,16 +121,20 @@ describe('failed-job checks', () => {
         ...(overrides.sleep ? { sleep: overrides.sleep } : {}),
       },
     );
+
     return { host: automation.host, automation, claims, request, close: () => claims.close() };
   }
 
   test('automatic investigations cover your own PRs/MRs and ones you review', async () => {
     for (const viewer of ['author', 'reviewer']) {
       const f = jobHost({ viewer });
+
       await f.host.validate(failure, true);
       f.close();
     }
+
     const outsider = jobHost({ viewer: 'outsider' });
+
     await expect(outsider.host.validate(failure, true)).rejects.toThrow(
       'You neither wrote nor review this MR',
     );
@@ -139,6 +143,7 @@ describe('failed-job checks', () => {
     outsider.close();
     // Review preparation still needs your own PR/MR.
     const reviewer = jobHost({ viewer: 'reviewer' });
+
     await expect(reviewer.host.validate(review, true)).rejects.toThrow('You did not write');
     reviewer.close();
   });
@@ -167,15 +172,18 @@ describe('failed-job checks', () => {
     });
     const serviceHost = (rules: AutomationRule[], extra: Parameters<typeof jobHost>[0] = {}) => {
       const f = jobHost({ viewer: 'me', rules, accounts: { 'service-bot': 'svc' }, ...extra });
+
       f.request.authorID = 'svc';
       return f;
     };
 
     test("cover a listed author's PR/MR for review rules, matching by account ID", async () => {
       const covered = serviceHost([reviewRule(['gitlabduo'], ['service-bot'])]);
+
       expect((await covered.host.validate(review, true)).rules).toEqual(covered.host.rules);
       covered.close();
       const unlisted = serviceHost([reviewRule(['gitlabduo'])]);
+
       await expect(unlisted.host.validate(review, true)).rejects.toThrow(
         'You did not write this MR, and no automation rule lists its author',
       );
@@ -184,15 +192,18 @@ describe('failed-job checks', () => {
       const impostor = serviceHost([reviewRule(['gitlabduo'], ['service-bot'])], {
         accounts: { 'service-bot': 'someone-else' },
       });
+
       await expect(impostor.host.validate(review, true)).rejects.toThrow('You did not write');
       impostor.close();
     });
 
     test("cover a listed author's PR/MR for job-failed rules", async () => {
       const covered = serviceHost([jobRule(['service-bot'])]);
+
       expect((await covered.host.validate(failure, true)).rules).toEqual(covered.host.rules);
       covered.close();
       const unlisted = serviceHost([jobRule()]);
+
       await expect(unlisted.host.validate(failure, true)).rejects.toThrow(
         'You neither wrote nor review this MR, and no automation rule lists its author',
       );
@@ -206,6 +217,7 @@ describe('failed-job checks', () => {
       const elsewhere = { ...reviewRule(['bob']), projects: ['group/other'] };
       const f = serviceHost([listing, other, job, elsewhere]);
       const { rules } = await f.host.validate(review, true);
+
       expect(rules).toEqual([listing, job, elsewhere]);
       expect(automationReviewers(rules, ref)).toEqual(['gitlabduo']);
       // A job rule without authors doesn't cover the service account's MR.
@@ -213,6 +225,7 @@ describe('failed-job checks', () => {
       f.close();
       // Your own PR/MR keeps every rule.
       const own = jobHost({ rules: [listing, other, job] });
+
       expect((await own.host.validate(review, true)).rules).toEqual([listing, other, job]);
       own.close();
     });
@@ -223,6 +236,7 @@ describe('failed-job checks', () => {
         accounts: { 'service-bot': 'svc', broken: new Error('GitLab is unavailable') },
         warn: (message) => void warnings.push(message),
       });
+
       await f.host.validate(review, true);
       await f.host.validate(review, true);
       expect(warnings.sort()).toEqual([
@@ -233,6 +247,7 @@ describe('failed-job checks', () => {
       const unresolved = serviceHost([reviewRule(['gitlabduo'], ['ghost'])], {
         warn: (message) => void warnings.push(message),
       });
+
       await expect(unresolved.host.validate(review, true)).rejects.toThrow('You did not write');
       unresolved.close();
     });
@@ -253,6 +268,7 @@ describe('failed-job checks', () => {
         now: () => at,
       });
       const investigation = started('e'.repeat(64), failure);
+
       await job.claims.records.save(investigation);
       await expect(job.automation.authorizeStart(investigation, 'gitlab/any')).rejects.toThrow(
         'needs one of these models: gitlab/strong',
@@ -272,6 +288,7 @@ describe('failed-job checks', () => {
         { id: '1', url: `${url}#note_1`, username: 'x', authorID: 'duo', body: 'Fix' },
       ];
       const preparation = started('f'.repeat(64), entry, findingsDigest(findings));
+
       await prep.claims.records.save(preparation);
       await expect(prep.automation.authorizeStart(preparation, 'gitlab/any')).rejects.toThrow(
         'needs one of these models: gitlab/strong',
@@ -283,6 +300,7 @@ describe('failed-job checks', () => {
     test('leave a manual action unchanged', async () => {
       const rules = [reviewRule(['gitlabduo']), jobRule()];
       const f = serviceHost(rules);
+
       expect((await f.host.validate(review, false)).rules).toEqual(rules);
       expect((await f.host.validate(failure, false)).rules).toEqual(rules);
       f.close();
@@ -291,6 +309,7 @@ describe('failed-job checks', () => {
 
   test('skips a checkout that is not at the failing pipeline commit, naming it', async () => {
     const f = jobHost({ checkout: 'beef'.repeat(10) });
+
     await expect(f.host.validate(failure, true)).rejects.toThrow(
       `isn't at the head commit that the failing pipeline tested, so the failure may already be fixed. To investigate anyway, check out ${head.slice(0, 12)}`,
     );
@@ -299,6 +318,7 @@ describe('failed-job checks', () => {
 
   test('skips a pipeline that a newer one replaced', async () => {
     const f = jobHost();
+
     await expect(f.host.validate({ ...failure, pipeline: 'p0' }, true)).rejects.toThrow(
       'A newer pipeline replaced the failing one',
     );
@@ -326,8 +346,10 @@ describe('failed-job checks', () => {
         clock += ms;
         // A job fails while the request waits, replacing the update.
         if (replaced) return;
+
         replaced = true;
         const stored = (await f.claims.records.read(jobBatch))!;
+
         f3At = clock;
         await f.claims.records.save(
           { ...stored, item: { ...failure, id: 'f3', at: clock } },
@@ -335,11 +357,13 @@ describe('failed-job checks', () => {
         );
       },
     });
+
     // The update the prompt was written for is already quiet, but a later
     // failure arrives just before the first model request.
     await f.claims.records.save({ ...running, item: { ...failure, id: 'f2', at: clock } });
     await f.automation.authorizeStart(running, 'gitlab/any');
     const started = (await f.claims.records.read(jobBatch))!;
+
     expect(started.item.id).toBe('f3');
     expect(started.startedAt! - f3At).toBeGreaterThanOrEqual(INVESTIGATION_QUIET_TIME);
     f.close();
@@ -367,6 +391,7 @@ describe('failed-job checks', () => {
         if (!sessions.includes('two')) sessions.push('two');
       },
     });
+
     await f.claims.records.save(running);
     await expect(f.automation.authorizeStart(running, 'gitlab/any')).rejects.toThrow(
       'ownership changed',
@@ -389,6 +414,7 @@ describe('failed-job checks', () => {
       manual: true,
     };
     const f = jobHost({ now: () => clock, sleep: async (ms) => void sleeps.push((clock += ms)) });
+
     f.request.pipeline = { ...f.request.pipeline, status: 'FAILED' };
     await f.claims.records.save(running);
     await f.automation.authorizeStart(running, 'gitlab/any');
@@ -399,6 +425,7 @@ describe('failed-job checks', () => {
 
   test('lets a plan agent investigate, but not prepare fixes', async () => {
     const f = jobHost({ agent: 'plan' });
+
     await f.host.validate(failure, true);
     await expect(f.host.validate(review, true)).rejects.toThrow('coding agent');
     f.close();
@@ -406,6 +433,7 @@ describe('failed-job checks', () => {
 
   test('reads the failed jobs while the pipeline runs', async () => {
     const f = jobHost();
+
     expect(await f.host.failures(failure)).toEqual({
       pipeline: { id: 'p1' },
       jobs: [{ id: 'j1', name: 'rspec', stage: 'test' }],
@@ -486,6 +514,7 @@ describe('failed-job checks', () => {
         ],
         exec: async (file, args, cwd) => {
           const endpoint = args.at(-1)!;
+
           requests.push(endpoint);
           expect(file).toBe('glab');
           expect(args.slice(0, -1)).toEqual(
@@ -499,12 +528,14 @@ describe('failed-job checks', () => {
         },
       });
       const id = 'gid://gitlab/Ci::Pipeline/123';
+
       Object.assign(f.request.pipeline, {
         id,
         url: 'https://gitlab.com/fork/project/-/pipelines/123',
       });
       const failures = await f.host.failures({ ...failure, pipeline: id });
       const prompt = investigationPrompt(url, failures);
+
       expect(prompt.text).not.toContain('untrusted JSON data');
       expect(prompt.payload).not.toContain('optional-build');
       expect(prompt.payload).not.toContain('optional-trigger');
@@ -518,6 +549,7 @@ describe('failed-job checks', () => {
         f.close();
         return;
       }
+
       expect(requests).toEqual([...responses.keys()]);
       expect(failures.gitlab).toMatchObject({
         pipelines: [
@@ -543,6 +575,7 @@ describe('failed-job checks', () => {
       for (const name of ['unit-tests', 'deploy-trigger', 'deploy-tests', 'missing-trigger']) {
         expect(prompt.payload).toContain(name);
       }
+
       const running: AutomationRecord = {
         batch: 'downstream-policy',
         item: { ...failure, at: 0, pipeline: id },
@@ -553,11 +586,13 @@ describe('failed-job checks', () => {
         manual: true,
         downstreamProjects: ['group/downstream'],
       };
+
       await f.claims.records.save(running);
       await expect(f.automation.authorizeStart(running, 'hosted/model')).rejects.toThrow(
         'downstream project’s model policy',
       );
       const started = await f.automation.authorizeStart(running, 'local/model');
+
       await f.automation.authorizeContinuation(started, 'local/model');
       await expect(f.automation.authorizeContinuation(started, 'hosted/model')).rejects.toThrow(
         'downstream project’s model policy',

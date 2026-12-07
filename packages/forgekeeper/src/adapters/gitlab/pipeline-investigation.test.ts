@@ -8,10 +8,13 @@ test('keeps a failed trigger when GitLab denies access to its downstream pipelin
   const inventory = await inspectGitLabPipeline(
     async (_file, args) => {
       const endpoint = args.at(-1)!;
+
       endpoints.push(endpoint);
       if (endpoint.startsWith(child)) return { code: 1, stderr: '403 Forbidden', stdout: '' };
+
       if (endpoint.includes('/trigger_jobs'))
         return { code: 1, stderr: '404 Not Found', stdout: '' };
+
       const jobs = endpoint.includes('/bridges')
         ? [
             {
@@ -25,6 +28,7 @@ test('keeps a failed trigger when GitLab denies access to its downstream pipelin
             },
           ]
         : [];
+
       return { code: 0, stderr: '', stdout: JSON.stringify(jobs) };
     },
     '/repo',
@@ -33,6 +37,7 @@ test('keeps a failed trigger when GitLab denies access to its downstream pipelin
     'group/project',
     async () => true,
   );
+
   expect(endpoints).toEqual([
     `${root}/jobs?scope=failed`,
     `${root}/trigger_jobs?scope=failed`,
@@ -57,10 +62,12 @@ test('does not inspect numeric downstream projects whose canonical paths cannot 
   const inventory = await inspectGitLabPipeline(
     async (_file, args) => {
       const endpoint = args.at(-1)!;
+
       requests.push(endpoint);
       if (endpoint === 'projects/3') return { code: 1, stderr: '403 Forbidden', stdout: '' };
       if (endpoint === 'projects/4') return { code: 0, stderr: '', stdout: 'not json' };
       if (endpoint === 'projects/5') return { code: 0, stderr: '', stdout: '{}' };
+
       const jobs = endpoint.includes('/trigger_jobs')
         ? [3, 4, 5].map((id) => ({
             id,
@@ -73,6 +80,7 @@ test('does not inspect numeric downstream projects whose canonical paths cannot 
             },
           }))
         : [];
+
       return { code: 0, stderr: '', stdout: JSON.stringify(jobs) };
     },
     '/repo',
@@ -83,6 +91,7 @@ test('does not inspect numeric downstream projects whose canonical paths cannot 
       throw new Error('Unverified project reached policy check');
     },
   );
+
   expect(requests).toEqual([
     'projects/group%2Fproject/pipelines/1/jobs?scope=failed',
     'projects/group%2Fproject/pipelines/1/trigger_jobs?scope=failed',
@@ -107,6 +116,7 @@ test('deduplicates child pipelines and reports when it reaches the inspection li
   const inventory = await inspectGitLabPipeline(
     async (_file, args) => {
       const endpoint = args.at(-1)!;
+
       requests.push(endpoint);
       const ids = [1, 2, 2, ...Array.from({ length: 12 }, (_, index) => index + 3)];
       const jobs = endpoint.endsWith('/1/trigger_jobs?scope=failed')
@@ -120,6 +130,7 @@ test('deduplicates child pipelines and reports when it reaches the inspection li
             },
           }))
         : [];
+
       return { code: 0, stderr: '', stdout: JSON.stringify(jobs) };
     },
     '/repo',
@@ -128,6 +139,7 @@ test('deduplicates child pipelines and reports when it reaches the inspection li
     'group/project',
     async () => true,
   );
+
   expect(requests).toHaveLength(24);
   expect(new Set(requests).size).toBe(24);
   expect(JSON.stringify(inventory)).toContain('downstream inspection limit was reached');

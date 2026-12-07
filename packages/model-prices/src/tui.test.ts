@@ -42,6 +42,7 @@ describe('createModelPricesPlugin', () => {
   test('shows Duo credits for gitlab/* models and USD token prices for non-Duo models', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'model-prices-tui-'));
     const cachePath = join(dir, 'duo-credits.json');
+
     try {
       let resolveDocs!: (value: string | undefined) => void;
       const docsPromise = new Promise<string | undefined>((resolve) => {
@@ -78,12 +79,12 @@ describe('createModelPricesPlugin', () => {
         providerID: 'google-vertex',
         modelID: 'gemini-4-neon',
       };
-      const toasts: Array<{
+      const toasts: {
         title?: string;
         message: string;
         variant?: string;
         duration?: number;
-      }> = [];
+      }[] = [];
       let syncCalls = 0;
       const models = [
         {
@@ -146,6 +147,7 @@ describe('createModelPricesPlugin', () => {
 
       // Missing model/provider does nothing.
       const countBeforeEmpty = toasts.length;
+
       current = undefined;
       effect!();
       expect(toasts.length).toBe(countBeforeEmpty);
@@ -173,6 +175,7 @@ describe('createModelPricesPlugin', () => {
 
       // Variant-only change (same providerID/modelID) does not re-toast.
       const countBefore = toasts.length;
+
       effect!();
       expect(toasts.length).toBe(countBefore);
 
@@ -216,6 +219,7 @@ describe('createModelPricesPlugin', () => {
   test('prefers model.id over model.modelID for alias variants', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'model-prices-alias-'));
     const cachePath = join(dir, 'duo-credits.json');
+
     try {
       let effect: (() => void) | undefined;
       const plugin = createModelPricesPlugin({
@@ -233,12 +237,12 @@ describe('createModelPricesPlugin', () => {
       });
 
       let current = { providerID: 'google-vertex', modelID: 'claude-fable-5-2@default-fast' };
-      const toasts: Array<{
+      const toasts: {
         title?: string;
         message: string;
         variant?: string;
         duration?: number;
-      }> = [];
+      }[] = [];
       const models = [
         {
           id: 'claude-fable-5-2@default',
@@ -295,6 +299,7 @@ describe('createModelPricesPlugin', () => {
   test('re-toasts pricing once model list syncs after missing initial lookup', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'model-prices-sync-'));
     const cachePath = join(dir, 'duo-credits.json');
+
     try {
       let effect: (() => void) | undefined;
       const plugin = createModelPricesPlugin({
@@ -312,24 +317,24 @@ describe('createModelPricesPlugin', () => {
       });
 
       let current = { providerID: 'google-vertex', modelID: 'claude-opus-5-5@default' };
-      const toasts: Array<{
+      const toasts: {
         title?: string;
         message: string;
         variant?: string;
         duration?: number;
-      }> = [];
+      }[] = [];
       let models:
-        | Array<{
+        | {
             id: string;
             providerID: string;
             modelID: string;
             name: string;
-            cost?: Array<{
+            cost?: {
               input: number;
               output: number;
               cache?: { read?: number; write?: number };
-            }>;
-          }>
+            }[];
+          }[]
         | undefined;
       let resolveSync!: () => void;
       let syncCalls = 0;

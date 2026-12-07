@@ -6,9 +6,11 @@ describe('shared request cache', () => {
   test('inspects bounded fetch health without fetching and preserves success across failures', async () => {
     let clock = 1;
     const cache = createRequestCache<number>({ ttl: () => 0, now: () => clock, capacity: 1 });
+
     expect(cache.inspect('a')).toEqual({ loading: false });
     const gate = deferred<number>();
     const first = cache.get('a', () => gate.promise);
+
     expect(cache.inspect('a')).toEqual({ loading: true });
     gate.resolve(1);
     await first;
@@ -35,6 +37,7 @@ describe('shared request cache', () => {
     expect(cache.inspect('a').error?.message).toBe('offline');
     await cache.get('a', async () => 2);
     const healthy = { loading: false, fetchedAt: 2, attemptedAt: 2, result: 'usable' } as const;
+
     expect(cache.inspect('a')).toEqual(healthy);
     cache.clear();
     expect(cache.inspect('a')).toEqual(healthy);
@@ -49,9 +52,11 @@ describe('shared request cache', () => {
       now: () => clock,
       classify: (value) => {
         if (value === undefined) return 'unavailable';
+
         return value ? 'usable' : 'incomplete';
       },
     });
+
     await cache.get('a', async () => 0);
     expect(cache.inspect('a')).toEqual({ loading: false, attemptedAt: 1, result: 'incomplete' });
     clock = 2;
@@ -74,8 +79,10 @@ describe('shared request cache', () => {
       calls++;
       return gate.promise;
     };
+
     const first = cache.get('mr', load);
     const second = cache.get('mr', load);
+
     expect(second).toBe(first);
     gate.resolve(7);
     expect(await first).toBe(7);
@@ -88,6 +95,7 @@ describe('shared request cache', () => {
 
   test('isolates keys and retries failures instead of caching them', async () => {
     const cache = createRequestCache<number>({ ttl: () => 100 });
+
     await expect(
       cache.get('a', async () => {
         throw new Error('offline');
@@ -101,6 +109,7 @@ describe('shared request cache', () => {
     const cache = createRequestCache<number>({ ttl: () => 100 });
     const stale = deferred<number>();
     const first = cache.get('mr', () => stale.promise);
+
     cache.invalidate('mr');
     expect(await cache.get('mr', async () => 2)).toBe(2);
     stale.resolve(1);
@@ -110,6 +119,7 @@ describe('shared request cache', () => {
 
   test('does not retain incomplete results and bounds settled entries', async () => {
     const cache = createRequestCache<number>({ ttl: (value) => (value ? 100 : 0), capacity: 1 });
+
     expect(await cache.get('a', async () => 0)).toBe(0);
     expect(await cache.get('a', async () => 1)).toBe(1);
     await cache.get('b', async () => 2);

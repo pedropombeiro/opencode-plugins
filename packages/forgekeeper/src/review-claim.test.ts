@@ -9,6 +9,7 @@ import { Database } from 'bun:sqlite';
 describe('atomic review execution claims', () => {
   test('migrates legacy worktree attempts without losing claims or compare-and-set semantics', async () => {
     const root = await mkdtemp(join(tmpdir(), 'forgekeeper-migration-'));
+
     try {
       const claims = createReviewClaims(root);
       const legacy = {
@@ -31,12 +32,15 @@ describe('atomic review execution claims', () => {
           prompt: 'task',
         },
       };
+
       await claims.records.save(legacy as unknown as AutomationRecord);
       await claims.acquire('target', { sessionID: 'one', messageID: 'message', batch: 'batch' });
       claims.close();
       const restored = createReviewClaims(root);
+
       try {
         const record = (await restored.records.read('batch'))!;
+
         expect(record).toMatchObject({
           placement: 'environment',
           execution: {
@@ -62,6 +66,7 @@ describe('atomic review execution claims', () => {
     const root = await mkdtemp(join(tmpdir(), 'forgekeeper-rollback-'));
     const claims = createReviewClaims(root);
     let database: Database | undefined;
+
     try {
       const queued: AutomationRecord = {
         batch: 'batch',
@@ -71,12 +76,14 @@ describe('atomic review execution claims', () => {
         at: 1,
         item: { id: 'item', sessionID: 'one', url: 'target', title: 'Review', links: [], at: 1 },
       };
+
       await claims.records.save(queued);
       database = new Database(join(root, 'automation.sqlite'));
       database.run(
         "CREATE TRIGGER fail_admission BEFORE UPDATE ON attempts BEGIN SELECT RAISE(ABORT, 'simulated write failure'); END",
       );
       const running: AutomationRecord = { ...queued, state: 'running' };
+
       await expect(claims.records.start(running, queued)).rejects.toThrow(
         'simulated write failure',
       );
@@ -92,6 +99,7 @@ describe('atomic review execution claims', () => {
   });
   test('independent instances acquire one shared per-target claim', async () => {
     const root = await mkdtemp(join(tmpdir(), 'forgekeeper-claims-'));
+
     try {
       const first = createReviewClaims(root);
       const second = createReviewClaims(root);
@@ -100,6 +108,7 @@ describe('atomic review execution claims', () => {
         first.acquire('target', claim),
         second.acquire('target', claim),
       ]);
+
       expect(results.filter(Boolean)).toHaveLength(1);
       expect(await second.read('target')).toEqual(claim);
       await second.release('target', { ...claim, messageID: 'other' });
@@ -117,6 +126,7 @@ describe('atomic review execution claims', () => {
 
   test('admission persists the running attempt and claim together across reopen', async () => {
     const root = await mkdtemp(join(tmpdir(), 'forgekeeper-claims-'));
+
     try {
       const claims = createReviewClaims(root);
       const queued: AutomationRecord = {
@@ -127,11 +137,14 @@ describe('atomic review execution claims', () => {
         at: 1,
         item: { id: 'item', sessionID: 'one', url: 'target', title: 'Review', links: [], at: 1 },
       };
+
       expect(await claims.records.save(queued)).toBe(true);
       const running: AutomationRecord = { ...queued, state: 'running' };
+
       expect(await claims.records.start(running, queued)).toBe(true);
       claims.close();
       const restored = createReviewClaims(root);
+
       expect(await restored.records.read('batch')).toEqual(running);
       expect(await restored.read('target')).toEqual({
         sessionID: 'one',
@@ -146,6 +159,7 @@ describe('atomic review execution claims', () => {
 
   test('finishing records the outcome and frees only its own claim, atomically', async () => {
     const claims = createReviewClaims(':memory:');
+
     try {
       const queued: AutomationRecord = {
         batch: 'batch',
@@ -155,18 +169,23 @@ describe('atomic review execution claims', () => {
         at: 1,
         item: { id: 'item', sessionID: 'one', url: 'target', title: 'Review', links: [], at: 1 },
       };
+
       await claims.records.save(queued);
       const running: AutomationRecord = { ...queued, state: 'running' };
+
       await claims.records.start(running, queued);
       const completed: AutomationRecord = { ...running, state: 'completed' };
+
       expect(await claims.records.finish(completed, queued)).toBe(false);
       expect(await claims.read('target')).toBeDefined();
       expect(await claims.records.finish(completed, running)).toBe(true);
       expect(await claims.read('target')).toBeUndefined();
       expect(await claims.records.read('batch')).toEqual(completed);
       const other = { sessionID: 'two', messageID: 'other', batch: 'other' };
+
       await claims.acquire('target', other);
       const failed: AutomationRecord = { ...completed, state: 'failed' };
+
       expect(await claims.records.finish(failed, completed)).toBe(true);
       expect(await claims.read('target')).toEqual(other);
     } finally {
@@ -178,6 +197,7 @@ describe('atomic review execution claims', () => {
     const root = await mkdtemp(join(tmpdir(), 'forgekeeper-cas-'));
     const first = createReviewClaims(root);
     const second = createReviewClaims(root);
+
     try {
       const queued: AutomationRecord = {
         batch: 'batch',
@@ -187,13 +207,16 @@ describe('atomic review execution claims', () => {
         at: 1,
         item: { id: 'item', sessionID: 'one', url: 'target', title: 'Review', links: [], at: 1 },
       };
+
       await first.records.save(queued);
       const stale = (await second.records.read('batch'))!;
       const running: AutomationRecord = { ...queued, state: 'running' };
+
       expect(await first.records.start(running, queued)).toBe(true);
       expect(await second.records.save({ ...stale, state: 'skipped' }, stale)).toBe(false);
       expect(await second.records.start(running, stale)).toBe(false);
       const completed: AutomationRecord = { ...running, state: 'completed' };
+
       expect(await first.records.save(completed, running)).toBe(true);
       expect(await second.records.save({ ...running, startedAt: 2 }, running)).toBe(false);
       expect(await first.records.read('batch')).toEqual(completed);
@@ -220,9 +243,11 @@ describe('checkout locks', () => {
 
   test('one attempt holds a directory until its outcome frees the PR/MR', async () => {
     const claims = createReviewClaims(':memory:');
+
     try {
       await claims.records.save(queued);
       const running: AutomationRecord = { ...queued, state: 'running' };
+
       expect(await claims.records.start(running, queued)).toBe(true);
       expect(await claims.locks.acquire('/wt', lock)).toBe(true);
       // The holder may take it again; another attempt can't.
@@ -237,8 +262,10 @@ describe('checkout locks', () => {
 
   test('releasing a claim frees the directories its attempt holds', async () => {
     const claims = createReviewClaims(':memory:');
+
     try {
       const claim = { sessionID: 'one', messageID: 'message', batch: 'batch' };
+
       await claims.records.save(queued);
       expect(await claims.records.start({ ...queued, state: 'running' }, queued)).toBe(true);
       expect(await claims.locks.acquire('/wt', lock)).toBe(true);
@@ -254,12 +281,14 @@ describe('checkout locks', () => {
 
   test('only a running attempt that holds its claim takes a directory', async () => {
     const claims = createReviewClaims(':memory:');
+
     try {
       // Not stored, then queued without the claim.
       expect(await claims.locks.acquire('/wt', lock)).toBe(false);
       await claims.records.save(queued);
       expect(await claims.locks.acquire('/wt', lock)).toBe(false);
       const running: AutomationRecord = { ...queued, state: 'running' };
+
       expect(await claims.records.start(running, queued)).toBe(true);
       // An earlier attempt of the batch can't.
       expect(await claims.locks.acquire('/wt', { ...lock, messageID: 'earlier' })).toBe(false);
@@ -276,13 +305,16 @@ describe('checkout locks', () => {
   test("frees a lock left by an attempt that can't run anymore, but no other", async () => {
     const root = await mkdtemp(join(tmpdir(), 'forgekeeper-locks-'));
     const claims = createReviewClaims(root);
+
     try {
       const running: AutomationRecord = { ...queued, state: 'running' };
+
       await claims.records.save(queued);
       await claims.records.start(running, queued);
       expect(await claims.locks.acquire('/wt', lock)).toBe(true);
       // Its outcome is uncertain, so it keeps its claim, and the directory.
       const uncertain: AutomationRecord = { ...running, state: 'failed' };
+
       await claims.records.save(uncertain, running);
       const next = {
         ...queued,
@@ -291,11 +323,13 @@ describe('checkout locks', () => {
         item: { ...item, url: 'other' },
       };
       const nextLock = { batch: 'next', messageID: 'next', url: 'other', at: 2 };
+
       await claims.records.save(next);
       await claims.records.start({ ...next, state: 'running' }, next);
       expect(await claims.locks.acquire('/wt', nextLock)).toBe(false);
       // An earlier version could leave the lock after the claim was freed.
       const db = new Database(join(root, 'automation.sqlite'));
+
       db.query('DELETE FROM claims WHERE target = ?').run('target');
       db.close();
       expect(await claims.locks.acquire('/wt', nextLock)).toBe(true);
@@ -324,6 +358,7 @@ describe('worktree removal reservations', () => {
 
   test('a reservation and an attempt never hold a worktree at once', async () => {
     const claims = createReviewClaims(':memory:');
+
     try {
       await claims.records.save(queued);
       await claims.records.start({ ...queued, state: 'running' }, queued);
@@ -333,16 +368,19 @@ describe('worktree removal reservations', () => {
       expect(await claims.worktrees.reserveRemoval(row, 2)).toBeUndefined();
       await claims.locks.release(lock);
       const removing = (await claims.worktrees.reserveRemoval(row, 2))!;
+
       expect(removing).toEqual({ ...row, state: 'removing', at: 2 });
       // Cleanup reserved it, so no attempt can take it.
       expect(await claims.locks.acquire('/wt', lock)).toBe(false);
       // A removal that didn't happen makes it reusable again.
       expect(await claims.worktrees.cancelRemoval(removing)).toBe(true);
       const ready = { ...removing, state: 'ready' as const };
+
       expect(await claims.worktrees.list()).toEqual([ready]);
       expect(await claims.locks.acquire('/wt', lock)).toBe(true);
       await claims.locks.release(lock);
       const again = (await claims.worktrees.reserveRemoval(ready, 3))!;
+
       expect(await claims.worktrees.completeRemoval(again)).toBe(true);
       expect(await claims.worktrees.list()).toEqual([]);
       expect(await claims.locks.read('/wt')).toBeUndefined();
@@ -353,10 +391,12 @@ describe('worktree removal reservations', () => {
 
   test('a stale reservation leaves the lock of the cleanup that took it over', async () => {
     const claims = createReviewClaims(':memory:');
+
     try {
       await claims.worktrees.save(row);
       const crashed = (await claims.worktrees.reserveRemoval(row, 2))!;
       const takeover = (await claims.worktrees.reserveRemoval(crashed, 3))!;
+
       expect(await claims.worktrees.cancelRemoval(crashed)).toBe(false);
       expect(await claims.locks.read('/wt')).toEqual({ removal: '/wt', at: 3 });
       expect(await claims.worktrees.completeRemoval(takeover)).toBe(true);
@@ -369,17 +409,21 @@ describe('worktree removal reservations', () => {
   test("cleanup takes over the lock of an attempt that can't run anymore", async () => {
     const root = await mkdtemp(join(tmpdir(), 'forgekeeper-reserve-'));
     const claims = createReviewClaims(root);
+
     try {
       const running: AutomationRecord = { ...queued, state: 'running' };
+
       await claims.records.save(queued);
       await claims.records.start(running, queued);
       await claims.worktrees.save(row);
       expect(await claims.locks.acquire('/wt', lock)).toBe(true);
       expect(await claims.worktrees.reserveRemoval(row, 2)).toBeUndefined();
       const completed: AutomationRecord = { ...running, state: 'completed' };
+
       await claims.records.finish(completed, running);
       // An earlier version could leave the attempt's lock after its outcome.
       const db = new Database(join(root, 'automation.sqlite'));
+
       db.query('INSERT INTO checkout_locks (directory, holder, value) VALUES (?, ?, ?)').run(
         '/wt',
         JSON.stringify([lock.batch, lock.messageID]),
@@ -413,6 +457,7 @@ describe('worktree creation records', () => {
 
   test("a creation never takes over another one's worktree", async () => {
     const claims = createReviewClaims(':memory:');
+
     try {
       const other = {
         key: '/wt',
@@ -424,9 +469,11 @@ describe('worktree creation records', () => {
         at: 1,
         creation: 'bbbb',
       };
+
       await claims.worktrees.save(other);
       await claims.worktrees.save(intent);
       const mine = { ...intent, key: '/new', directory: '/new', state: 'ready' as const };
+
       expect(
         await claims.worktrees.replace(intent, [
           { ...intent, key: '/wt', directory: '/wt', state: 'ready' },

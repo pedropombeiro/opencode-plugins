@@ -13,6 +13,7 @@ describe('mapLimit', () => {
       await gates.get(value)!.promise;
       return value * 10;
     });
+
     await until(() => started.length === 2);
     gates.get(1)!.resolve();
     await until(() => started.length === 3);
@@ -41,12 +42,14 @@ describe('createLimiter', () => {
         if (id === 1) void task(99);
       });
     const done = Promise.all([1, 2, 3, 4, 5].map(task));
+
     // Each task finishes once it has started, so every one that follows
     // starts as a slot frees up.
     for (const id of [1, 2, 3, 4, 5, 99]) {
       await until(() => gates.has(id));
       gates.get(id)!.resolve();
     }
+
     await done;
     await until(() => running === 0);
     expect(peak).toBe(2);
@@ -55,6 +58,7 @@ describe('createLimiter', () => {
 
   test('frees the slot of a failed task', async () => {
     const limited = createLimiter(1);
+
     await expect(limited(async () => Promise.reject(new Error('nope')))).rejects.toThrow('nope');
     expect(await limited(async () => 'ok')).toBe('ok');
   });
@@ -68,17 +72,21 @@ describe('limitExec', () => {
     const run: Exec = async () => {
       peak = Math.max(peak, ++running);
       const gate = deferred();
+
       gates.push(gate);
       await gate.promise;
       running--;
       return { stdout: '', stderr: '', code: 0 };
     };
+
     const limited = limitExec(run);
     const done = Promise.all(Array.from({ length: 50 }, () => limited('glab', [], '/repo')));
+
     for (let finished = 0; finished < 50; finished++) {
       await until(() => gates.length > finished);
       gates[finished].resolve();
     }
+
     await done;
     expect(peak).toBe(4);
   });
@@ -93,10 +101,12 @@ describe('limitExec cancellation', () => {
       if (file === 'first') await new Promise<void>((resolve) => (finish = resolve));
       return { stdout: '', stderr: '', code: 0 };
     };
+
     const stopped = new AbortController();
     const limited = limitExec(run, 1, stopped.signal);
     const first = limited('first', [], '/repo');
     const queued = limited('queued', [], '/repo');
+
     await until(() => ran.length === 1);
     stopped.abort();
     finish();

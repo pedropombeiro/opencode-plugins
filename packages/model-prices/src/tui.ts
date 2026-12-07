@@ -17,6 +17,7 @@ type ModelCostEntry = NonNullable<ModelEntry['cost']>[number];
 export function formatPrice(value: number | undefined | null): string {
   if (value === undefined || value === null) return '$0';
   if (value >= 10) return `$${value.toFixed(0)}`;
+
   return `$${value.toFixed(2).replace(/\.?0+$/, '')}`;
 }
 
@@ -26,6 +27,7 @@ function findModel(
   modelID: string,
 ): ModelEntry | undefined {
   if (!models) return undefined;
+
   return (
     models.find((m) => m.providerID === providerID && m.id === modelID) ??
     models.find((m) => m.providerID === providerID && m.modelID === modelID)
@@ -33,7 +35,7 @@ function findModel(
 }
 
 function formatCostToast(name: string, cost: ModelCostEntry): { title: string; message: string } {
-  const rows: Array<[string, number | undefined | null]> = [
+  const rows: [string, number | undefined | null][] = [
     ['input', cost.input],
     ['output', cost.output],
     ['cache read', cost.cache?.read],
@@ -43,6 +45,7 @@ function formatCostToast(name: string, cost: ModelCostEntry): { title: string; m
   const lines = rows
     .filter(([label, value]) => !label.startsWith('cache') || Boolean(value))
     .map(([label, value]) => `${label.padEnd(12)}${formatPrice(value)}`);
+
   return {
     title: `${name} · $/1M tokens`,
     message: lines.join('\n'),
@@ -68,6 +71,7 @@ export function createModelPricesPlugin(deps: ModelPricesDependencies = {}): Plu
       let disposed = false;
       const controller = new AbortController();
       const duoCredits = createStore({ signal: controller.signal });
+
       if (!duoCredits.isFresh()) {
         void duoCredits.refresh();
       }
@@ -77,7 +81,9 @@ export function createModelPricesPlugin(deps: ModelPricesDependencies = {}): Plu
           const current = context.ui.model.current();
           const providerID = current?.providerID;
           const modelID = current?.modelID;
+
           if (!providerID || !modelID) return;
+
           const key = `${providerID}/${modelID}`;
 
           const location = context.location ?? context.data.location.default();
@@ -85,8 +91,11 @@ export function createModelPricesPlugin(deps: ModelPricesDependencies = {}): Plu
 
           if (key === lastKey) {
             if (!lastShownMissing) return;
+
             const cost = model?.cost?.[0];
+
             if (!cost) return;
+
             lastShownMissing = false;
             context.ui.toast.show({
               ...formatCostToast(model.name ?? key, cost),
@@ -103,12 +112,16 @@ export function createModelPricesPlugin(deps: ModelPricesDependencies = {}): Plu
           if (providerID === 'gitlab') {
             const rate = duoCredits.lookup(modelID);
             const toast = formatDuoCreditsToast(name, rate);
+
             context.ui.toast.show({ ...toast, variant: 'info', duration: 5000 });
             if (!rate && !duoCredits.isFresh()) {
               void duoCredits.refresh().then((updated) => {
                 if (!updated || disposed || lastKey !== key) return;
+
                 const refreshed = duoCredits.lookup(modelID);
+
                 if (!refreshed) return;
+
                 context.ui.toast.show({
                   ...formatDuoCreditsToast(name, refreshed),
                   variant: 'info',
@@ -116,10 +129,12 @@ export function createModelPricesPlugin(deps: ModelPricesDependencies = {}): Plu
                 });
               });
             }
+
             return;
           }
 
           const cost = model?.cost?.[0];
+
           if (cost) {
             context.ui.toast.show({
               ...formatCostToast(name, cost),
@@ -140,13 +155,16 @@ export function createModelPricesPlugin(deps: ModelPricesDependencies = {}): Plu
             .sync(location)
             .then(() => {
               if (disposed || lastKey !== key || !lastShownMissing) return;
+
               const synced = findModel(
                 context.data.location.model.list(location),
                 providerID,
                 modelID,
               );
               const syncedCost = synced?.cost?.[0];
+
               if (!syncedCost) return;
+
               lastShownMissing = false;
               context.ui.toast.show({
                 ...formatCostToast(synced?.name ?? name, syncedCost),

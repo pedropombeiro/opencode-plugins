@@ -81,10 +81,11 @@ export interface AutomationEnvironment {
 async function resolveReviewerIDs(
   resolve: (username: string) => Promise<string | undefined>,
   reviewers: readonly string[],
-): Promise<Array<readonly [id: string, name: string]>> {
+): Promise<(readonly [id: string, name: string])[]> {
   return Promise.all(
     reviewers.map(async (name) => {
       const id = await resolve(name);
+
       if (!id) throw new Error(`Could not verify reviewer @${name}`);
       return [id, name] as const;
     }),
@@ -106,11 +107,14 @@ export async function readVerifiedFindings(
   const directory = ctx.location.directory;
   const target = feedbackTarget(item.url);
   const ref = parseUrl(item.url);
+
   if (!target || !ref) throw new Error('The review target is invalid');
   const capability = traitsOf(target).feedback;
+
   if (!capability?.fetch || !capability.details)
     throw new Error('This forge cannot read review findings');
   const snapshot = await env.readFeedback(target as ReviewRequest, directory);
+
   if (!snapshot?.complete)
     throw new Error('Current feedback is incomplete; no coding turn was started');
   const named = [...new Set([...(reviewers ?? []), ...tagged])];
@@ -143,18 +147,23 @@ export async function readVerifiedFindings(
   const approvedHumanIDs = new Set<string>();
   const verified = details.filter((detail) => {
     const comment = comments.find((entry) => entry.id === detail.id);
+
     if (!comment || detail.authorID !== comment.authorID || detail.url !== comment.url)
       return false;
+
     if (detail.reviewState === 'APPROVED' && !detail.bot) {
       approvedHumanIDs.add(detail.id);
       return false;
     }
+
     return true;
   });
+
   if (verified.length + approvedHumanIDs.size !== comments.length)
     throw new Error('Some review findings could not be verified; retry after a complete fetch');
   return verified.map((detail) => {
     const reviewer = detail.authorID && accounts.get(detail.authorID);
+
     return reviewer ? { ...detail, reviewer } : detail;
   });
 }
@@ -172,8 +181,10 @@ export async function readVerifiedApprovals(
   const directory = ctx.location.directory;
   const target = feedbackTarget(item.url);
   const ref = parseUrl(item.url);
+
   if (!target || !ref) throw new Error('The review target is invalid');
   const request = await currentRequest(deps, directory, item.url);
+
   if (!request || request.state !== 'opened')
     throw new Ineligible(`The ${requestNoun(ref.forge)} is no longer open`);
   if (!approvalsComplete(request))
@@ -181,17 +192,21 @@ export async function readVerifiedApprovals(
   const capability = traitsOf(target).feedback;
   const matching = approversOf(request).filter((approver) => {
     if (item.approverID && approver.id !== item.approverID) return false;
+
     return matchesApproval(item, approver);
   });
   const nonHuman = matching.filter(
     (approver) => approver.automated === true || approver.bot === true,
   );
+
   if (matching.length > 0 && nonHuman.length === 0)
     throw new Ineligible('Human reviewer approvals cannot start a turn with tools.');
   const watched = watchesApprover
     ? nonHuman.filter((approver) => watchesApprover(request.url, approver))
     : nonHuman;
+
   if (!watched.length) return { request, approvers: [] };
+
   const named = [...new Set([...(reviewers ?? []), ...tagged])];
   const resolved = named.length
     ? await resolveReviewerIDs(
@@ -210,8 +225,10 @@ export async function readVerifiedApprovals(
     .filter((approver) => !allowed || (!!approver.id && allowed.has(approver.id)))
     .map((approver): VerifiedApproval => {
       const reviewer = approver.id ? accounts.get(approver.id) : undefined;
+
       return reviewer ? { ...approver, reviewer } : approver;
     });
+
   return { request, approvers: verified };
 }
 
@@ -226,17 +243,22 @@ export async function readVerifiedUnblock(
     );
   const directory = ctx.location.directory;
   const ref = parseUrl(item.url);
+
   if (!ref) throw new Error('The review target is invalid');
   const request = await currentRequest(deps, directory, item.url);
+
   if (!request || request.state !== 'opened')
     throw new Ineligible(`The ${requestNoun(ref.forge)} is no longer open`);
   if (request.draft) throw new Ineligible(`The ${requestNoun(ref.forge)} is still a draft`);
   if (mergeBlockedReason(request) !== 'threads')
     return { request, discussions: [], complete: true };
+
   const forge = deps.forges.forHost(ref.host, directory);
+
   if (!forge?.unresolvedDiscussions)
     throw new Error('This forge cannot read unresolved discussions');
   const result = await forge.unresolvedDiscussions(ref);
+
   if (!result || (!result.complete && result.discussions.length === 0))
     throw new Error('Current unresolved discussions are incomplete; no follow-up turn was started');
   return { request, discussions: result.discussions, complete: result.complete };
@@ -250,6 +272,7 @@ export async function currentRequest(
 ): Promise<ReviewRequest | undefined> {
   const ref = parseUrl(url);
   const forge = ref && deps.forges.forHost(ref.host, directory);
+
   return forge && ref
     ? forge.findByNumber([{ host: ref.host, path: ref.project }], ref.iid)
     : undefined;
@@ -263,6 +286,7 @@ export async function currentRequest(
 function pipelineMismatch(request: ReviewRequest, item: FeedbackItem): string | undefined {
   if (!request.pipeline?.id || request.pipeline.id !== item.pipeline)
     return `A newer ${traitsOf(request).ci} replaced the failing one, so the failure may already be fixed.`;
+
   if (!request.headSha)
     return `The forge didn't report the ${traitsOf(request).noun}'s head commit.`;
 }
@@ -271,9 +295,11 @@ function authorIneligibleMessage(noun: string, jobs: boolean, approval: boolean)
   if (jobs) {
     return `You neither wrote nor review this ${noun}, and no automation rule lists its author, so automatic investigation is skipped. Use Act on feedback to investigate anyway.`;
   }
+
   if (approval) {
     return `You did not write this ${noun}, and no automation rule lists its author, so approval follow-up is not authorized.`;
   }
+
   return `You did not write this ${noun}, and no automation rule lists its author, so automatic action is skipped. Use Act on feedback to act anyway.`;
 }
 
@@ -291,21 +317,27 @@ export function createAuthorResolver(
   warn?: (message: string) => void,
 ): AuthorResolver {
   const unresolved = new Set<string>();
+
   return async (ref, request, username) => {
     let reason = 'the forge has no such account';
+
     try {
       const id = await (deps.reviewerID
         ? deps.reviewerID(ref, username)
         : traitsOf(request).feedback?.reviewerID?.(deps.exec, directory, ref.host, username));
+
       if (id) return id;
     } catch (error) {
       reason = error instanceof Error ? error.message : String(error);
     }
+
     const key = `${ref.host}/${username}`;
+
     if (!unresolved.has(key)) {
       unresolved.add(key);
       warn?.(`Forgekeeper ignores automation author @${username} on ${ref.host}: ${reason}`);
     }
+
     return undefined;
   };
 }
@@ -328,8 +360,10 @@ async function authorRules(
   const viewer = await (deps.viewerID
     ? deps.viewerID(ref)
     : traitsOf(request).feedback?.viewerID?.(deps.exec, directory, ref.host));
+
   if (!viewer) throw new Error('Could not read the signed-in account');
   if (request.authorID === viewer || (jobs && request.reviewerIDs?.includes(viewer))) return rules;
+
   const on = jobs ? 'job-failed' : 'review';
   const matching = (rule: AutomationRule) =>
     rule.on === on && rule.host === ref.host && coversProject(rule, ref.project);
@@ -346,6 +380,7 @@ async function authorRules(
         ).flat()
       : [],
   );
+
   if (!matched.size)
     throw new Ineligible(authorIneligibleMessage(traitsOf(request).noun, jobs, approval));
   return rules.filter(
@@ -375,6 +410,7 @@ export async function resolvePolicy(
 ): Promise<Policy> {
   const ref = parseUrl(item.url);
   const request = ref && (await currentRequest(deps, directory, item.url));
+
   if (!ref || !request || request.state !== 'opened')
     throw new Ineligible(`The ${requestNoun(ref?.forge)} is no longer open`);
   const jobs = isJobFailure(item);
@@ -384,10 +420,13 @@ export async function resolvePolicy(
     automatic || approval
       ? await authorRules(deps, directory, rules, resolveAuthor, ref, request, jobs, approval)
       : rules;
+
   if (jobs) {
     const mismatch = pipelineMismatch(request, item);
+
     if (mismatch) throw new Ineligible(mismatch);
   }
+
   if (!approval && !unblock && (!request.sourceProject || !request.sourceBranch))
     throw new Ineligible(
       `The checkout does not match the ${traitsOf(request).noun} source project and branch`,
@@ -405,6 +444,7 @@ export async function checkoutMismatch(
 ): Promise<string | undefined> {
   const noun = traitsOf(request).noun;
   const checkout = await deps.forges.repository(directory);
+
   if (
     checkout.kind !== 'repository' ||
     checkout.repository.source.host !== ref.host ||
@@ -412,10 +452,12 @@ export async function checkoutMismatch(
     checkout.repository.sourceBranch !== request.sourceBranch
   )
     return `The checkout does not match the ${noun} source project and branch`;
+
   if (request.headSha && checkout.repository.head !== request.headSha)
     return jobs
       ? `The checkout isn't at the head commit that the failing ${traitsOf(request).ci} tested, so the failure may already be fixed. To investigate anyway, check out ${request.headSha.slice(0, 12)}, then use Retry feedback work.`
       : `The checkout does not match the ${noun} source project and branch`;
+
   return undefined;
 }
 
@@ -427,14 +469,17 @@ export async function readFailures(
   item: FeedbackItem,
 ): Promise<PipelineFailures> {
   const request = await currentRequest(deps, directory, item.url);
+
   if (!request || request.state !== 'opened')
     throw new Ineligible(
       `The ${requestNoun(parseReference(item.url)?.ref.forge)} is no longer open`,
     );
   const mismatch = pipelineMismatch(request, item);
+
   if (mismatch) throw new Ineligible(mismatch);
   const pipeline = request.pipeline!;
   const unlisted = unlistedFailure(pipeline);
+
   if (!pipelineFails(pipeline))
     throw new Ineligible(`The ${traitsOf(request).ci} no longer has failed jobs.`);
   return {

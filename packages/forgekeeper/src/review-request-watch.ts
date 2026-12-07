@@ -23,6 +23,7 @@ const TOUCH_INTERVAL = 24 * 60 * 60_000;
 // Announced request IDs a record keeps. Older ones are below any baseline a
 // busy PR/MR's history window still reaches.
 const MAX_ANNOUNCED = 100;
+
 // The author replies an update links, for its summary.
 export const MAX_REQUEST_REPLIES = 10;
 
@@ -91,6 +92,7 @@ export function authorReplies(
     )
     .sort((a, b) => Number(inJoined(b)) - Number(inJoined(a)) || a.order - b.order);
   const replies = all.slice(0, MAX_REQUEST_REPLIES);
+
   return {
     replies,
     participated: replies.filter(inJoined).length,
@@ -105,11 +107,14 @@ const plural = (count: number, one: string, many: string) => `${count} ${count =
 // counts only, never reply text.
 export function repliesLine(context: AuthorReplies, again: boolean): string | undefined {
   const total = context.replies.length + context.more;
+
   if (!total) return undefined;
+
   const parts = [
     ...(context.participated ? [`${context.participated} in threads you took part in`] : []),
     ...(context.resolved ? [`${context.resolved} in resolved threads`] : []),
   ];
+
   return `The author replied ${plural(total, 'time', 'times')} since ${
     again ? 'the previous request' : 'monitoring started'
   }${parts.length ? `: ${parts.join(', ')}` : ''}.`;
@@ -149,8 +154,11 @@ export function createReviewRequestWatcher(options: RequestWatcherOptions) {
   // Merges the stored and local records. The higher baseline is the safer one.
   const merged = (key: string, stored: RequestRecord | undefined) => {
     const mine = local.get(key);
+
     if (!stored || !mine) return mine ?? stored;
+
     const processed = Math.max(stored.processed ?? 0, mine.processed ?? 0);
+
     return {
       baseline: Math.max(stored.baseline, mine.baseline),
       announced: [...new Set([...stored.announced, ...mine.announced])].slice(-MAX_ANNOUNCED),
@@ -168,8 +176,10 @@ export function createReviewRequestWatcher(options: RequestWatcherOptions) {
     const key = feedbackKey(sessionID, request);
     const previous = merged(key, await options.record(key));
     const at = now();
+
     if (!previous) return remember(key, { baseline: history.newest, announced: [], seenAt: at });
     if (at < (retryAt.get(key) ?? 0)) return;
+
     const announced = new Set(previous.announced);
     const after = Math.max(previous.baseline, previous.processed ?? 0);
     // Requests the viewer made themselves, such as adding themselves as a
@@ -178,14 +188,17 @@ export function createReviewRequestWatcher(options: RequestWatcherOptions) {
       (event) =>
         event.order > after && !announced.has(event.id) && event.requester?.id !== history.viewerID,
     );
+
     if (!fresh.length) {
       if (at - previous.seenAt > TOUCH_INTERVAL) remember(key, { ...previous, seenAt: at });
       return;
     }
+
     // Requests that piled up, such as while OpenCode wasn't running, make one
     // update, about the newest.
     const event = fresh.at(-1)!;
     const before = history.requests.filter((entry) => entry.order < event.order).at(-1);
+
     try {
       await options.send(sessionID, request, event, {
         ...(before ? { previous: before } : {}),
@@ -194,6 +207,7 @@ export function createReviewRequestWatcher(options: RequestWatcherOptions) {
       });
       retryAt.delete(key);
       const latest = merged(key, local.get(key)) ?? previous;
+
       remember(key, {
         ...latest,
         announced: [...new Set([...latest.announced, ...fresh.map((entry) => entry.id)])].slice(
@@ -211,6 +225,7 @@ export function createReviewRequestWatcher(options: RequestWatcherOptions) {
   return {
     invalidate(sessionID: string, request: ReviewRequest) {
       const key = feedbackKey(sessionID, request);
+
       fetchedAt.delete(key);
       dirty.add(key);
     },
@@ -226,18 +241,23 @@ export function createReviewRequestWatcher(options: RequestWatcherOptions) {
     // and announces new requests. Resolves once that work is done.
     async check(sessionID: string, request: ReviewRequest): Promise<void> {
       const key = feedbackKey(sessionID, request);
+
       if (inflight.has(key) || !options.current(sessionID, request)) return;
       if (now() - (fetchedAt.get(key) ?? -Infinity) < interval) return;
+
       inflight.add(key);
       try {
         dirty.delete(key);
         fetchedAt.set(key, now());
         const history = await options.fetch(sessionID, request);
+
         if (!history?.complete) {
           fetchedAt.delete(key);
           return;
         }
+
         if (dirty.has(key) || !options.current(sessionID, request)) return;
+
         await observe(sessionID, request, history);
       } catch (error) {
         fetchedAt.delete(key);

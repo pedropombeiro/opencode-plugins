@@ -44,14 +44,18 @@ function matchesDestinationScope(
   if (destination.confidential && issue.confidential !== true) {
     return false;
   }
+
   if (epicRef) {
     if (!URL.canParse(issue.web_url)) return false;
+
     const url = new URL(issue.web_url);
+
     return (
       url.host.toLowerCase() === destination.host.toLowerCase() &&
       url.pathname.toLowerCase().startsWith(projectPath)
     );
   }
+
   return true;
 }
 
@@ -61,11 +65,13 @@ export function parseGitLabEpicRef(epic: string, defaultHost: string): GitLabEpi
   const urlMatch = trimmed.match(
     /^(https?:\/\/)([^/]+)\/groups\/(.+?)\/-\/(?:epics|work_items)\/(\d+)(?:[/?#].*)?$/,
   );
+
   if (urlMatch) {
-    const protocol = urlMatch[1]!;
-    const host = urlMatch[2]!;
-    const groupPath = urlMatch[3]!;
-    const iid = urlMatch[4]!;
+    const protocol = urlMatch[1];
+    const host = urlMatch[2];
+    const groupPath = urlMatch[3];
+    const iid = urlMatch[4];
+
     return {
       host,
       groupPath,
@@ -75,9 +81,11 @@ export function parseGitLabEpicRef(epic: string, defaultHost: string): GitLabEpi
   }
 
   const refMatch = trimmed.match(/^([A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*)&(\d+)$/);
+
   if (refMatch) {
-    const groupPath = refMatch[1]!;
-    const iid = refMatch[2]!;
+    const groupPath = refMatch[1];
+    const iid = refMatch[2];
+
     return {
       host: defaultHost,
       groupPath,
@@ -104,15 +112,19 @@ async function glabApi<T>(
   },
 ): Promise<T> {
   const args = ['api', '--hostname', host];
+
   if (options.paginate) args.push('--paginate');
   if (options.method && options.method !== 'GET') {
     args.push('--method', options.method);
   }
+
   let stdin: string | undefined;
+
   if (options.body !== undefined) {
     args.push('--header', 'Content-Type: application/json', '--input', '-');
     stdin = JSON.stringify(options.body);
   }
+
   args.push(endpoint);
 
   const result = await run('glab', args, {
@@ -123,6 +135,7 @@ async function glabApi<T>(
 
   if (result.code !== 0) {
     const detail = (result.stderr || result.stdout).trim();
+
     throw new Error(`glab api ${options.method ?? 'GET'} ${endpoint} failed: ${detail}`);
   }
 
@@ -139,11 +152,13 @@ export async function ventToGitLab(
   const epicRef = destination.epic
     ? parseGitLabEpicRef(destination.epic, destination.host)
     : undefined;
+
   if (epicRef && epicRef.host.toLowerCase() !== destination.host.toLowerCase()) {
     throw new Error(
       `GitLab epic host "${epicRef.host}" does not match destination host "${destination.host}".`,
     );
   }
+
   const host = destination.host;
   const cwd = deps.cwd ?? metadata.directory ?? process.cwd();
   const encodedProject = encodeURIComponent(destination.project);
@@ -163,6 +178,7 @@ export async function ventToGitLab(
     signal: deps.signal,
     paginate: true,
   });
+
   if (!Array.isArray(issues)) {
     throw new Error('GitLab open issue lookup did not return a list.');
   }
@@ -198,6 +214,7 @@ export async function ventToGitLab(
     );
 
     const url = note.id ? `${matchedIssue.web_url}#note_${note.id}` : matchedIssue.web_url;
+
     return {
       action: 'commented',
       destination: destinationName,
@@ -222,6 +239,7 @@ export async function ventToGitLab(
             paginate: true,
           },
         );
+
   if (!Array.isArray(closed)) {
     throw new Error('GitLab closed issue lookup did not return a list.');
   }
@@ -242,16 +260,19 @@ export async function ventToGitLab(
   const pinnedCandidate = input.closedMatchUrl
     ? closedCandidates.find((candidate) => candidate.issue.web_url === input.closedMatchUrl)
     : undefined;
+
   if (input.closedMatchUrl && !pinnedCandidate) {
     if (bestClosedMatch) {
       throw new Error(
         `Matched closed GitLab issue "${bestClosedMatch.item.issue.web_url}" does not match approved closedMatchUrl "${input.closedMatchUrl}".`,
       );
     }
+
     throw new Error(
       `Approved closedMatchUrl "${input.closedMatchUrl}" was not found among closed GitLab issues.`,
     );
   }
+
   const closedMatch = pinnedCandidate
     ? {
         item: pinnedCandidate,
@@ -266,6 +287,7 @@ export async function ventToGitLab(
   }
 
   let linkedClosedUrl: string | undefined;
+
   if (closedMatch) {
     const closedIssue = closedMatch.item.issue;
     const closedLabels = closedIssue.labels ?? [];
@@ -273,6 +295,7 @@ export async function ventToGitLab(
     if (input.onClosedMatch === 'reopen') {
       const kept = withoutResolutionLabels(closedLabels, destination.resolutionLabelPrefix);
       const resolutionLabels = closedLabels.filter((label) => !kept.includes(label));
+
       await glabApi<GitLabIssue>(
         deps.exec,
         host,
@@ -288,6 +311,7 @@ export async function ventToGitLab(
         },
       );
       let note: GitLabNote;
+
       try {
         note = await glabApi<GitLabNote>(
           deps.exec,
@@ -302,11 +326,13 @@ export async function ventToGitLab(
         );
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
+
         throw new Error(
           `Reopened ${closedIssue.web_url}, but adding the occurrence comment failed: ${detail}`,
           { cause: error },
         );
       }
+
       return {
         action: 'reopened',
         destination: destinationName,
@@ -336,9 +362,11 @@ export async function ventToGitLab(
   }
 
   let description = formatIssueBody(input, metadata);
+
   if (linkedClosedUrl) {
     description = `${description}\n\n${relatedToClosed(linkedClosedUrl)}`;
   }
+
   if (epicRef) {
     description = `${description}\n\n/epic ${epicRef.url}`;
   }
@@ -359,6 +387,7 @@ export async function ventToGitLab(
   let note: string | undefined = linkedClosedUrl
     ? `Linked the closed issue ${linkedClosedUrl}.`
     : undefined;
+
   if (epicRef && !created.epic && created.id) {
     try {
       await glabApi(
@@ -374,6 +403,7 @@ export async function ventToGitLab(
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       const detail = message.replace(/^glab api POST \S+ failed:\s*/, '');
+
       if (!/\b409\b/.test(detail) && !detail.toLowerCase().includes('already')) {
         note = `${note ? `${note} ` : ''}Issue created, but fallback epic link failed: ${message}`;
       }

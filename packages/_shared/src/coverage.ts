@@ -30,6 +30,7 @@ export interface CoverageComparison {
 
 function toPct(hit: number, found: number): number {
   if (found === 0) return 100;
+
   return Number(((hit / found) * 100).toFixed(2));
 }
 
@@ -42,6 +43,7 @@ function addEntry(target: CoverageEntry, source: CoverageEntry): CoverageEntry {
   const linesFound = target.lines.found + source.lines.found;
   const funcsHit = target.functions.hit + source.functions.hit;
   const funcsFound = target.functions.found + source.functions.found;
+
   return {
     lines: createCounts(linesHit, linesFound),
     functions: createCounts(funcsHit, funcsFound),
@@ -51,6 +53,7 @@ function addEntry(target: CoverageEntry, source: CoverageEntry): CoverageEntry {
 function packageNameForPath(filePath: string): string | undefined {
   const normalized = filePath.replace(/^\.\//, '');
   const match = /^packages\/([^/]+)\//.exec(normalized);
+
   return match ? match[1] : undefined;
 }
 
@@ -70,6 +73,7 @@ export function parseLcov(content: string): CoverageReport {
 
   for (const rawLine of content.split(/\r?\n/)) {
     const line = rawLine.trim();
+
     if (line === 'end_of_record') {
       if (currentFile) {
         const entry: CoverageEntry = {
@@ -77,14 +81,18 @@ export function parseLcov(content: string): CoverageReport {
           functions: createCounts(fnh, fnf),
         };
         const previous = files.get(currentFile);
+
         files.set(currentFile, previous ? addEntry(previous, entry) : entry);
         total = addEntry(total, entry);
         const pkg = packageNameForPath(currentFile);
+
         if (pkg) {
           const existingPkg = packages.get(pkg);
+
           packages.set(pkg, existingPkg ? addEntry(existingPkg, entry) : entry);
         }
       }
+
       currentFile = undefined;
       fnf = 0;
       fnh = 0;
@@ -94,6 +102,7 @@ export function parseLcov(content: string): CoverageReport {
     }
 
     const separator = line.indexOf(':');
+
     if (separator === -1) continue;
     const key = line.slice(0, separator);
     const value = line.slice(separator + 1);
@@ -134,6 +143,7 @@ export function parseLcov(content: string): CoverageReport {
 
 function compareMetric(head: MetricCounts, base: MetricCounts): MetricComparison {
   const delta = Number((head.pct - base.pct).toFixed(2));
+
   return {
     base,
     head,
@@ -148,6 +158,7 @@ function formatCounts(counts: MetricCounts): string {
 
 function formatDelta(delta: number): string {
   if (delta > 0) return `+${delta.toFixed(2)}%`;
+
   return `${delta.toFixed(2)}%`;
 }
 
@@ -161,6 +172,7 @@ export function compareCoverage(head: CoverageReport, base: CoverageReport): Cov
       `Line coverage dropped from ${formatCounts(base.lines)} to ${formatCounts(head.lines)} (${formatDelta(lines.delta)})`,
     );
   }
+
   if (functions.regressed) {
     regressions.push(
       `Function coverage dropped from ${formatCounts(base.functions)} to ${formatCounts(head.functions)} (${formatDelta(functions.delta)})`,
@@ -178,7 +190,9 @@ export function compareCoverage(head: CoverageReport, base: CoverageReport): Cov
 function formatPackageComparisonCell(head?: MetricCounts, base?: MetricCounts): string {
   if (!head) return '-';
   if (!base) return formatCounts(head);
+
   const delta = Number((head.pct - base.pct).toFixed(2));
+
   return `${base.pct.toFixed(2)}% -> ${head.pct.toFixed(2)}% (${formatDelta(delta)})`;
 }
 
@@ -187,6 +201,7 @@ export function formatCoverageSummary(head: CoverageReport, base?: CoverageRepor
 
   if (base) {
     const comparison = compareCoverage(head, base);
+
     lines.push(
       '| Metric | Base | Head | Delta | Status |',
       '| --- | ---: | ---: | ---: | --- |',
@@ -195,6 +210,7 @@ export function formatCoverageSummary(head: CoverageReport, base?: CoverageRepor
     );
 
     const packageNames = new Set([...base.packages.keys(), ...head.packages.keys()]);
+
     if (packageNames.size > 0) {
       lines.push(
         '',
@@ -203,6 +219,7 @@ export function formatCoverageSummary(head: CoverageReport, base?: CoverageRepor
         ...[...packageNames].sort().map((pkg) => {
           const headPkg = head.packages.get(pkg);
           const basePkg = base.packages.get(pkg);
+
           return `| \`${pkg}\` | ${formatPackageComparisonCell(headPkg?.functions, basePkg?.functions)} | ${formatPackageComparisonCell(headPkg?.lines, basePkg?.lines)} |`;
         }),
       );

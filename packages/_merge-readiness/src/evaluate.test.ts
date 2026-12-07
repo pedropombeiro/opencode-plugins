@@ -70,6 +70,7 @@ describe('canMergeNow vs canEnableAutoMerge and indeterminate stage', () => {
     const result = evaluateMergeReadiness(gitlabMr(), {
       viewer: { id: 'gid://gitlab/User/1', username: 'pedro' },
     });
+
     expect(result.stage).toBe('ready');
     expect(result.canMergeNow).toBe(true);
     expect(result.canEnableAutoMerge).toBe(true);
@@ -86,6 +87,7 @@ describe('canMergeNow vs canEnableAutoMerge and indeterminate stage', () => {
       }),
       { viewer: { id: 'gid://gitlab/User/1', username: 'pedro' } },
     );
+
     expect(result.stage).toBe('ready');
     expect(result.canMergeNow).toBe(false);
     expect(result.canEnableAutoMerge).toBe(true);
@@ -97,6 +99,7 @@ describe('canMergeNow vs canEnableAutoMerge and indeterminate stage', () => {
     const unread = evaluateMergeReadiness(gitlabMr({ canMerge: undefined }), {
       viewer: { id: 'gid://gitlab/User/1', username: 'pedro' },
     });
+
     expect(unread.stage).toBe('ready');
     expect(unread.canMergeNow).toBe('unknown');
     expect(unread.canEnableAutoMerge).toBe(true);
@@ -105,6 +108,7 @@ describe('canMergeNow vs canEnableAutoMerge and indeterminate stage', () => {
       viewer: { id: 'gid://gitlab/User/2', username: 'alice' },
       viewerMatchesAuthenticated: false,
     });
+
     expect(otherViewer.canMergeNow).toBe('unknown');
     expect(otherViewer.canEnableAutoMerge).toBe('unknown');
   });
@@ -113,6 +117,7 @@ describe('canMergeNow vs canEnableAutoMerge and indeterminate stage', () => {
     const green = evaluateMergeReadiness(githubPr(), {
       viewer: { id: 'U_AUTHOR', username: 'pedro' },
     });
+
     expect(green.stage).toBe('ready');
     expect(green.canMergeNow).toBe('unknown');
     expect(green.canEnableAutoMerge).toBe('unknown');
@@ -121,6 +126,7 @@ describe('canMergeNow vs canEnableAutoMerge and indeterminate stage', () => {
       githubPr({ pipeline: { status: 'PENDING', label: '1 check pending' } }),
       { viewer: { id: 'U_AUTHOR', username: 'pedro' } },
     );
+
     expect(pending.stage).toBe('waiting-on-ci');
     expect(pending.canMergeNow).toBe(false);
     expect(pending.canEnableAutoMerge).toBe('unknown');
@@ -128,6 +134,7 @@ describe('canMergeNow vs canEnableAutoMerge and indeterminate stage', () => {
 
   test('reports stage=indeterminate when data is partial and no hard blocker is observed', () => {
     const partialThreads = evaluateMergeReadiness(gitlabMr({ threadsComplete: false }));
+
     expect(partialThreads.stage).toBe('indeterminate');
     expect(partialThreads.completeness.complete).toBe(false);
     expect(partialThreads.completeness.threadsComplete).toBe(false);
@@ -135,12 +142,14 @@ describe('canMergeNow vs canEnableAutoMerge and indeterminate stage', () => {
     expect(partialThreads.canEnableAutoMerge).toBe('unknown');
 
     const unknownConflicts = evaluateMergeReadiness(githubPr({ conflictsKnown: false }));
+
     expect(unknownConflicts.stage).toBe('indeterminate');
     expect(unknownConflicts.completeness.conflictsKnown).toBe(false);
 
     const unknownThreadPolicy = evaluateMergeReadiness(
       githubPr({ unresolvedThreads: 1, discussionResolutionRequired: undefined }),
     );
+
     expect(unknownThreadPolicy.stage).toBe('indeterminate');
     expect(unknownThreadPolicy.completeness.discussionResolutionKnown).toBe(false);
   });
@@ -159,6 +168,7 @@ describe('verified viewer facts vs presentation perspective', () => {
       }),
       { viewer: { id: 'U_PAST', username: 'platform-team' } },
     );
+
     expect(teamOnly.viewer.isRequestedReviewer).toBe(false);
     expect(teamOnly.perspective).toBe('reviewer');
     expect(teamOnly.todos.find((todo) => todo.code === 'awaiting-review')?.summary).not.toBe(
@@ -181,9 +191,11 @@ describe('verified viewer facts vs presentation perspective', () => {
       }),
       { viewer: { id: 'U_BOB', username: 'bob' } },
     );
+
     expect(pendingHuman.viewer.isRequestedReviewer).toBe(true);
     expect(pendingHuman.perspective).toBe('reviewer');
     const reviewTodo = pendingHuman.todos.find((todo) => todo.code === 'awaiting-review');
+
     expect(reviewTodo?.summary).toBe('Your review is requested');
     expect(reviewTodo?.actionableByViewer).toBe(true);
     expect(reviewTodo?.detail).toBe('Also awaiting @carol');
@@ -208,8 +220,10 @@ describe('verified viewer facts vs presentation perspective', () => {
       }),
       { viewer: { id: 'gid://gitlab/User/3', username: 'carol' } },
     );
+
     expect(multiRequired.viewer.eligibleForMissingRules).toEqual(['Backend Maintainers']);
     const multiTodo = multiRequired.todos.find((todo) => todo.code === 'missing-approval-rule');
+
     expect(multiTodo?.summary).toBe('You can contribute an approval for rule: Backend Maintainers');
     expect(multiTodo?.actionableByViewer).toBe(true);
 
@@ -231,6 +245,7 @@ describe('verified viewer facts vs presentation perspective', () => {
       }),
       { viewer: { id: 'gid://gitlab/User/3', username: 'carol' } },
     );
+
     expect(
       singleRequired.todos.find((todo) => todo.code === 'missing-approval-rule')?.summary,
     ).toBe('Your approval can satisfy rule: Code Owners');
@@ -245,6 +260,7 @@ describe('verified viewer facts vs presentation perspective', () => {
       }),
       { role: 'author' },
     );
+
     expect(asAuthor.perspective).toBe('author');
     expect(asAuthor.viewer.verified).toBe(false);
     expect(asAuthor.todos.find((todo) => todo.code === 'draft')?.summary).toBe(
@@ -268,6 +284,7 @@ describe('verified viewer facts vs presentation perspective', () => {
       }),
       { role: 'reviewer' },
     );
+
     expect(asReviewer.perspective).toBe('reviewer');
     expect(asReviewer.viewer.verified).toBe(false);
     expect(
@@ -282,12 +299,14 @@ describe('verified viewer facts vs presentation perspective', () => {
     const author = resolveViewerContext(gitlabMr(), {
       viewer: { id: 'gid://gitlab/User/1', username: 'pedro' },
     });
+
     expect(author.perspective).toBe('author');
     expect(author.viewer.isAuthor).toBe(true);
 
     const observer = resolveViewerContext(gitlabMr(), {
       viewer: { id: 'gid://gitlab/User/999', username: 'stranger' },
     });
+
     expect(observer.perspective).toBe('observer');
     expect(observer.viewer.isAuthor).toBe(false);
     expect(observer.viewer.isRequestedReviewer).toBe(false);
@@ -395,10 +414,12 @@ describe('advisory local checkout drift', () => {
       viewer: { id: 'gid://gitlab/User/1', username: 'pedro' },
       localHeadSha: 'local-sha',
     });
+
     expect(result.stage).toBe('ready');
     expect(result.canMergeNow).toBe(true);
     expect(result.canEnableAutoMerge).toBe(true);
     const drift = result.todos.find((todo) => todo.code === 'local-head-mismatch');
+
     expect(drift).toEqual({
       code: 'local-head-mismatch',
       blocking: false,
@@ -414,6 +435,7 @@ describe('advisory local checkout drift', () => {
     const result = evaluateMergeReadiness(gitlabMr({ headSha: 'same-sha' }), {
       localHeadSha: 'same-sha',
     });
+
     expect(result.todos.some((todo) => todo.code === 'local-head-mismatch')).toBe(false);
   });
 });
@@ -430,12 +452,14 @@ describe('non-open and active auto-merge stages', () => {
         pipeline: { status: 'RUNNING', label: 'running' },
       }),
     );
+
     expect(autoMerge.stage).toBe('auto-merge-active');
     expect(autoMerge.autoMergeActive).toBe(true);
     expect(autoMerge.canMergeNow).toBe(false);
     expect(autoMerge.canEnableAutoMerge).toBe(false);
 
     const train = evaluateMergeReadiness(gitlabMr({ autoMergeEnabled: true, mergeTrainIndex: 1 }));
+
     expect(train.stage).toBe('auto-merge-active');
     expect(train.summary).toBe('MR is in the merge train at position 2.');
 
@@ -445,6 +469,7 @@ describe('non-open and active auto-merge stages', () => {
         pipeline: { status: 'PENDING', label: '1 check pending' },
       }),
     );
+
     expect(githubAutoMerge.stage).toBe('auto-merge-active');
     expect(githubAutoMerge.autoMergeActive).toBe(true);
     expect(githubAutoMerge.canMergeNow).toBe(false);
@@ -467,12 +492,14 @@ describe('evaluator edge cases', () => {
       }),
       { viewer: { id: 'U_AUTHOR', username: 'pedro' } },
     );
+
     expect(cancelled.stage).toBe('indeterminate');
     expect(cancelled.canMergeNow).toBe('unknown');
     expect(cancelled.canEnableAutoMerge).toBe('unknown');
     expect(cancelled.summary).toContain('cancelled');
     expect(cancelled.summary).not.toContain('passing checks');
     const todo = cancelled.todos.find((item) => item.code === 'ci-cancelled');
+
     expect(todo).toMatchObject({
       code: 'ci-cancelled',
       blocking: false,
@@ -486,6 +513,7 @@ describe('evaluator edge cases', () => {
         pipeline: { status: 'CANCELLED', label: '1 check stale' },
       }),
     );
+
     expect(stale.stage).toBe('indeterminate');
     expect(stale.summary).toContain('stale');
     expect(stale.todos.find((item) => item.code === 'ci-cancelled')?.summary).toContain('stale');
@@ -505,11 +533,13 @@ describe('evaluator edge cases', () => {
       }),
       { viewer: { id: 'gid://gitlab/User/1', username: 'pedro' } },
     );
+
     expect(asAuthor.stage).toBe('ready');
     expect(asAuthor.canMergeNow).toBe(true);
     expect(asAuthor.canEnableAutoMerge).toBe(true);
     expect(asAuthor.facts.approvalsSatisfied).toBe(true);
     const authorReviewTodo = asAuthor.todos.find((todo) => todo.code === 'awaiting-review');
+
     expect(authorReviewTodo).toMatchObject({
       code: 'awaiting-review',
       blocking: false,
@@ -531,6 +561,7 @@ describe('evaluator edge cases', () => {
       }),
       { viewer: { id: 'gid://gitlab/User/3', username: 'bob' } },
     );
+
     expect(asOptionalReviewer.stage).toBe('ready');
     expect(asOptionalReviewer.canMergeNow).toBe(true);
     expect(asOptionalReviewer.perspective).toBe('reviewer');
@@ -554,6 +585,7 @@ describe('evaluator edge cases', () => {
       }),
       { viewer: { id: 'U_AUTHOR', username: 'pedro' } },
     );
+
     expect(unprotected.stage).toBe('ready');
     expect(unprotected.facts.approvalsSatisfied).toBe('unknown');
     expect(unprotected.todos.some((todo) => todo.code === 'needs-reviewer')).toBe(false);
@@ -569,6 +601,7 @@ describe('evaluator edge cases', () => {
       }),
       { viewer: { id: 'U_AUTHOR', username: 'pedro' } },
     );
+
     expect(reviewRequired.stage).toBe('needs-review');
     expect(reviewRequired.facts.approvalsSatisfied).toBe(false);
     expect(reviewRequired.todos.find((todo) => todo.code === 'needs-reviewer')).toMatchObject({
@@ -602,6 +635,7 @@ describe('evaluator edge cases', () => {
         },
       },
     );
+
     expect(result.completeness.complete).toBe(true);
     expect(result.completeness.discussionsComplete).toBe(false);
     expect(result.completeness.incompleteThreadCount).toBe(1);
@@ -624,6 +658,7 @@ describe('evaluator edge cases', () => {
       }),
       { viewer: { username: 'Pedro' } },
     );
+
     expect(result.viewer.isAuthor).toBe(true);
     expect(result.perspective).toBe('author');
     expect(result.summary).toBe('MR is a draft; mark it ready for review when done.');
@@ -641,6 +676,7 @@ describe('evaluator edge cases', () => {
         viewerMatchesAuthenticated: true,
       },
     );
+
     expect(result.stage).toBe('ready');
     expect(result.canMergeNow).toBe(false);
     expect(result.canEnableAutoMerge).toBe(false);
@@ -657,6 +693,7 @@ describe('evaluator edge cases', () => {
       }),
       { viewer: { id: 'gid://gitlab/User/1', username: 'pedro' } },
     );
+
     expect(result.stage).toBe('indeterminate');
     expect(result.summary).toBe('MR merge status is locked paths.');
   });

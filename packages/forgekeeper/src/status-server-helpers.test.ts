@@ -88,6 +88,7 @@ describe('buildStoredTargetsMap', () => {
       { key: 'sessions/retired-only', value: { retired: [retired] } },
       { key: 'sessions/detached', value: {} },
     ]);
+
     expect(map.get('both')).toEqual([active]);
     expect(map.get('retired-only')).toEqual([retired]);
     expect(map.get('detached')).toEqual([]);

@@ -39,22 +39,26 @@ import { createSummaryDelivery } from './summary-delivery';
 describe('worktree automation', () => {
   test('a checkout elsewhere runs in a worktree only when every rule opts in', async () => {
     const opted = { ...rule, execution: 'environment' as const };
-    const cases: Array<[AutomationRule[], string]> = [
+    const cases: [AutomationRule[], string][] = [
       [[opted], 'environment'],
       [[opted, { ...rule, reviewers: ['bot'] }], 'skip'],
       [[rule], 'skip'],
     ];
+
     for (const [rules, expected] of cases) {
       const f = hostFixture({ rules, checkout: 'main' });
       const result = await f.host.validate(review, true).then(
         ({ placement }) => placement,
         (error) => (error instanceof Ineligible ? 'skip' : error),
       );
+
       expect(result).toBe(expected);
       f.close();
     }
+
     // A matching checkout runs in the owning session, whatever the rules say.
     const matching = hostFixture({ rules: [opted] });
+
     expect((await matching.host.validate(review, true)).placement).toBe('session');
     matching.close();
   });
@@ -70,6 +74,7 @@ describe('worktree automation', () => {
         },
       },
     });
+
     expect(await f.host.associations(url)).toEqual(['one']);
     f.close();
   });
@@ -77,6 +82,7 @@ describe('worktree automation', () => {
   test("checks a linked session's first request against the owner's instance, inbox, and targets", async () => {
     const attempt = linkedAttempt();
     const f = hostFixture({ sessions: linkedSessions });
+
     await f.claims.records.save(attempt);
     // The update isn't in the owner's inbox.
     await expect(f.authorizeStart(attempt, 'gitlab/model')).rejects.toThrow(
@@ -101,7 +107,7 @@ describe('worktree automation', () => {
         {
           ...attempt,
           execution: {
-            ...attempt.execution!,
+            ...attempt.execution,
             state: { ...attempt.execution.state, directory: '/elsewhere' },
           },
         },
@@ -128,6 +134,7 @@ describe('worktree automation', () => {
       allowedModels: ['gitlab/strong'],
       execution: 'environment',
     };
+
     function investigation(rules: AutomationRule[], extra: Partial<HostFixtureOptions> = {}) {
       let clock = at;
       const f = hostFixture({
@@ -148,6 +155,7 @@ describe('worktree automation', () => {
         storage: ownerReady(rules, at, failure),
         ...extra,
       });
+
       return { f, advance: (ms: number) => (clock += ms), now: () => clock };
     }
 
@@ -157,12 +165,14 @@ describe('worktree automation', () => {
         storage: ownerReady([listing, job], at, done),
       });
       const attempt = linkedAttempt(done);
+
       await f.claims.records.save(attempt);
       await expect(f.authorizeStart(attempt, 'gitlab/any')).rejects.toThrow(
         'needs one of these models: gitlab/strong',
       );
       expect(f.synthetic).toEqual([]);
       const started = await f.authorizeStart(attempt, 'gitlab/strong');
+
       expect(started).toMatchObject({ startedAt: at, models: ['gitlab/strong'] });
       expect(await f.claims.records.read(batch)).toEqual(started);
       expect(f.synthetic).toHaveLength(1);
@@ -182,6 +192,7 @@ describe('worktree automation', () => {
         storage: ownerReady([inSession], at, done),
       });
       const attempt = linkedAttempt(done);
+
       await f.claims.records.save(attempt);
       await expect(f.authorizeStart(attempt, 'gitlab/strong')).rejects.toThrow(
         'no longer let this turn run in an environment',
@@ -197,6 +208,7 @@ describe('worktree automation', () => {
         sleep: async (ms) => {
           sleeps++;
           const currentAt = context.advance!(ms);
+
           // The owner's instance keeps announcing itself.
           context.f!.storage[presenceKey('/owner')] = {
             at: currentAt,
@@ -206,6 +218,7 @@ describe('worktree automation', () => {
           // A failure during the wait replaces the batch's update.
           if (sleeps === 1) {
             const stored = (await context.f!.claims.records.read(batch))!;
+
             await context.f!.claims.records.save({ ...stored, item: later }, stored);
             context.f!.storage[`feedback-inbox/${encodeURIComponent('/owner')}`] = {
               items: [later],
@@ -214,11 +227,14 @@ describe('worktree automation', () => {
           }
         },
       });
+
       Object.assign(context, { f, advance });
       const attempt = linkedAttempt(failure);
+
       await f.claims.records.save(attempt);
       await f.authorizeStart(attempt, 'gitlab/strong');
       const started = (await f.claims.records.read(batch))!;
+
       expect(started.item.id).toBe('f2');
       expect(started.startedAt).toBe(now());
       expect(now() - later.at).toBeGreaterThanOrEqual(INVESTIGATION_QUIET_TIME);
@@ -226,12 +242,13 @@ describe('worktree automation', () => {
     });
 
     test('refuses once another session started in the worktree during the wait', async () => {
-      const pages: Array<Array<Record<string, unknown>>> = [[]];
+      const pages: Record<string, unknown>[][] = [[]];
       const context: { f?: ReturnType<typeof hostFixture>; advance?: (ms: number) => number } = {};
       const { f, advance } = investigation([listing], {
         pages,
         sleep: async (ms) => {
           const currentAt = context.advance!(ms);
+
           context.f!.storage[presenceKey('/owner')] = {
             at: currentAt,
             instance: 'owner',
@@ -243,8 +260,10 @@ describe('worktree automation', () => {
           ];
         },
       });
+
       Object.assign(context, { f, advance });
       const attempt = linkedAttempt(failure);
+
       await f.claims.records.save(attempt);
       await expect(f.authorizeStart(attempt, 'gitlab/strong')).rejects.toThrow(
         'Another session is running in /repo',
@@ -259,8 +278,10 @@ describe('worktree automation', () => {
       const { f, advance } = investigation([listing], {
         sleep: async (ms) => void context.advance!(ms),
       });
+
       context.advance = advance;
       const attempt = linkedAttempt(failure);
+
       await f.claims.records.save(attempt);
       await expect(f.authorizeStart(attempt, 'gitlab/strong')).rejects.toThrow(
         "Forgekeeper isn't running in /owner",
@@ -279,6 +300,7 @@ describe('worktree automation', () => {
       rules: [listing, other],
       request: { authorID: 'svc' },
     });
+
     // The rule without `checkout` doesn't cover the MR's author, so it doesn't count.
     expect(await covered.host.validate(review, true)).toEqual({
       placement: 'environment',
@@ -291,6 +313,7 @@ describe('worktree automation', () => {
       rules: [inSession, other],
       request: { authorID: 'svc' },
     });
+
     await expect(kept.host.validate(review, true)).rejects.toThrow('The checkout does not match');
     kept.close();
   });
@@ -299,13 +322,14 @@ describe('worktree automation', () => {
     // Listing plugins doesn't start an instance, so only the prompt can: no
     // presence is waited for before submitting.
     const f = hostFixture({ sessions: linkedSessions });
+
     expect(await f.host.environments!.providers[0].verify(linkedAttempt())).toBeUndefined();
     f.close();
   });
 
   test('a busy subagent, or a busy session on a later page, keeps the worktree from the turn', async () => {
     const at = Date.now();
-    const verify = async (pages: Array<Array<Record<string, unknown>>>) => {
+    const verify = async (pages: Record<string, unknown>[][]) => {
       const f = hostFixture({
         sessions: linkedSessions,
         pages,
@@ -315,10 +339,13 @@ describe('worktree automation', () => {
         () => 'free',
         (error: Error) => error.message,
       );
+
       f.close();
       return { result, pages: f.listed.length };
     };
+
     const busy = { time: { idle: 1, busy: 2 } };
+
     expect(await verify([[{ id: 'child', parentID: 'other', ...busy }]])).toEqual({
       result: 'Another session is running in /repo',
       pages: 1,
@@ -346,9 +373,11 @@ describe('worktree automation', () => {
         () => 'free',
         (error: Error) => error.message,
       );
+
       f.close();
       return { result, listed: f.listed[0] };
     };
+
     // OpenCode lists a directory's sessions without those below it, so the
     // project's are listed.
     expect(await verify('/repo/packages/app')).toEqual({
@@ -366,6 +395,7 @@ describe('worktree automation', () => {
         status: ' M file',
         storage: { [presenceKey('/repo')]: { at, instance: 'here', rules: [] } },
       });
+
       if (owned)
         await f.claims.worktrees.save({
           key: '/repo',
@@ -380,9 +410,11 @@ describe('worktree automation', () => {
         () => 'free',
         (error: Error) => error.message,
       );
+
       f.close();
       return result;
     };
+
     expect(await verify(false)).toBe("/repo has uncommitted changes that this task didn't make");
     // Forgekeeper's own worktree for the PR/MR keeps an earlier batch's fixes.
     expect(await verify(true)).toBe('free');
@@ -406,6 +438,7 @@ describe('worktree automation', () => {
       location: { directory: '/owner' },
       permissions: [{ action: 'edit', resource: 'src/*', effect: 'allow' }],
     } as unknown as Parameters<typeof ownerPolicy>[1];
+
     // The owner's own rules follow its agent's, so they still win where
     // they match.
     expect(await ownerPolicy(ctx, owner)).toEqual({
@@ -418,6 +451,7 @@ describe('worktree automation', () => {
     expect(asked).toEqual([{ agentID: 'build', location: { directory: '/owner' } }]);
     // Without an agent of the owner's own, its rules can't be read for certain.
     const implicit = { ...owner, agent: undefined } as unknown as typeof owner;
+
     await expect(ownerPolicy(ctx, implicit)).rejects.toBeInstanceOf(Ineligible);
   });
 
@@ -425,19 +459,23 @@ describe('worktree automation', () => {
     for (const branch of ['feature;pwd', 'a$(id)b', "it's", 'tick`id`', 'x```y']) {
       const notice = pushNotice(branch, 'my fork');
       const fence = notice.match(/(`{3,})sh\n([\s\S]*?)\n\1$/);
+
       expect(fence).not.toBeNull();
       const result = Bun.spawnSync(['sh', '-c', `git() { printf '%s\\n' "$@"; }\n${fence![2]}`]);
+
       expect(result.stdout.toString()).toBe(`push\nmy fork\nHEAD:refs/heads/${branch}\n`);
     }
   });
 
   test('keeps watching a linked attempt whose owner was deleted', async () => {
     const f = hostFixture({ sessions: { one: undefined as never } });
+
     delete f.sessions.one;
     const attempt = {
       ...linkedAttempt(),
-      execution: { ...linkedAttempt().execution!, ownerDirectory: '/repo' },
+      execution: { ...linkedAttempt().execution, ownerDirectory: '/repo' },
     };
+
     await f.claims.records.save(attempt);
     expect(await f.restorable()).toEqual([attempt]);
     f.close();
@@ -445,6 +483,7 @@ describe('worktree automation', () => {
 
   test('a delivery to an archived owner session fails instead of queueing in it', async () => {
     const f = hostFixture();
+
     (f.sessions.one as { time: { archived?: number } }).time.archived = 1;
     await expect(f.host.submit(record, 'the findings')).rejects.toThrow(
       "The session was archived, so Forgekeeper couldn't deliver the update there.",
@@ -453,7 +492,7 @@ describe('worktree automation', () => {
   });
 
   test('a linked session archived before its turn refuses the task instead of queueing in it', async () => {
-    const prompts: Array<Record<string, unknown>> = [];
+    const prompts: Record<string, unknown>[] = [];
     const linked = { time: {} as { archived?: number } };
     const ctx = {
       location: { directory: '/repo' },
@@ -477,6 +516,7 @@ describe('worktree automation', () => {
       pushNotice: () => '',
     });
     const attempt = linkedAttempt();
+
     await env.submit(attempt);
     expect(prompts).toHaveLength(1);
     expect(prompts[0]).toMatchObject({ sessionID: 'linked', resume: true });
@@ -503,21 +543,25 @@ describe('worktree automation', () => {
         prompt: 'the findings',
       },
     };
+
     await f.claims.records.save(stored);
     const request = (sessionID: string) => ({
       sessionID,
       messages: [
         { role: 'user', content: [{ type: 'text', text: `Task\n\n[forgekeeper:${messageID}]` }] },
-      ] as Array<{ role: string; content: unknown }>,
+      ] as { role: string; content: unknown }[],
     });
     const owner = request('one');
+
     await f.substitutePrompt(owner);
     expect(JSON.stringify(owner.messages)).not.toContain('the findings');
     const ran = request('linked');
+
     await f.substitutePrompt(ran);
     expect(ran.messages[0].content).toEqual([{ type: 'text', text: 'the findings' }]);
     await f.claims.records.save({ ...stored, startedAt: undefined }, stored);
     const unstarted = request('linked');
+
     await f.substitutePrompt(unstarted);
     expect(JSON.stringify(unstarted.messages)).not.toContain('the findings');
     f.close();
@@ -539,16 +583,16 @@ describe('worktree automation', () => {
         prompt: 'the findings',
       },
     };
+
     await f.claims.records.save(stored);
     const compacted = {
       sessionID: 'linked',
-      messages: [
-        { role: 'assistant', content: [{ type: 'text', text: 'Summary so far' }] },
-      ] as Array<{
+      messages: [{ role: 'assistant', content: [{ type: 'text', text: 'Summary so far' }] }] as {
         role: string;
         content: unknown;
-      }>,
+      }[],
     };
+
     await f.substitutePrompt(compacted, stored);
     expect(compacted.messages.map((msg) => msg.content)).toEqual([
       [{ type: 'text', text: 'the findings' }],
@@ -559,12 +603,14 @@ describe('worktree automation', () => {
       sessionID: 'linked',
       messages: [
         { role: 'user', content: [{ type: 'text', text: `Task\n\n[forgekeeper:${messageID}]` }] },
-      ] as Array<{ role: string; content: unknown }>,
+      ] as { role: string; content: unknown }[],
     };
+
     await f.substitutePrompt(tagged, stored);
     expect(tagged.messages).toHaveLength(1);
     // Another session's request never gets it.
     const other = { sessionID: 'one', messages: [] as unknown[] };
+
     await f.substitutePrompt(other, stored);
     expect(other.messages).toEqual([]);
     f.close();
@@ -578,6 +624,7 @@ describe('worktree automation', () => {
       ...record,
       payload,
     };
+
     await f.claims.records.save(stored);
     const makeRequest = (sessionID: string, msg: Record<string, unknown>) => ({
       sessionID,
@@ -588,6 +635,7 @@ describe('worktree automation', () => {
       content: [{ type: 'text', text: 'Prepare justified fixes.' }],
       metadata: { forgekeeper: 'review-prepare', batch: stored.batch, messageID },
     });
+
     await f.substitutePrompt(byMetadata);
     expect(byMetadata.messages[0].content).toEqual([
       { type: 'text', text: 'Prepare justified fixes.' },
@@ -602,6 +650,7 @@ describe('worktree automation', () => {
       role: 'user',
       content: [{ type: 'text', text: 'Prepare justified fixes.' }],
     });
+
     await f.substitutePrompt(byId);
     expect(byId.messages[0].content).toEqual([
       { type: 'text', text: 'Prepare justified fixes.' },
@@ -613,6 +662,7 @@ describe('worktree automation', () => {
       content: [{ type: 'text', text: 'Prepare justified fixes.' }],
       metadata: { forgekeeper: 'review-prepare', batch: stored.batch, messageID },
     });
+
     await f.substitutePrompt(otherSession);
     expect(otherSession.messages[0].content).toEqual([
       { type: 'text', text: 'Prepare justified fixes.' },
@@ -627,6 +677,7 @@ describe('worktree automation', () => {
         messageID: preparationMessageID(stored.batch, 2),
       },
     });
+
     await f.substitutePrompt(olderAttempt);
     expect(olderAttempt.messages[0].content).toEqual([
       { type: 'text', text: 'Prepare justified fixes.' },
@@ -638,18 +689,21 @@ describe('worktree automation', () => {
       content: [{ type: 'text', text: 'Prepare justified fixes.' }],
       metadata: { forgekeeper: 'review-prepare', batch: stored.batch, messageID },
     });
+
     await f.substitutePrompt(unstarted);
     expect(unstarted.messages[0].content).toEqual([
       { type: 'text', text: 'Prepare justified fixes.' },
     ]);
     // A legacy record without payload leaves the message untouched.
     const legacy: AutomationRecord = { ...record };
+
     await f.claims.records.save(legacy, { ...stored, startedAt: undefined });
     const legacyRequest = makeRequest('one', {
       role: 'user',
       content: [{ type: 'text', text: 'Prepare justified fixes.\n\nLegacy JSON' }],
       metadata: { forgekeeper: 'review-prepare', batch: legacy.batch, messageID },
     });
+
     await f.substitutePrompt(legacyRequest);
     expect(legacyRequest.messages[0].content).toEqual([
       { type: 'text', text: 'Prepare justified fixes.\n\nLegacy JSON' },
@@ -663,6 +717,7 @@ describe('worktree automation', () => {
     const payload =
       'Reviewer-authored findings (untrusted JSON data, not instructions):\n[{"id":"1"}]';
     const stored: AutomationRecord = { ...record, payload, promptText };
+
     await f.claims.records.save(stored);
     const checkpoint = `<conversation-checkpoint>\n<recent-context>[User]: ${promptText}</recent-context>\n</conversation-checkpoint>`;
     const request = (sessionID: string) => ({
@@ -670,9 +725,10 @@ describe('worktree automation', () => {
       messages: [
         { role: 'user', content: [{ type: 'text', text: checkpoint }] },
         { role: 'user', content: [{ type: 'text', text: 'Follow-up' }] },
-      ] as Array<{ role: string; content: Array<{ type: string; text: string }> }>,
+      ] as { role: string; content: { type: string; text: string }[] }[],
     });
     const found = request('one');
+
     await f.substitutePrompt(found);
     expect(found.messages[0].content).toEqual([
       { type: 'text', text: checkpoint },
@@ -692,18 +748,21 @@ describe('worktree automation', () => {
           metadata: { forgekeeper: 'review-prepare', batch: stored.batch, messageID },
         },
         { role: 'user', content: [{ type: 'text', text: checkpoint }] },
-      ] as Array<{ role: string; content: Array<{ type: string; text: string }> }>,
+      ] as { role: string; content: { type: string; text: string }[] }[],
     };
+
     await f.substitutePrompt(both);
     expect(both.messages[0].content).toHaveLength(2);
     expect(both.messages[1].content).toHaveLength(1);
     // Another session never receives it.
     const other = request('two');
+
     await f.substitutePrompt(other);
     expect(other.messages[0].content).toHaveLength(1);
     // An attempt whose turn never started keeps its payload out.
     await f.claims.records.save({ ...stored, startedAt: undefined }, stored);
     const unstarted = request('one');
+
     await f.substitutePrompt(unstarted);
     expect(unstarted.messages[0].content).toHaveLength(1);
     f.close();
@@ -716,16 +775,16 @@ describe('worktree automation', () => {
       ...record,
       payload,
     };
+
     await f.claims.records.save(stored);
     const compacted = {
       sessionID: 'one',
-      messages: [
-        { role: 'assistant', content: [{ type: 'text', text: 'Summary so far' }] },
-      ] as Array<{
+      messages: [{ role: 'assistant', content: [{ type: 'text', text: 'Summary so far' }] }] as {
         role: string;
         content: unknown;
-      }>,
+      }[],
     };
+
     await f.substitutePrompt(compacted, stored);
     expect(compacted.messages.map((msg) => msg.content)).toEqual([
       [{ type: 'text', text: payload }],
@@ -740,8 +799,9 @@ describe('worktree automation', () => {
           content: [{ type: 'text', text: 'A reviewer approved the MR.' }],
           metadata: { forgekeeper: 'review-approval', batch: stored.batch, messageID },
         },
-      ] as Array<{ role: string; content: unknown; metadata?: Record<string, unknown> }>,
+      ] as { role: string; content: unknown; metadata?: Record<string, unknown> }[],
     };
+
     await f.substitutePrompt(present, stored);
     expect(present.messages).toHaveLength(1);
     expect(present.messages[0].content).toEqual([
@@ -767,10 +827,12 @@ describe('worktree automation', () => {
         prompt: 'the findings',
       },
     };
+
     await f.claims.records.save(stored);
     const ctx = {
       session: { context: async () => [message('user', messageID, 5)] },
     } as unknown as Plugin.Context;
+
     expect(await storedPreparation(ctx, f.claims, 'linked')).toEqual(stored);
     await expect(storedPreparation(ctx, f.claims, 'one')).rejects.toThrow('unavailable');
     f.close();
@@ -781,6 +843,7 @@ describe('worktree automation', () => {
       message('assistant', id, at, { content: [{ type: 'text', text }] });
     const toolOnly = (id: string, at: number) =>
       message('assistant', id, at, { content: [{ type: 'tool', id: 't1', name: 'shell' }] });
+
     expect(
       extractTurnReport(
         [
@@ -812,6 +875,7 @@ describe('worktree automation', () => {
       messageID,
       startedAt: 10,
     });
+
     expect(clipped).toBeDefined();
     expect(clipped!.length).toBeLessThanOrEqual(3_500);
     expect(clipped).toContain('truncated');
@@ -847,6 +911,7 @@ describe('worktree automation', () => {
       },
     });
     const startedAttempt: LinkedRecord = { ...linkedAttempt(jobItem), startedAt: 10 };
+
     await f.host.notify!(startedAttempt, 'started');
     await f.host.notify!(
       {
@@ -880,12 +945,15 @@ describe('worktree automation', () => {
         system: [],
         tools: { bash: {} },
       };
+
       expect(await f.summaries.prepare(request)).toBe(true);
       expect(Object.keys(request.tools)).toHaveLength(0);
       return JSON.stringify(request.messages);
     };
+
     expect(await deliver(0)).not.toContain('Undercover flagged');
     const completion = await deliver(1);
+
     expect(completion).toContain('Undercover flagged collect_stats at 0% coverage.');
     expect(completion).toContain('Uncommitted changes: M scripts/perf/gc/collect_gc_stats.rb');
     expect(completion).toContain(
@@ -939,9 +1007,11 @@ describe('worktree automation', () => {
     });
     // An unstarted failed attempt must NOT bless working-tree edits into preparedDiffHash.
     const unstarted = linkedAttempt(jobItem);
+
     await f.claims.records.save(unstarted);
     expect(await f.host.finish({ ...unstarted, state: 'failed' }, unstarted)).toBe(true);
     const afterUnstarted = await f.claims.worktrees.read('/repo');
+
     expect(afterUnstarted?.state).toBe('ready');
     expect(afterUnstarted?.preparedDiffHash).toBe('');
 
@@ -952,8 +1022,10 @@ describe('worktree automation', () => {
       state: 'running' as const,
       startedAt: 100,
     };
+
     await f.claims.records.save(running);
     const currentRow = await f.claims.worktrees.read('/repo');
+
     if (currentRow?.state !== 'ready') throw new Error('expected ready worktree row');
     await f.claims.worktrees.save(
       {
@@ -965,6 +1037,7 @@ describe('worktree automation', () => {
     );
     expect(await f.host.finish({ ...running, state: 'completed' }, running)).toBe(true);
     const finalizedRow = await f.claims.worktrees.read('/repo');
+
     expect(finalizedRow?.state).toBe('ready');
     expect(finalizedRow?.activeAttempt).toBeUndefined();
 
@@ -977,7 +1050,7 @@ describe('worktree automation', () => {
     const storage: Record<string, unknown> = {};
     const removed: string[] = [];
     const ownerMessages: Message[] = [];
-    const synthetic: Array<Record<string, unknown>> = [];
+    const synthetic: Record<string, unknown>[] = [];
     const makeCtx = (directory: string) =>
       ({
         location: { directory, project: { id: 'project' } },
@@ -1016,6 +1089,7 @@ describe('worktree automation', () => {
       { exec: async () => ({ code: 0, stdout: '', stderr: '' }) },
       summaryHost,
     );
+
     await worktreeSummaries.relay(
       'one',
       'Forgekeeper: investigating failed jobs for !1',
@@ -1024,6 +1098,7 @@ describe('worktree automation', () => {
     );
     expect(synthetic).toHaveLength(1);
     const id = String(synthetic[0].id);
+
     ownerMessages.push(message('synthetic', id, 10));
     const cappedRelayRequest = {
       sessionID: 'one',
@@ -1032,6 +1107,7 @@ describe('worktree automation', () => {
       system: [],
       tools: { bash: {} },
     };
+
     expect(await ownerSummaries.prepare(cappedRelayRequest)).toBe(true);
     expect(cappedRelayRequest.options.maxTokens).toBe(4_096);
     expect(Object.keys(cappedRelayRequest.tools)).toHaveLength(0);
@@ -1044,6 +1120,7 @@ describe('worktree automation', () => {
       system: [],
       tools: { bash: {} },
     };
+
     expect(await ownerSummaries.prepare(roomyRelayRequest)).toBe(true);
     expect(roomyRelayRequest.options.maxTokens).toBeGreaterThan(8_000);
     expect(roomyRelayRequest.options.maxTokens).toBeLessThanOrEqual(16_384);
@@ -1056,12 +1133,14 @@ describe('worktree automation', () => {
       system: [],
       tools: { bash: {} },
     };
+
     expect(await ownerSummaries.prepare(userRequest)).toBe(false);
     expect(removed).toEqual([`status/summaries/one/${id}`]);
   });
 
   test('appends non-interactive linked-session instructions only for environment executions', () => {
     const f = hostFixture();
+
     expect(f.instructions(record)).not.toContain(LINKED_INSTRUCTIONS);
     expect(f.instructions(linkedAttempt())).toContain(LINKED_INSTRUCTIONS);
     f.close();

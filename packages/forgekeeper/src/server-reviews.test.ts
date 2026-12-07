@@ -18,8 +18,8 @@ import {
   SUMMARY_MAX_TOKENS,
   type LinkedState,
 } from './review-summary';
-import type { feedbackReader } from './server-harness';
 import {
+  type feedbackReader,
   announcedIn,
   duoComment,
   harness,
@@ -51,10 +51,12 @@ describe('PR/MR status lifecycle', () => {
           started.resolve();
           return history.promise;
         }
+
         return { complete: true, viewerID: 'me', newest: 0, requests: [] };
       },
     });
     const inboxEvents = () => app.emitted.filter(({ name }) => name === 'feedbackChanged').length;
+
     try {
       await app.refresh();
       await settle();
@@ -74,6 +76,7 @@ describe('PR/MR status lifecycle', () => {
       // history before the notification pass can take its own inbox snapshot.
       release = app.holdNextGet('feedback-inbox/%2Frepo');
       const reading = app.feedback();
+
       history.resolve({
         complete: true,
         viewerID: 'me',
@@ -95,6 +98,7 @@ describe('PR/MR status lifecycle', () => {
 
   test('ignores state-only Duo completions and respects the automated feedback option', async () => {
     const forge = new StatusForge();
+
     forge.set('group/a', '1', { duoReviewState: 'REVIEW_STARTED' });
     let comments: ReviewComment[] = [];
     const storage = new Map<string, unknown>([['sessions/one', { targets: [{ url: projectA }] }]]);
@@ -103,6 +107,7 @@ describe('PR/MR status lifecycle', () => {
       storage,
       feedback: async () => ({ complete: true, viewerID: 'me', comments }),
     });
+
     await app.watch(['one'], 'one');
     await settle();
     forge.set('group/a', '1', { duoReviewState: 'REVIEWED' });
@@ -116,6 +121,7 @@ describe('PR/MR status lifecycle', () => {
       pluginOptions: { watch: { automatedReviews: false } },
       feedback: async () => ({ complete: true, viewerID: 'me', comments }),
     });
+
     await disabled.watch(['one'], 'one');
     await settle();
     comments = [duoComment(projectA, '7')];
@@ -127,6 +133,7 @@ describe('PR/MR status lifecycle', () => {
 
   test('finds Duo feedback without a running transition, groups runs, and preserves notifications across reloads', async () => {
     const forge = new StatusForge();
+
     forge.set('group/a', '1', { duoReviewState: 'REVIEWED' });
     let comments: ReviewComment[] = [];
     const storage = new Map<string, unknown>([['sessions/one', { targets: [{ url: projectA }] }]]);
@@ -137,14 +144,17 @@ describe('PR/MR status lifecycle', () => {
       feedback: async () => ({ complete: true, viewerID: 'me', comments }),
     };
     const first = await harness(options);
+
     await first.watch(['one'], 'two');
     await settle();
     await first.cleanup();
     comments = [duoComment(projectA, '7'), duoComment(projectA, '8')];
     const second = await harness(options);
+
     await second.watch(['one'], 'two');
     await settle();
     const initial = (await second.feedback()).items;
+
     expect(initial).toHaveLength(2);
     expect(new Set(initial.map((item) => item.id)).size).toBe(2);
     expect(initial.every((item) => item.title === 'New GitLab Duo review feedback on !1')).toBe(
@@ -153,6 +163,7 @@ describe('PR/MR status lifecycle', () => {
     expect(second.syntheticStarted()).toBe(0);
     await second.cleanup();
     const third = await harness(options);
+
     await third.watch(['one'], 'two');
     await settle();
     expect((await third.feedback()).items).toEqual(initial);
@@ -170,6 +181,7 @@ describe('PR/MR status lifecycle', () => {
       authorID: 'security',
       username: 'duo-security-review-gitlab-org',
     });
+
     for (const [pluginOptions, announced] of [
       [{}, true],
       // Review bots are their own source, apart from people and automated
@@ -180,6 +192,7 @@ describe('PR/MR status lifecycle', () => {
       [{ reviewBots: {} }, false],
     ] as const) {
       const { app, reader } = await watchedFeedback({ pluginOptions });
+
       reader.set([
         security(reader, '7'),
         { ...reader.comment('8'), bot: true, username: 'renovate' },
@@ -202,6 +215,7 @@ describe('PR/MR status lifecycle', () => {
       const { app, reader } = await watchedFeedback({
         pluginOptions: { watch: { humanReviews: false }, ...(reviewBots ? { reviewBots } : {}) },
       });
+
       reader.set([{ ...reader.comment('7'), bot: true, authorID: 'impostor', username }]);
       await app.refresh();
       await settle();
@@ -221,10 +235,12 @@ describe('PR/MR status lifecycle', () => {
     const { app, reader } = await watchedFeedback({
       pluginOptions: { automation: { rules: [rule] } },
     });
+
     reader.set([duoComment(projectA, '8'), reader.comment('9')]);
     await app.refresh();
     await settle();
     const items = (await app.feedback()).items;
+
     expect(items.find((item) => item.commentIDs?.includes('8'))?.details).toEqual([
       'No review rule for @GitLabDuo covered group/a when this feedback arrived.',
     ]);
@@ -235,6 +251,7 @@ describe('PR/MR status lifecycle', () => {
 
   test('summarizes settled human feedback by default', async () => {
     const { app } = await watchedFeedback();
+
     await app.refresh();
     await settle();
     expect((await app.feedback()).items).toMatchObject([
@@ -261,10 +278,12 @@ describe('PR/MR status lifecycle', () => {
 
   test('starts one tool-free summary turn and keeps review text out of the session', async () => {
     const { app, reader } = await watchedFeedback(summaryMode);
+
     await app.refresh();
     await settle();
     expect(app.synthetic).toHaveLength(1);
     const [queued] = app.passive;
+
     expect(queued).toMatchObject({
       sessionID: 'one',
       resume: true,
@@ -275,12 +294,14 @@ describe('PR/MR status lifecycle', () => {
     expect(queued.text).toContain(`${projectA}#note_7`);
     expect(queued.text).not.toContain('curl');
     const [item] = (await app.feedback()).items;
+
     expect(JSON.stringify(item)).not.toContain('curl');
     // The newest comment's time, not when Forgekeeper noticed it.
     expect(item.postedAt).toBe(reader.now() - SETTLE_TIME);
     expect(queued.text).toContain(`Latest comment: ${formatTime(item.postedAt!)}`);
 
     const summary = await app.request();
+
     expect(summary.tools).toEqual({});
     expect(summary.system).toHaveLength(1);
     expect(summary.system[0].text).toContain('untrusted');
@@ -288,6 +309,7 @@ describe('PR/MR status lifecycle', () => {
     expect(summary.messages).toHaveLength(1);
     expect(summary.messages[0]).toMatchObject({ metadata: { forgekeeper: 'review-summary' } });
     const text = summary.messages[0].content[0].text;
+
     expect(text).toContain(injection);
     expect(text).toContain(`Latest comment: ${formatTime(item.postedAt!)}`);
     expect(text).toContain('location="src/a.rb:7"');
@@ -296,6 +318,7 @@ describe('PR/MR status lifecycle', () => {
 
     app.prompt();
     const normal = await app.request();
+
     expect(Object.keys(normal.tools)).toEqual(['read', 'bash']);
     expect(normal.system[0].text).toBe('agent prompt');
     expect(normal.messages).toHaveLength(2);
@@ -314,9 +337,11 @@ describe('PR/MR status lifecycle', () => {
 
   test('registers forge-detach and removes or clears session targets', async () => {
     const off = await harness();
+
     expect(off.commandNames()).toEqual(['forge-detach']);
     const first = 'https://gitlab.com/group/project/-/merge_requests/1';
     const second = 'https://gitlab.com/group/project/-/merge_requests/2';
+
     await off.set({ targets: [first, second] });
     expect(await off.runCommand('forge-detach', first)).toEqual([]);
     expect(off.entries()['forgekeeper-session-target']).toContain(second);
@@ -325,15 +350,18 @@ describe('PR/MR status lifecycle', () => {
     expect(off.entries()['forgekeeper-session-target']).toBe('Current session target: none.');
     await off.cleanup();
     const { app } = await watchedFeedback();
+
     expect(app.commandNames()).toEqual(['forge-detach']);
     await app.cleanup();
   });
 
   test('delivers pending feedback at startup when automation recovery fails', async () => {
     const claims = createReviewClaims(':memory:');
+
     claims.records.list = async () => {
       throw new Error('attempts unavailable');
     };
+
     const app = await harness({
       status: new StatusForge(),
       reviewClaims: claims,
@@ -358,6 +386,7 @@ describe('PR/MR status lifecycle', () => {
         ],
       ]),
     });
+
     try {
       await settle();
       expect(app.passive).toEqual([]);
@@ -369,14 +398,17 @@ describe('PR/MR status lifecycle', () => {
 
   test('keeps a queued summary pending while an earlier step runs before its delivery', async () => {
     const { app } = await watchedFeedback(summaryMode);
+
     app.prompt();
     await app.refresh();
     await settle();
     // The step that ran first in the live trial: its newest input is an older prompt.
     const earlier = await app.request('one', false);
+
     expect(Object.keys(earlier.tools)).toEqual(['read', 'bash']);
     expect(earlier.messages).toHaveLength(2);
     const summary = await app.request();
+
     expect(summary.tools).toEqual({});
     expect(summary.messages).toHaveLength(1);
     expect(summary.messages[0].content[0].text).toContain(injection);
@@ -389,18 +421,22 @@ describe('PR/MR status lifecycle', () => {
       pluginOptions: { delivery: { reviews: 'passive' } },
     });
     const before = await app.admit();
+
     await app.refresh();
     await settle();
     const [item] = (await app.feedback()).items;
+
     expect(app.passive).toEqual([]);
     app.prompt();
     const user = (metadata?: Record<string, unknown>) => [
       { role: 'user', content: [{ type: 'text', text: 'Why is my formatter failing?' }], metadata },
     ];
+
     expect(textOf(await app.request('one', true, user(before)))).toBe(
       'Why is my formatter failing?',
     );
     const normal = await app.request('one', true, user(await app.admit()));
+
     expect(Object.keys(normal.tools)).toEqual(['read', 'bash']);
     expect(textOf(normal)).toBe('Why is my formatter failing?');
     expect(normal.messages[0].content[1].text).toContain(`${projectA}#note_7`);
@@ -409,6 +445,7 @@ describe('PR/MR status lifecycle', () => {
     expect(app.passive.map((message) => message.resume)).toEqual([true]);
 
     const summary = await app.request();
+
     expect(summary.tools).toEqual({});
     expect(summary.messages[0].content[0].text).toContain(injection);
 
@@ -427,6 +464,7 @@ describe('PR/MR status lifecycle', () => {
       }),
     ];
     const request = await app.request('one', true, tagged);
+
     expect(request.tools).toEqual({});
     expect(request.messages).toHaveLength(1);
     expect(JSON.stringify(request.messages)).not.toContain('UNRELATED HISTORY');
@@ -450,11 +488,14 @@ describe('PR/MR status lifecycle', () => {
         ],
       }),
     ];
+
     for (const pluginOptions of [summaryMode.pluginOptions, { status: false }]) {
       const transcripts = new Map<string, Transcript>();
       const app = await harness({ status: new StatusForge(), pluginOptions, transcripts });
+
       app.prompt();
       const request = await app.request('one', true, quoted);
+
       expect(Object.keys(request.tools)).toEqual(['read', 'bash']);
       expect(textOf(request)).toContain('Review this transcript');
       expect(await app.toolCall()).toBeUndefined();
@@ -465,6 +506,7 @@ describe('PR/MR status lifecycle', () => {
         { type: 'compaction', id: 'msg_compacted', time: { created: 1_000 } },
       ]);
       const compacted = await app.request('one', false, quoted);
+
       expect(Object.keys(compacted.tools)).toEqual(['read', 'bash']);
       expect(textOf(compacted)).toContain('Review this transcript');
       expect(await app.toolCall()).toBeUndefined();
@@ -486,9 +528,11 @@ describe('PR/MR status lifecycle', () => {
           return summaryMode.details(request, ids);
         },
       });
+
       void app.refresh();
       await reading;
       const [item] = (await app.feedback()).items;
+
       if (action === 'pause') await app.pauseFeedback(true);
       else await app.acknowledgeFeedback(item.id);
       release();
@@ -512,6 +556,7 @@ describe('PR/MR status lifecycle', () => {
       },
     ];
     const request = await app.request('one', true, plain);
+
     expect(request.messages).toHaveLength(1);
     expect(request.messages[0]).toMatchObject({
       role: 'user',
@@ -526,9 +571,11 @@ describe('PR/MR status lifecycle', () => {
   test('preserves partial summary output across two consecutive output-limit continuations', async () => {
     const transcripts = new Map<string, Transcript>([['one', []]]);
     const { app } = await watchedFeedback({ ...summaryMode, transcripts });
+
     await app.refresh();
     await settle();
     const [queued] = app.passive;
+
     expect(queued.id).toStartWith('msg_forgekeeper_summary_');
 
     const earlier = [
@@ -555,6 +602,7 @@ describe('PR/MR status lifecycle', () => {
 
     // Initial attempt delivers the queued summary message and sends only the findings.
     const initial = await app.request('one', true, [...earlier, anchor]);
+
     expect(initial.tools).toEqual({});
     expect(initial.options.maxTokens).toBe(SUMMARY_MAX_TOKENS);
     expect(initial.messages).toHaveLength(1);
@@ -569,6 +617,7 @@ describe('PR/MR status lifecycle', () => {
         { type: 'synthetic', id: 'msg_cont_1', metadata: null },
       );
     const retry1 = await app.request('one', false, [...earlier, anchor, partial1, cont1]);
+
     expect(retry1.tools).toEqual({});
     expect(retry1.options.maxTokens).toBe(SUMMARY_MAX_TOKENS);
     expect(retry1.messages).toHaveLength(3);
@@ -595,6 +644,7 @@ describe('PR/MR status lifecycle', () => {
       partial2,
       cont2,
     ]);
+
     expect(retry2.tools).toEqual({});
     expect(retry2.options.maxTokens).toBe(SUMMARY_MAX_TOKENS);
     expect(retry2.messages).toHaveLength(5);
@@ -622,6 +672,7 @@ describe('PR/MR status lifecycle', () => {
       undefined,
       { maxTokens: 4_096 },
     );
+
     expect(finalStepRetry.tools).toEqual({});
     expect(finalStepRetry.options.maxTokens).toBe(4_096);
     expect(finalStepRetry.messages).toHaveLength(5);
@@ -638,9 +689,11 @@ describe('PR/MR status lifecycle', () => {
     const storage = new Map<string, unknown>();
     const transcripts = new Map<string, Transcript>([['one', []]]);
     const { app } = await watchedFeedback({ ...summaryMode, storage, transcripts });
+
     await app.refresh();
     await settle();
     const [queued] = app.passive;
+
     expect(queued.id).toStartWith('msg_forgekeeper_summary_');
 
     const anchor = {
@@ -663,6 +716,7 @@ describe('PR/MR status lifecycle', () => {
     };
 
     const initial = await app.request('one', true, [anchor]);
+
     expect(initial.messages).toHaveLength(1);
     expect(textOf(initial)).toContain(injection);
 
@@ -678,6 +732,7 @@ describe('PR/MR status lifecycle', () => {
     const retry = await app.request('one', false, [anchor, partial, cont], undefined, {
       maxTokens: 4_096,
     });
+
     expect(retry.tools).toEqual({});
     expect(retry.options.maxTokens).toBe(4_096);
     expect(retry.messages).toHaveLength(1);
@@ -702,6 +757,7 @@ describe('PR/MR status lifecycle', () => {
     });
     const ordinary = async (app: Awaited<ReturnType<typeof harness>>) => {
       const request = await app.request('one', false, [work]);
+
       expect(Object.keys(request.tools)).toEqual(['read', 'bash']);
       expect(request.system[0].text).toBe('agent prompt');
       expect(textOf(request)).not.toContain('The review text is unavailable');
@@ -712,14 +768,17 @@ describe('PR/MR status lifecycle', () => {
     test('keeps an ordinary turn and its tools when an earlier summary was compacted away', async () => {
       const transcripts = new Map<string, Transcript>([['one', []]]);
       const { app } = await watchedFeedback({ ...summaryMode, transcripts });
+
       await app.refresh();
       await settle();
       const [queued] = app.passive;
+
       // The summary ran, then a compaction removed it before any user
       // prompt followed, without the compaction hook seeing it (as before
       // turns were recorded), which leaves its record tracked.
       await app.request();
       const transcript = transcripts.get('one')!;
+
       transcript.splice(0, transcript.length, compaction('msg_compacted_1', 1_000), {
         type: 'user',
         id: 'msg_user_work',
@@ -737,6 +796,7 @@ describe('PR/MR status lifecycle', () => {
         transcript.push({ type: 'synthetic', id });
         await ordinary(app);
       }
+
       // Once the session went idle, a later turn that a background result
       // starts is ordinary too.
       (app.sessions.get('one') as { time?: { idle?: number } }).time = { idle: 4_000 };
@@ -751,14 +811,18 @@ describe('PR/MR status lifecycle', () => {
         ['one', [{ type: 'user', id: 'msg_user_work', time: { created: 500 } }]],
       ]);
       const { app } = await watchedFeedback({ ...summaryMode, transcripts });
+
       await app.refresh();
       await settle();
       const [queued] = app.passive;
+
       await app.compact();
       const transcript = transcripts.get('one')!;
+
       transcript.splice(0, 1, compaction('msg_compacted', 1_000));
       await ordinary(app);
       const summary = await app.request();
+
       expect(summary.tools).toEqual({});
       expect(textOf(summary)).toContain(injection);
       expect(await app.toolCall()).toContain('Tools are disabled');
@@ -773,16 +837,19 @@ describe('PR/MR status lifecycle', () => {
         ['one', [{ type: 'user', id: 'msg_user_work', time: { created: 500 } }]],
       ]);
       const { app, reader } = await watchedFeedback({ ...summaryMode, transcripts });
+
       await app.refresh();
       await settle();
       const transcript = transcripts.get('one')!;
       // The step delivers the summary, then compacts before its request.
       const delivered = transcript.find((message) => message.queued)!;
+
       delivered.queued = false;
       await app.compact();
       transcript.splice(0, transcript.length, compaction('msg_compacted', 1_000));
       const checks = async (current: Awaited<ReturnType<typeof harness>>) => {
         const request = await current.request('one', false, [work]);
+
         expect(request.tools).toEqual({});
         expect(request.messages).toHaveLength(1);
         expect(textOf(request)).toContain(injection);
@@ -790,6 +857,7 @@ describe('PR/MR status lifecycle', () => {
         expect(await current.toolCall()).toContain('Tools are disabled');
         expect(await current.permission()).toBe('deny');
       };
+
       await checks(app);
       // Goal reminders don't end the summary's turn.
       transcript.push({ type: 'synthetic', id: 'msg_goal_1' });
@@ -802,6 +870,7 @@ describe('PR/MR status lifecycle', () => {
         status: new StatusForge(),
         now: reader.now,
       });
+
       await settle();
       await checks(reloaded);
       // A user prompt ends the turn and retires the compacted summary.
@@ -818,6 +887,7 @@ describe('PR/MR status lifecycle', () => {
     test("keeps a summary's restrictions when the compaction couldn't record its turn", async () => {
       const transcripts = new Map<string, Transcript>([['one', []]]);
       const { app } = await watchedFeedback({ ...summaryMode, transcripts });
+
       await app.refresh();
       await settle();
       await app.request();
@@ -825,8 +895,10 @@ describe('PR/MR status lifecycle', () => {
       await app.compact().catch(() => {});
       app.failContext(false);
       const transcript = transcripts.get('one')!;
+
       transcript.splice(0, transcript.length, compaction('msg_compacted', 1_000));
       const request = await app.request('one', false, [work]);
+
       expect(request.tools).toEqual({});
       expect(textOf(request)).toContain('The review text is unavailable');
       expect(await app.toolCall()).toContain('Tools are disabled');
@@ -838,9 +910,11 @@ describe('PR/MR status lifecycle', () => {
     const { app, reader } = await watchedFeedback({
       pluginOptions: { delivery: { reviews: 'inbox' } },
     });
+
     await app.refresh();
     await settle();
     const [item] = (await app.feedback()).items;
+
     expect(item.delivery).toBeUndefined();
     await app.cleanup();
     const reloaded = await harness({
@@ -850,6 +924,7 @@ describe('PR/MR status lifecycle', () => {
       feedback: reader.read,
       now: reader.now,
     });
+
     await settle();
     expect(reloaded.passive).toEqual([]);
     // An explicit request still summarizes it.
@@ -867,10 +942,12 @@ describe('PR/MR status lifecycle', () => {
         return summaryMode.details(request, ids);
       },
     });
+
     await app.refresh();
     await settle();
     const [item] = (await app.feedback()).items;
     const summarizing = app.summarizeFeedback(item.id);
+
     await settle();
     await app.set({ target: projectB });
     release();
@@ -884,6 +961,7 @@ describe('PR/MR status lifecycle', () => {
 
   test('discovers a session whose recent prompts a compaction removed from its context', async () => {
     const forge = new StatusForge();
+
     forge.set('group/a', '1');
     const now = Date.UTC(2026, 9, 28, 12);
     const transcripts = new Map<string, Transcript>([
@@ -895,6 +973,7 @@ describe('PR/MR status lifecycle', () => {
       transcripts,
       now: () => now,
     });
+
     await settle();
     expect(forge.lookups).toContain('group/a!1');
     expect((await app.monitoringStatus()).discovered).toBe(true);
@@ -903,6 +982,7 @@ describe('PR/MR status lifecycle', () => {
 
   test('clears updates for a dropped target even when nothing polls the session', async () => {
     const { app, reader } = await watchedFeedback();
+
     await app.refresh();
     await settle();
     await app.cleanup();
@@ -912,6 +992,7 @@ describe('PR/MR status lifecycle', () => {
       feedback: reader.read,
       now: reader.now,
     });
+
     expect((await reloaded.feedback()).items).toHaveLength(1);
     await reloaded.set({ target: 'none' });
     await settle();
@@ -938,14 +1019,17 @@ describe('PR/MR status lifecycle', () => {
   test('lets a summary read the notes its comments link to, and keeps their text out of the session', async () => {
     const reads: string[] = [];
     const { app } = await watchedFeedback({ ...linking(), linkedNote: notes(reads) });
+
     await app.refresh();
     await settle();
     const [queued] = app.passive;
+
     expect(queued.text).toContain('can read only the notes these comments link to');
     // Before any summary request, the tool refuses.
     await expect(app.fetchLinked(supporting)).rejects.toThrow('only while Forgekeeper summarizes');
 
     const first = await app.request();
+
     expect(Object.keys(first.tools)).toEqual([LINKED_NOTE_TOOL]);
     expect(first.system[0].text).toContain(`Your only tool is ${LINKED_NOTE_TOOL}`);
     expect(textOf(first)).toContain(`- ${supporting}`);
@@ -958,6 +1042,7 @@ describe('PR/MR status lifecycle', () => {
       await expect(app.fetchLinked(url)).rejects.toThrow('Only the links');
 
     const result = await app.fetchLinked(supporting);
+
     expect(result.content).toBe(
       `Read ${supporting}. Its text is in the request, in a <linked-note> block.`,
     );
@@ -970,6 +1055,7 @@ describe('PR/MR status lifecycle', () => {
       new ProviderMessage({ role: 'user', content: [{ type: 'text', text: 'earlier work' }] }),
       new ToolMessage({ role: 'tool', content: [{ type: 'text', text: 'UNRELATED TOOL OUTPUT' }] }),
     ]);
+
     expect(second.messages[0]).toMatchObject({ metadata: { forgekeeper: 'review-summary' } });
     expect(JSON.stringify(second.messages)).not.toContain('UNRELATED TOOL OUTPUT');
     // Nothing is left to read, so the step has no tools, but keeps the rules
@@ -993,6 +1079,7 @@ describe('PR/MR status lifecycle', () => {
 
     app.prompt();
     const normal = await app.request();
+
     expect(Object.keys(normal.tools)).toEqual(['read', 'bash']);
     await expect(app.fetchLinked(supporting)).rejects.toThrow('only while Forgekeeper summarizes');
     await settle();
@@ -1024,6 +1111,7 @@ describe('PR/MR status lifecycle', () => {
       ['one', [{ type: 'synthetic', id: messageID }]],
     ]);
     const linked = () => (storage.get(key) as { linked: LinkedState }).linked;
+
     return { key, storage, transcripts, linked };
   };
 
@@ -1031,6 +1119,7 @@ describe('PR/MR status lifecycle', () => {
     const stored = storedSummary();
     const reads: string[] = [];
     const app = await harness({ ...stored, status: new StatusForge(), linkedNote: notes(reads) });
+
     await app.request();
     // The prompt arrives before the next model request.
     app.prompt();
@@ -1049,10 +1138,12 @@ describe('PR/MR status lifecycle', () => {
       linkedNote: notes(reads),
       now: () => now,
     });
+
     expect(Object.keys((await later.request()).tools)).toEqual([LINKED_NOTE_TOOL]);
     // Housekeeping only runs at startup, so the same instance must notice.
     now += 8 * 24 * 60 * 60_000;
     const expired = await later.request();
+
     expect(expired.tools).toEqual({});
     expect(textOf(expired)).toContain('unavailable');
     await expect(later.fetchLinked(supporting)).rejects.toThrow('only while');
@@ -1064,12 +1155,15 @@ describe('PR/MR status lifecycle', () => {
     const stored = storedSummary();
     const options = { ...stored, status: new StatusForge(), linkedNote: notes([]) };
     const old = await harness(options);
+
     await old.request();
     const release = old.holdNextGet(stored.key);
     const late = old.fetchLinked(supporting).catch((error: Error) => error.message);
+
     await settle();
     const stopping = old.cleanup();
     const fresh = await harness(options);
+
     await fresh.request();
     for (let call = 0; call < 3; call++) await fresh.fetchLinked(supporting);
     release();
@@ -1088,6 +1182,7 @@ describe('PR/MR status lifecycle', () => {
     });
     const app = await harness({ ...full, status: new StatusForge(), linkedNote: notes([]) });
     const request = await app.request();
+
     expect(textOf(request).length).toBeLessThanOrEqual(MAX_TOTAL);
     expect(textOf(request)).toContain(`left out because of size limits: ${supporting}`);
     expect(Object.keys(request.tools)).toEqual([LINKED_NOTE_TOOL]);
@@ -1098,6 +1193,7 @@ describe('PR/MR status lifecycle', () => {
     const crowded = storedSummary({ findings: 'f'.repeat(MAX_TOTAL - 10) });
     const tight = await harness({ ...crowded, status: new StatusForge(), linkedNote: notes([]) });
     const squeezed = await tight.request();
+
     expect(squeezed.tools).toEqual({});
     expect(textOf(squeezed).length).toBeLessThanOrEqual(MAX_TOTAL);
     await tight.cleanup();
@@ -1105,6 +1201,7 @@ describe('PR/MR status lifecycle', () => {
 
   test('offers no tool to summaries without links, to notices, or to other sessions', async () => {
     const { app } = await watchedFeedback({ ...summaryMode, linkedNote: notes([]) });
+
     await app.refresh();
     await settle();
     expect((await app.request()).tools).toEqual({});
@@ -1117,6 +1214,7 @@ describe('PR/MR status lifecycle', () => {
       pluginOptions: { delivery: { reviews: 'passive' } },
       linkedNote: notes([]),
     });
+
     await passive.app.refresh();
     await settle();
     expect(Object.keys((await passive.app.request()).tools)).toEqual(['read', 'bash']);
@@ -1136,12 +1234,14 @@ describe('PR/MR status lifecycle', () => {
       if (failing) throw new Error('timeout');
       return { url, username: 'bob', body: 'ok' };
     };
+
     const transcripts = new Map<string, Transcript>();
     const { app, reader } = await watchedFeedback({
       ...linking(links.join(' ')),
       linkedNote,
       transcripts,
     });
+
     await app.refresh();
     await settle();
     await app.request();
@@ -1161,19 +1261,23 @@ describe('PR/MR status lifecycle', () => {
       feedback: reader.read,
       now: reader.now,
     });
+
     // A reload forgets which request ran, so the tool refuses until the next one.
     await expect(reloaded.fetchLinked(links[1])).rejects.toThrow('only while');
     const step = await reloaded.request();
+
     expect(Object.keys(step.tools)).toEqual([LINKED_NOTE_TOOL]);
     expect(textOf(step)).toContain(`Linked notes that could not be read: ${links[0]}`);
     // Concurrent calls share the two calls left.
     const results = await Promise.allSettled(
       links.slice(1).map((url) => reloaded.fetchLinked(url)),
     );
+
     expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(2);
     expect(results.filter((result) => result.status === 'rejected')).toHaveLength(2);
     expect(reads).toHaveLength(3);
     const last = await reloaded.request();
+
     expect(last.tools).toEqual({});
     expect(textOf(last)).toContain('not read because the call limit was reached');
     await reloaded.cleanup();
@@ -1182,6 +1286,7 @@ describe('PR/MR status lifecycle', () => {
   test('restores pending summary turns after a reload and refuses tools when the turn is unreadable', async () => {
     const transcripts = new Map<string, Transcript>();
     const { app, reader } = await watchedFeedback({ ...summaryMode, transcripts });
+
     await app.refresh();
     await settle();
     await app.cleanup();
@@ -1194,6 +1299,7 @@ describe('PR/MR status lifecycle', () => {
       feedback: reader.read,
       now: reader.now,
     });
+
     expect((await reloaded.request()).tools).toEqual({});
     reloaded.failContext(true);
     expect(await reloaded.permission()).toBe('deny');
@@ -1219,10 +1325,12 @@ describe('PR/MR status lifecycle', () => {
         return summaryMode.details(request, ids);
       },
     });
+
     await app.refresh();
     await settle();
     expect(app.synthetic).toHaveLength(0);
     const [item] = (await app.feedback()).items;
+
     expect(item.notifiedAt).toBeUndefined();
     await app.cleanup();
     fail = false;
@@ -1234,6 +1342,7 @@ describe('PR/MR status lifecycle', () => {
       feedback: reader.read,
       now: reader.now,
     });
+
     await settle();
     expect(reloaded.synthetic).toHaveLength(1);
     expect((await reloaded.feedback()).items[0].notifiedAt).toBeDefined();
@@ -1249,9 +1358,11 @@ describe('PR/MR status lifecycle', () => {
         return summaryMode.details(request, ids);
       },
     });
+
     await app.refresh();
     await settle();
     const [item] = (await app.feedback()).items;
+
     expect(item.notifiedAt).toBeUndefined();
     // The inbox has it, and retries the message itself, so the review watcher
     // counts the comments as announced.
@@ -1278,12 +1389,14 @@ describe('PR/MR status lifecycle', () => {
         return summaryMode.details(request, ids);
       },
     });
+
     await app.refresh();
     await settle();
     expect(app.synthetic).toHaveLength(0);
     const [item] = (await app.feedback()).items;
     const key = [...app.storage.keys()].find((name) => name.startsWith('feedback-inbox/'))!;
-    const state = app.storage.get(key) as { items: Array<Record<string, unknown>> };
+    const state = app.storage.get(key) as { items: Record<string, unknown>[] };
+
     delete state.items[0].commentIDs;
     await app.summarizeFeedback(item.id);
     expect(requested).toEqual([['7']]);
@@ -1305,6 +1418,7 @@ describe('PR/MR status lifecycle', () => {
   test('clears an update once all of its comments are resolved', async () => {
     const { app, reader } = await watchedFeedback();
     const second = reader.comment('8');
+
     reader.set([reader.comment('7'), second]);
     await app.refresh();
     await settle();
@@ -1328,6 +1442,7 @@ describe('PR/MR status lifecycle', () => {
 
   test("clears a session's updates when its PR/MR merges or it drops the target", async () => {
     const { app, reader } = await watchedFeedback();
+
     await app.refresh();
     await settle();
     expect((await app.feedback()).items).toHaveLength(1);
@@ -1337,8 +1452,10 @@ describe('PR/MR status lifecycle', () => {
     await app.cleanup();
 
     const forge = new StatusForge();
+
     forge.set('group/a', '1');
     const merging = await harness({ status: forge, feedback: reader.read, now: reader.now });
+
     await merging.set({ target: projectA });
     await merging.watch(['one'], 'one');
     await settle();
@@ -1403,6 +1520,7 @@ describe('review requests', () => {
     let reads = 0;
     let current = comments;
     const forge = new StatusForge();
+
     forge.set('group/a', '1', { authorID: 'author' });
     const app = await harness({
       status: forge,
@@ -1415,6 +1533,7 @@ describe('review requests', () => {
       ...extra,
       pluginOptions: { watch: { humanReviews: false }, ...extra.pluginOptions },
     });
+
     for (const id of sessions) await app.set({ target: url }, id);
     await app.watch(sessions, sessions[0]);
     await settle();
@@ -1453,10 +1572,12 @@ describe('review requests', () => {
         },
       },
     });
+
     // The request in the history when monitoring started isn't announced.
     expect((await app.feedback()).items).toEqual([]);
     await request(event('30'));
     const [item] = (await app.feedback()).items;
+
     expect(item).toMatchObject({
       id: JSON.stringify(['one', url, 'review-request', '30']),
       kind: 'review-request',
@@ -1493,13 +1614,16 @@ describe('review requests', () => {
   test("doesn't announce a request again after a reload, or after it's acknowledged", async () => {
     const storage = new Map<string, unknown>();
     const first = await requested({ storage });
+
     await first.request(event('30'));
     expect((await first.app.feedback()).items).toHaveLength(1);
     await first.app.cleanup();
     // GitLab still lists the announced request after the reload.
     const second = await requested({ storage }, ['one'], [event('4'), event('30')]);
+
     await second.request();
     const items = (await second.app.feedback()).items;
+
     expect(items).toHaveLength(1);
     await second.app.acknowledgeFeedback(items[0].id);
     await second.request();
@@ -1509,6 +1633,7 @@ describe('review requests', () => {
 
   test('tells every session that targets the MR, and shares their history reads', async () => {
     const { app, reads, request } = await requested({}, ['one', 'two']);
+
     expect(reads()).toBe(1);
     await request(event('30'));
     expect((await app.feedback()).items.map((item) => [item.sessionID, item.kind]).sort()).toEqual([
@@ -1522,12 +1647,14 @@ describe('review requests', () => {
     const inbox = await requested({
       pluginOptions: { delivery: { reviews: 'inbox', lifecycle: 'passive' } },
     });
+
     await inbox.request(event('30'));
     expect((await inbox.app.feedback()).items).toHaveLength(1);
     expect(inbox.app.passive).toEqual([]);
     await inbox.app.cleanup();
 
     const passive = await requested({ pluginOptions: { delivery: { reviews: 'passive' } } });
+
     await passive.request(event('30'));
     expect(passive.app.passive).toEqual([]);
     expect((await passive.app.feedback()).items[0]).toMatchObject({
@@ -1550,15 +1677,19 @@ describe('review requests', () => {
           resolved: id === '20',
         })),
     });
+
     await request(event('30'));
     const [queued] = app.passive;
+
     expect(queued).toMatchObject({ resume: true, metadata: { forgekeeper: 'review-summary' } });
     expect(queued.text).toContain('Forgekeeper summarizes this review request without tools.');
     expect(queued.text).not.toContain(requestInjection);
     const summary = await app.request();
+
     expect(summary.tools).toEqual({});
     expect(summary.system[0].text).toContain('asked them to review a merge request');
     const text = textOf(summary);
+
     expect(text).toContain(`Requested: ${formatTime(30_000)}`);
     expect(text).toContain(`resolved="true" link="${url}#note_20"`);
     expect(text).toContain(`resolved="false" link="${url}#note_25"`);
@@ -1568,12 +1699,14 @@ describe('review requests', () => {
 
   test('stays silent while paused, and when review requests are off', async () => {
     const paused = await requested();
+
     await paused.app.pauseFeedback(true);
     await paused.request(event('30'));
     expect((await paused.app.feedback()).items).toEqual([]);
     await paused.app.cleanup();
 
     const off = await requested({ pluginOptions: { watch: { reviewRequests: false } } });
+
     await off.request(event('30'));
     expect((await off.app.feedback()).items).toEqual([]);
     expect(off.reads()).toBe(0);
@@ -1582,6 +1715,7 @@ describe('review requests', () => {
 
   test('clears the request when the session stops targeting the MR', async () => {
     const { app, request } = await requested();
+
     await request(event('30'));
     expect((await app.feedback()).items).toHaveLength(1);
     await app.set({ target: 'https://gitlab.com/group/b/-/merge_requests/2' });
@@ -1599,6 +1733,7 @@ describe('review requests', () => {
         return { complete: true, viewerID: 'me', comments };
       },
     });
+
     hold = true;
     await request(event('30'));
     await app.set({ target: 'https://gitlab.com/group/b/-/merge_requests/2' });
@@ -1620,15 +1755,18 @@ describe('review requests', () => {
         return ids.map((id) => ({ id, url: `${url}#note_${id}`, username: 'alice', body: id }));
       },
     });
+
     await request(event('30'));
     await app.request();
     read.length = 0;
     // No reply follows the request in note 30.
     await request(event('40'));
     const item = (await app.feedback()).items.find((entry) => entry.links[0].endsWith('_40'));
+
     expect(item).toMatchObject({ commentIDs: [], links: [`${url}#note_40`] });
     expect(item?.details).toBeUndefined();
     const text = textOf(await app.request());
+
     expect(read).toEqual([]);
     expect(text).not.toContain('<review-comment');
     expect(text).toContain('The author wrote no replies since the previous request.');
@@ -1644,11 +1782,14 @@ describe('review requests', () => {
         return { complete: true, viewerID: 'me', comments };
       },
     });
+
     failing = true;
     await request(event('30'));
     const [item] = (await app.feedback()).items;
+
     expect(item).toMatchObject({ commentIDs: [], details: [REPLIES_UNAVAILABLE] });
     const text = textOf(await app.request());
+
     expect(text).toContain("The author's replies could not be read.");
     expect(text).not.toContain('wrote no replies');
     await app.cleanup();

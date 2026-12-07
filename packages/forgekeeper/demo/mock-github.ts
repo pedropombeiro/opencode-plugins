@@ -7,6 +7,7 @@ import { PROJECT, NUMBER, REVIEWER, TITLE, readState, updateState } from './fake
 // Back-date the review past forgekeeper's four-minute settle time, so it's delivered at once.
 const SETTLED_AGO = 6 * 60_000;
 const logPath = process.env.FAKE_GH_LOG ?? '';
+
 if (logPath && !existsSync(logPath)) writeFileSync(logPath, '');
 let logged = 0;
 
@@ -44,21 +45,27 @@ process.stdout.write(
 
 const ciLabel = () => {
   const { ci } = readState();
+
   return { running: 'CI running', success: 'CI passed', failure: 'CI failed' }[ci];
 };
+
 process.stdout.write(`\x1b[90m${ciLabel()}\x1b[0m\n`);
 
 process.stdin.setRawMode?.(true);
 process.stdin.on('data', (data) => {
   const key = data.toString();
+
   if (key === '\x03') process.exit(0);
   const action = ACTIONS[key];
+
   if (action) process.stdout.write(`${action.run()}\n`);
 });
 
 setInterval(() => {
   if (!logPath) return;
+
   const lines = readFileSync(logPath, 'utf8').split('\n').filter(Boolean);
+
   for (const line of lines.slice(logged)) process.stdout.write(`\x1b[90m$ ${line}\x1b[0m\n`);
   logged = lines.length;
 }, 300);

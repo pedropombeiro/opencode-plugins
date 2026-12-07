@@ -25,6 +25,7 @@ export default {
       forges: new Forges(statusExec, hosts),
       exec: statusExec,
     });
+
     return async () => {
       stopped.abort();
       await cleanup();

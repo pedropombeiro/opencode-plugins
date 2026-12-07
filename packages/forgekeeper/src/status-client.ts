@@ -57,6 +57,7 @@ export function createStatusClient(options: StatusClientOptions) {
   // with a revision.
   function apply(place: Place, snapshot: Snapshot) {
     const id = placeID(place);
+
     if ((snapshot.revision ?? -1) >= (snapshots.get(id)?.revision ?? -1))
       snapshots.set(id, snapshot);
   }
@@ -71,10 +72,13 @@ export function createStatusClient(options: StatusClientOptions) {
       message: `${requestNoun(forges.get(directory))} status service unavailable: ${reason}`,
       at: now(),
     };
+
     for (const key of shown.get(directory) ?? []) {
       const id = placeID({ directory, key });
+
       snapshots.set(id, { ...(snapshots.get(id) ?? {}), loading: false, error: failure });
     }
+
     options.onChange();
   }
 
@@ -82,10 +86,13 @@ export function createStatusClient(options: StatusClientOptions) {
   // than the next heartbeat, backing off up to it.
   const failures = new Map<string, number>();
   const retries = new Map<string, unknown>();
+
   function retryLater(directory: string) {
     const count = (failures.get(directory) ?? 0) + 1;
+
     failures.set(directory, count);
     const timer = retries.get(directory);
+
     if (timer !== undefined) clearTimer(timer);
     retries.set(
       directory,
@@ -95,26 +102,33 @@ export function createStatusClient(options: StatusClientOptions) {
 
   async function renew(directory: string) {
     if (disposed) return;
+
     const timer = retries.get(directory);
+
     if (timer !== undefined) clearTimer(timer);
     retries.delete(directory);
     const keys = [...(shown.get(directory) ?? [])];
+
     try {
       const result = await options.watch(directory, {
         clientID: options.clientID,
         keys,
         ...(visible?.directory === directory ? { visible: visible.key } : {}),
       });
+
       if (disposed) return;
+
       failures.delete(directory);
       enabled.set(directory, result.enabled);
       if (result.forge) forges.set(directory, result.forge);
       for (const [key, snapshot] of Object.entries(result.statuses)) {
         if (isShown({ directory, key })) apply({ directory, key }, snapshot);
       }
+
       options.onChange();
     } catch (error) {
       if (disposed) return;
+
       unavailable(directory, error);
       retryLater(directory);
     }
@@ -123,8 +137,10 @@ export function createStatusClient(options: StatusClientOptions) {
   // Coalesces the renewals of one change, such as a session switch that
   // hides one footer and shows another.
   const due = new Set<string>();
+
   function renewSoon(directory: string) {
     if (due.has(directory)) return;
+
     due.add(directory);
     defer(() => {
       due.delete(directory);
@@ -149,7 +165,9 @@ export function createStatusClient(options: StatusClientOptions) {
           renewSoon(directory);
         }
       }
+
       const keys = shown.get(place.directory) ?? new Set<string>();
+
       shown.set(place.directory, keys);
       keys.add(place.key);
       visible = place;
@@ -161,17 +179,21 @@ export function createStatusClient(options: StatusClientOptions) {
     },
     async refresh(place: Place) {
       const id = placeID(place);
+
       snapshots.set(id, { ...(snapshots.get(id) ?? {}), loading: true });
       options.onChange();
       try {
         const result = await options.refresh(place.directory, place.key);
+
         if (disposed) return;
+
         enabled.set(place.directory, result.enabled);
         if (result.forge) forges.set(place.directory, result.forge);
         apply(place, result.snapshot);
         options.onChange();
       } catch (error) {
         if (disposed) return;
+
         unavailable(place.directory, error);
       }
     },
@@ -182,6 +204,7 @@ export function createStatusClient(options: StatusClientOptions) {
     // A `status` event from a directory's server.
     receive(directory: string, key: string, snapshot: Snapshot) {
       if (!isShown({ directory, key })) return;
+
       apply({ directory, key }, snapshot);
       options.onChange();
     },

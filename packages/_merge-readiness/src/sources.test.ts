@@ -173,6 +173,7 @@ describe('GitHub checks rollup', () => {
       'url',
       'abc123',
     );
+
     expect(rollup).toMatchObject({
       status: 'FAILED',
       id: 'abc123',
@@ -203,12 +204,14 @@ describe('GitHub checks rollup', () => {
         ),
       ).toMatchObject({ status: 'FAILED', failedJobs: [{ name: 'test' }] });
     }
+
     const cancelled = Array.from({ length: 9 }, (_, index) => ({
       __typename: 'CheckRun',
       name: `cancelled-${index}`,
       status: 'COMPLETED',
       conclusion: 'CANCELLED',
     }));
+
     expect(checks(cancelled, true, 'url', 'sha')).toMatchObject({
       status: 'CANCELLED',
       label: '9 checks cancelled',
@@ -260,6 +263,7 @@ describe('GitHub checks rollup', () => {
     });
     const old = attempt('old', 'FAILURE', '2026-11-14T10:00:00Z');
     const passed = attempt('new', 'SUCCESS', '2026-11-14T11:00:00Z');
+
     for (const nodes of [
       [old, passed],
       [passed, old],
@@ -271,6 +275,7 @@ describe('GitHub checks rollup', () => {
       });
       expect(checks(nodes, false, 'url').status).toBe('PENDING');
     }
+
     expect(
       checks(
         [passed, old, attempt('other', 'FAILURE', old.startedAt, 'other')],
@@ -342,6 +347,7 @@ describe('GitHub checks rollup', () => {
       startedAt: '2026-11-14T23:46:38Z',
       checkSuite: { ...old.checkSuite, createdAt: '2026-11-14T23:45:41Z' },
     };
+
     expect(checks([replacement, old], true, 'url', 'sha')).toMatchObject({
       status: 'SUCCESS',
       failedJobs: [],
@@ -371,6 +377,7 @@ describe('GitHub checks rollup', () => {
       conclusion: 'SUCCESS',
       startedAt: '2026-11-14T10:02:00Z',
     };
+
     for (const nodes of [
       [failed, passed],
       [passed, failed],
@@ -380,6 +387,7 @@ describe('GitHub checks rollup', () => {
         failedJobs: [{ id: 'linux' }],
       });
     }
+
     expect(
       checks(
         [failed, { ...passed, id: 'retry', status: 'QUEUED', conclusion: '', startedAt: null }],
@@ -420,6 +428,7 @@ describe('GitHub checks rollup', () => {
       { __typename: 'CheckRun', status: 'COMPLETED', conclusion: 'SUCCESS' },
       { __typename: 'StatusContext', state: 'SUCCESS' },
     ];
+
     expect(checks(passed, true, 'url')).toEqual({
       status: 'SUCCESS',
       label: '2 checks passed',
@@ -454,15 +463,18 @@ describe('createGitLabSource', () => {
         if (queryText.includes('approvedAt')) {
           throw new ForgeError('request', "Field 'approvedAt' doesn't exist on type 'Interaction'");
         }
+
         if (queryText.includes('approvalState')) {
           throw new ForgeError(
             'request',
             "Field 'approvalState' doesn't exist on type 'MergeRequest'",
           );
         }
+
         if (queryText.includes('onlyAllowMergeIfAllDiscussionsAreResolved')) {
           return { project: { onlyAllowMergeIfAllDiscussionsAreResolved: false } };
         }
+
         if (queryText.includes('userPermissions { canMerge }')) {
           return {
             project: {
@@ -476,6 +488,7 @@ describe('createGitLabSource', () => {
             },
           };
         }
+
         return { p0: { mergeRequest: gitlabMrNode() } };
       },
       { unsupportedApprovedAt, unsupportedExtendedStatus },
@@ -485,6 +498,7 @@ describe('createGitLabSource', () => {
       [{ host: 'gitlab.example.com', path: 'team/app' }],
       '12',
     );
+
     expect(mr).toMatchObject({
       iid: '12',
       authorID: 'gid://gitlab/User/1',
@@ -506,9 +520,11 @@ describe('createGitLabSource', () => {
       if (queryText.includes('onlyAllowMergeIfAllDiscussionsAreResolved')) {
         return { project: { onlyAllowMergeIfAllDiscussionsAreResolved: false } };
       }
+
       if (queryText.includes('userPermissions { canMerge }')) {
         return { project: { mergeRequest: { userPermissions: { canMerge: true } } } };
       }
+
       return {
         p0: {
           mergeRequests: {
@@ -531,6 +547,7 @@ describe('createGitLabSource', () => {
       [{ host: 'gitlab.example.com', path: 'team/app' }],
       'feat',
     );
+
     expect(results.map((item) => item.iid)).toEqual(['2']);
   });
 
@@ -540,6 +557,7 @@ describe('createGitLabSource', () => {
         if (queryText.includes('onlyAllowMergeIfAllDiscussionsAreResolved')) {
           return { project: { onlyAllowMergeIfAllDiscussionsAreResolved: false } };
         }
+
         return {
           p0: {
             mergeRequest: gitlabMrNode({
@@ -679,6 +697,7 @@ describe('createGitHubSource', () => {
             "Field 'autoMergeRequest' doesn't exist on type 'PullRequest'",
           );
         }
+
         return { repository: { pullRequest: githubPrNode({ autoMergeRequest: undefined }) } };
       },
       { unsupportedAutoMerge },
@@ -688,6 +707,7 @@ describe('createGitHubSource', () => {
       [{ host: 'ghe.example.com', path: 'owner/repo' }],
       '42',
     );
+
     expect(first).toMatchObject({
       iid: '42',
       authorID: 'U_AUTHOR',
@@ -718,6 +738,7 @@ describe('createGitHubSource', () => {
       [{ host: 'github.com', path: 'owner/repo' }],
       '42',
     );
+
     expect(pr1?.reviewersComplete).toBe(false);
     expect(pr1?.awaitingReviewers).toEqual(['alice']);
 
@@ -725,6 +746,7 @@ describe('createGitHubSource', () => {
       if (queryText.includes('$after')) {
         return { repository: { pullRequest: null } };
       }
+
       return {
         repository: {
           pullRequest: githubPrNode({
@@ -741,6 +763,7 @@ describe('createGitHubSource', () => {
       [{ host: 'github.com', path: 'owner/repo' }],
       '42',
     );
+
     expect(pr2?.reviewersComplete).toBe(false);
     expect(pr2?.awaitingReviewers).toEqual(['alice']);
   });
@@ -771,6 +794,7 @@ describe('createGitHubSource', () => {
       [{ host: 'github.com', path: 'owner/repo' }],
       'feat/readiness',
     );
+
     expect(results.map((item) => item.iid)).toEqual(['2']);
   });
 

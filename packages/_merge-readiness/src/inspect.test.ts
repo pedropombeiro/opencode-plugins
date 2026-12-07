@@ -14,7 +14,10 @@ describe('inspectMergeReadiness external acceptance tests', () => {
   test('inspects a GitLab MR via origin-bound HTTP transport in summary and deep modes', async () => {
     const queries: string[] = [];
     const fetchMock = (async (_url: string | URL | Request, init?: RequestInit) => {
-      const { query } = JSON.parse(String(init?.body ?? '{}')) as { query: string };
+      const { query } = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as {
+        query: string;
+      };
+
       queries.push(query);
 
       if (query.includes('currentUser')) {
@@ -22,9 +25,11 @@ describe('inspectMergeReadiness external acceptance tests', () => {
           currentUser: { id: 'gid://gitlab/User/2', username: 'alice' },
         });
       }
+
       if (query.includes('onlyAllowMergeIfAllDiscussionsAreResolved')) {
         return jsonResponse({ project: { onlyAllowMergeIfAllDiscussionsAreResolved: true } });
       }
+
       if (query.includes('note(id: $note)')) {
         return jsonResponse({
           note: {
@@ -60,6 +65,7 @@ describe('inspectMergeReadiness external acceptance tests', () => {
           },
         });
       }
+
       if (query.includes('notes(first: 1)')) {
         return jsonResponse({
           project: {
@@ -80,6 +86,7 @@ describe('inspectMergeReadiness external acceptance tests', () => {
           },
         });
       }
+
       return jsonResponse({
         p0: {
           mergeRequest: {
@@ -163,6 +170,7 @@ describe('inspectMergeReadiness external acceptance tests', () => {
       'https://gitlab.example.com/team/app/-/merge_requests/12',
       { localHeadSha: 'sha-local' },
     );
+
     expect(summary).toBeDefined();
     expect(summary?.tier).toBe('summary');
     expect(summary?.perspective).toBe('reviewer');
@@ -191,6 +199,7 @@ describe('inspectMergeReadiness external acceptance tests', () => {
       'https://gitlab.example.com/team/app/-/merge_requests/12',
       { tier: 'deep' },
     );
+
     expect(deep?.tier).toBe('deep');
     expect(deep?.completeness.discussionsComplete).toBe(true);
     expect(deep?.completeness.incompleteThreadCount).toBe(0);
@@ -209,6 +218,7 @@ describe('inspectMergeReadiness external acceptance tests', () => {
       if (query.includes('currentUser')) {
         return { currentUser: { id: 'gid://gitlab/User/1', username: 'pedro' } };
       }
+
       if (query.includes('notes(first: 1)')) {
         fetchedDeepThreads = true;
         return {
@@ -223,6 +233,7 @@ describe('inspectMergeReadiness external acceptance tests', () => {
           },
         };
       }
+
       return {
         p0: {
           mergeRequest: {
@@ -265,6 +276,7 @@ describe('inspectMergeReadiness external acceptance tests', () => {
         tier: 'deep',
       },
     );
+
     expect(fetchedDeepThreads).toBe(true);
     expect(result?.stage).toBe('indeterminate');
     expect(result?.completeness.threadsComplete).toBe(false);
@@ -273,10 +285,14 @@ describe('inspectMergeReadiness external acceptance tests', () => {
 
   test('inspects a GitHub PR via origin-bound HTTP transport and rejects mismatched hosts', async () => {
     const fetchMock = (async (_url: string | URL | Request, init?: RequestInit) => {
-      const { query } = JSON.parse(String(init?.body ?? '{}')) as { query: string };
+      const { query } = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as {
+        query: string;
+      };
+
       if (query.includes('viewer { id login }')) {
         return jsonResponse({ viewer: { id: 'U_AUTHOR', login: 'pedro' } });
       }
+
       return jsonResponse({
         repository: {
           pullRequest: {
@@ -345,6 +361,7 @@ describe('inspectMergeReadiness external acceptance tests', () => {
     );
 
     const result = await inspectMergeReadiness({ github }, 'https://github.com/owner/repo/pull/77');
+
     expect(result).toBeDefined();
     expect(result?.forge).toBe('github');
     expect(result?.perspective).toBe('author');
@@ -367,6 +384,7 @@ describe('inspectMergeReadiness external acceptance tests', () => {
       if (queryText.includes('viewer { id login }')) {
         return { viewer: { id: 'U_AUTHOR', login: 'pedro' } };
       }
+
       return {
         repository: {
           pullRequest: {
@@ -418,6 +436,7 @@ describe('inspectMergeReadiness external acceptance tests', () => {
     });
 
     const result = await inspectMergeReadiness(source, 'https://github.com/owner/repo/pull/88');
+
     expect(seenQueries.some((text) => text.includes('autoMergeRequest { enabledAt }'))).toBe(true);
     expect(result?.autoMergeActive).toBe(true);
     expect(result?.facts.autoMergeEnabled).toBe(true);
@@ -431,9 +450,11 @@ describe('inspectMergeReadiness external acceptance tests', () => {
       if (queryText.includes('currentUser')) {
         return { currentUser: { id: 'gid://gitlab/User/1', username: 'pedro' } };
       }
+
       if (queryText.includes('onlyAllowMergeIfAllDiscussionsAreResolved')) {
         return { project: { onlyAllowMergeIfAllDiscussionsAreResolved: false } };
       }
+
       if (queryText.includes('userPermissions { canMerge }')) {
         return {
           project: {
@@ -447,6 +468,7 @@ describe('inspectMergeReadiness external acceptance tests', () => {
           },
         };
       }
+
       return {
         p0: {
           mergeRequest: {
@@ -496,6 +518,7 @@ describe('inspectMergeReadiness external acceptance tests', () => {
         viewer: { username: 'Pedro' },
       },
     );
+
     expect(result?.viewer.id).toBe('gid://gitlab/User/1');
     expect(result?.viewer.isAuthenticatedAccount).toBe(true);
     expect(result?.viewer.isAuthor).toBe(true);
@@ -508,9 +531,11 @@ describe('inspectMergeReadiness external acceptance tests', () => {
       if (queryText.includes('currentUser')) {
         return { currentUser: { id: 'gid://gitlab/User/1', username: 'pedro' } };
       }
+
       if (queryText.includes('onlyAllowMergeIfAllDiscussionsAreResolved')) {
         return { project: { onlyAllowMergeIfAllDiscussionsAreResolved: false } };
       }
+
       if (queryText.includes('userPermissions { canMerge }')) {
         return {
           project: {
@@ -524,9 +549,11 @@ describe('inspectMergeReadiness external acceptance tests', () => {
           },
         };
       }
+
       if (queryText.includes('notes(first: 1)')) {
         throw new Error('discussion request timed out');
       }
+
       return {
         p0: {
           mergeRequest: {
@@ -576,12 +603,14 @@ describe('inspectMergeReadiness external acceptance tests', () => {
       source,
       'https://gitlab.com/g/p/-/merge_requests/10',
     );
+
     expect(summary?.stage).toBe('ready');
     expect(summary?.canMergeNow).toBe(true);
 
     const deep = await inspectMergeReadiness(source, 'https://gitlab.com/g/p/-/merge_requests/10', {
       tier: 'deep',
     });
+
     expect(deep?.stage).toBe('ready');
     expect(deep?.canMergeNow).toBe(true);
     expect(deep?.completeness.complete).toBe(true);

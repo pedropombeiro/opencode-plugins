@@ -46,6 +46,7 @@ describe('compactionChoice', () => {
 
   test('skips the current model and models without prices', () => {
     const current = { ref: opus, name: 'Opus 5.5', costs: [] };
+
     expect(
       compactionChoice({
         ...base,

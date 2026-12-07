@@ -42,6 +42,7 @@ export const byNumber = (graphql: GraphQL) => new GitHubForge(graphql).findByNum
 export const copilot = { __typename: 'Bot', login: 'copilot-pull-request-reviewer' };
 export const copilotReviewOf = (requested: boolean, review?: { id: string; comments: number }) => {
   const node = pull();
+
   node.reviewRequests.nodes = [
     { requestedReviewer: { login: 'human' } },
     ...(requested ? [{ requestedReviewer: copilot }] : []),
