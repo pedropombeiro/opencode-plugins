@@ -1,5 +1,11 @@
 import { describe, expect, test } from 'bun:test';
-import { compareCoverage, formatCoverageSummary, parseLcov } from './coverage.ts';
+import {
+  compareCoverage,
+  findRegressingFiles,
+  formatCoverageSummary,
+  formatLineRanges,
+  parseLcov,
+} from './coverage.ts';
 
 const baseLcov = [
   'TN:',
@@ -156,5 +162,157 @@ describe('formatCoverageSummary', () => {
     );
 
     expect(removedPkg).toContain('| `beta` | - | - |');
+    expect(removedPkg).not.toContain('### Regressing files');
+  });
+
+  test('lists regressing files with uncovered line ranges when coverage drops', () => {
+    const base = parseLcov(baseLcov);
+    const head = parseLcov(
+      [
+        'SF:packages/alpha/src/index.ts',
+        'FNF:5',
+        'FNH:4',
+        'DA:10,2',
+        'DA:11,0',
+        'DA:12,0',
+        'DA:15,0',
+        'LF:21',
+        'LH:18',
+        'end_of_record',
+        'SF:packages/beta/src/index.ts',
+        'FNF:6',
+        'FNH:5',
+        'LF:30',
+        'LH:27',
+        'end_of_record',
+        'SF:packages/gamma/src/new.ts',
+        'FNF:2',
+        'FNH:1',
+        'DA:4,0',
+        'LF:10',
+        'LH:8',
+        'end_of_record',
+      ].join('\n'),
+    );
+
+    const summary = formatCoverageSummary(head, base);
+
+    expect(summary).toContain('### Regressing files');
+    expect(summary).toContain('| File | Functions | Lines | Uncovered lines |');
+    expect(summary).not.toContain('Uncovered functions');
+    expect(summary).toContain(
+      '| `packages/alpha/src/index.ts` | 100.00% (4/4) -> 80.00% (4/5) (-20.00%) | 95.00% (19/20) -> 85.71% (18/21) (-9.29%) | 11-12, 15 |',
+    );
+    expect(summary).toContain(
+      '| `packages/gamma/src/new.ts` | new: 50.00% (1/2) | new: 80.00% (8/10) | 4 |',
+    );
+    expect(summary).not.toContain('`packages/beta/src/index.ts`');
+  });
+
+  test('includes uncovered function names when FN/FNDA records are present', () => {
+    const base = parseLcov(baseLcov);
+    const head = parseLcov(
+      [
+        'SF:packages/alpha/src/index.ts',
+        'FN:10,alphaCovered',
+        'FN:20,alphaMissed',
+        'FNDA:1,alphaCovered',
+        'FNDA:0,alphaMissed',
+        'FNDA:0,anonymousFallback',
+        'FNF:5',
+        'FNH:3',
+        'DA:20,0',
+        'LF:20',
+        'LH:19',
+        'end_of_record',
+        'SF:packages/beta/src/index.ts',
+        'FNF:6',
+        'FNH:5',
+        'DA:8,0',
+        'LF:30',
+        'LH:26',
+        'end_of_record',
+      ].join('\n'),
+    );
+
+    const summary = formatCoverageSummary(head, base);
+
+    expect(summary).toContain(
+      '| File | Functions | Lines | Uncovered lines | Uncovered functions |',
+    );
+    expect(summary).toContain(
+      '| `packages/alpha/src/index.ts` | 100.00% (4/4) -> 60.00% (3/5) (-40.00%) | 95.00% (19/20) -> 95.00% (19/20) (0.00%) | 20 | `alphaMissed (L20)`, `anonymousFallback` |',
+    );
+    expect(summary).toContain(
+      '| `packages/beta/src/index.ts` | 83.33% (5/6) -> 83.33% (5/6) (0.00%) | 90.00% (27/30) -> 86.67% (26/30) (-3.33%) | 8 | - |',
+    );
+  });
+});
+
+describe('lcov line and function details', () => {
+  test('merges DA, FN, and FNDA records across duplicate records and ignores malformed lines', () => {
+    const report = parseLcov(
+      [
+        'SF:packages/alpha/src/merge.ts',
+        'FN:10,coveredAcrossRecords',
+        'FN:25,neverHit',
+        'FN:bad,ignored',
+        'FN:30,',
+        'FN:no-comma',
+        'FNDA:0,coveredAcrossRecords',
+        'FNDA:0,neverHit',
+        'FNDA:bad,ignored',
+        'FNDA:0,',
+        'FNDA:no-comma',
+        'DA:10,0',
+        'DA:11,0',
+        'DA:bad,0',
+        'DA:no-comma',
+        'FNF:2',
+        'FNH:0',
+        'LF:2',
+        'LH:0',
+        'end_of_record',
+        'SF:packages/alpha/src/merge.ts',
+        'FN:10,coveredAcrossRecords',
+        'FNDA:3,coveredAcrossRecords',
+        'DA:10,2',
+        'DA:12,0',
+        'FNF:0',
+        'FNH:1',
+        'LF:1',
+        'LH:1',
+        'end_of_record',
+      ].join('\n'),
+    );
+
+    const file = report.files.get('packages/alpha/src/merge.ts');
+
+    expect(file?.uncoveredLines).toEqual([11, 12]);
+    expect(file?.uncoveredFunctions).toEqual(['neverHit (L25)']);
+  });
+
+  test('formats line ranges compactly and truncates long lists', () => {
+    expect(formatLineRanges([])).toBe('-');
+    expect(formatLineRanges([5])).toBe('5');
+    expect(formatLineRanges([1, 2, 3, 7, 9, 10])).toBe('1-3, 7, 9-10');
+    expect(formatLineRanges([1, 3, 5, 7], 2)).toBe('1, 3, +2 more');
+  });
+
+  test('finds regressing files and excludes improving new files', () => {
+    const base = parseLcov(baseLcov);
+    const head = parseLcov(
+      [
+        ...baseLcov.split('\n'),
+        'SF:packages/gamma/src/well-tested.ts',
+        'FNF:2',
+        'FNH:2',
+        'LF:10',
+        'LH:10',
+        'end_of_record',
+      ].join('\n'),
+    );
+
+    expect(findRegressingFiles(head, base)).toEqual([]);
   });
 });

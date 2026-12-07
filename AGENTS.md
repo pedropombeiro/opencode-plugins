@@ -112,6 +112,25 @@ Run `mise run setup` before validation in a fresh checkout or after dependencies
 Verify by running `mise run lint`, `mise run typecheck`, `mise run build`, and `mise run test`
 successfully.
 
+### Coverage gate
+
+Pull request CI runs `bun .mise/coverage.ts` (`packages/_shared/src/coverage.ts`) against head and
+base `lcov.info` files. The gate compares percentages rounded to two decimal places and fails on
+any drop in aggregate line or function coverage, with no tolerance.
+
+When `Check test coverage` fails:
+
+1. Read the `Regressing files` table in the `Check test coverage` log or job summary. It lists each
+   file whose coverage dropped (or each new file below the base percentage) with exact `hit/found`
+   deltas and uncovered line ranges from `DA` records.
+2. For full per-file tables, compare the `Test` step (head) and `Collect base branch coverage` step
+   (base) in the same job log. On failure, CI also uploads `head-lcov.info` and `base-lcov.info` in
+   the `coverage-lcov` artifact.
+3. Bun's lcov reporter writes `FNF`/`FNH` and `DA` records without `FN`/`FNDA` function names, so
+   map uncovered line ranges in the regressing file to the functions that own those lines.
+4. Reproduce locally with `mise run test --coverage`, or target one package or file with
+   `bun test <path> --coverage`.
+
 ## Releasing
 
 Releases are fully automated via [release-please](https://github.com/googleapis/release-please)
