@@ -51,6 +51,9 @@ jobs:
       - name: Install dependencies
         run: mise run setup
 
+      - name: Check that setup leaves bun.lock unchanged
+        run: git diff --exit-code -- bun.lock
+
       - name: Lint
         run: mise run lint
 

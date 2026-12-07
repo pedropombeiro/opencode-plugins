@@ -103,6 +103,7 @@ Plugins target the OpenCode 2 plugin API (`@opencode/plugin`). See
 
 ## Testing
 
+Run `mise run setup` before validation in a fresh checkout or after dependencies change.
 Verify by running `mise run lint`, `mise run typecheck`, `mise run build`, and `mise run test`
 successfully.
 

@@ -22,7 +22,8 @@ The plugins target OpenCode 2. The last OpenCode 1 versions live on the
 
 ## Development
 
-This is a bun workspace monorepo. All tasks are run via [mise](https://mise.jdx.dev/):
+This repository uses Bun workspaces. Run `mise run setup` before validation in a fresh checkout
+or after dependencies change. Use [mise](https://mise.jdx.dev/) for these tasks:
 
 ```bash
 mise run setup       # install dependencies
