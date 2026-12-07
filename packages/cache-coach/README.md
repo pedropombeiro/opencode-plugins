@@ -38,7 +38,8 @@ This adds the plugin to your `opencode.json`:
 
 The CLI part shows the indicator, tips, and expiry banners. The Desktop part shows the same
 indicator, details, and tips in OpenCode Desktop; see [OpenCode Desktop](#opencode-desktop). The
-server part keeps legacy expiry notices from older sessions out of model requests.
+server part keeps legacy expiry notices from older sessions out of model requests, and finds what
+changed in a request after an [unexpected miss](#unexpected-misses).
 
 ## Cache indicator
 
@@ -180,9 +181,49 @@ tips, which appear for every switch away from a new request:
   still writes the context again, the tip says what that cost, and suggests turning warming off for
   the model, because its keep-alive requests cost money too. A provider can also drop a cache early,
   so one miss isn't proof that warming never works.
+- **Unexpected cache miss.** A request wrote its context to the cache again, although the cache
+  should still be warm. See [Unexpected misses](#unexpected-misses).
 
 Tips stay in the TUI and never enter the conversation, so they don't add tokens or change the
 cache. Subagent sessions don't get tips.
+
+## Unexpected misses
+
+The server part records a fingerprint of each normal request in a session: the model, a hash of
+each system part and of each instruction source in it, the tool names with a hash of each tool's
+definition, and a hash of each message. It keeps only hashes and tool names, in memory. Then it
+compares each request with the previous one, and finds the first place where the previous
+request stops being a prefix of the new one.
+
+A miss is unexpected when all of these are true:
+
+- The request uses the same model as the previous request.
+- It started within the cache lifetime of the previous request.
+- It wrote at least half of its prompt to the cache, and read less than half of the previous
+  request's prompt from it. A request that reads the whole previous prompt and writes new tool
+  output is a cache hit.
+- The context has at least `minTokens` tokens, and the rewrite costs at least `minCost`. The
+  rewrite counts only the tokens of the previous prompt that the request wrote again, at the price
+  tier of the prompt.
+
+Then a tip tells you what changed, once for each cause in a session:
+
+```text
+This request wrote ~120K tokens (~$0.60) to the cache again 2 minutes after the last one. The
+tools changed: added `gitlab_create_note`.
+```
+
+The tip can name added, removed, or changed tools, a changed system part and its instruction
+sources (such as `core/date`), an earlier message that changed, or a model change. When the prefix
+is the same, the tip says so: then the provider dropped the cache, or something changed the request
+after OpenCode's hooks. `/cache` shows the last unexpected miss and its cause.
+
+Some changes stay out of view:
+
+- Hooks of plugins that run after Cache Coach can still change the request.
+- The hooks don't show changes that the provider integration makes later, such as where it puts
+  cache markers.
+- Compaction and `generate` requests have their own prefixes, so the plugin doesn't compare them.
 
 ## Cache health
 

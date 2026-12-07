@@ -20,9 +20,11 @@ import {
   createSwitchWatcher,
   createTipGate,
   type Coach,
+  type Miss,
   type Notice,
 } from './coach';
 import { parseOptions } from './options';
+import { CacheCoachRpc, type DiagnoseOutput } from './rpc';
 import type { Tip } from './tips';
 
 const CSS = `
@@ -177,6 +179,30 @@ export default Plugin.define({
       return entry;
     }
 
+    // Asks the session's server what changed in the request. Skips the tip when
+    // the server can't compare the request, such as after a restart.
+    async function explain(server: ServerRef, sessionID: string, miss: Miss) {
+      const client = ctx.servers.get(server.id)?.client ?? server.client;
+      const directory = server.data.session.get(sessionID)?.location.directory;
+
+      try {
+        const output = (await client
+          .rpc(CacheCoachRpc)
+          .diagnose(
+            { sessionID, age: Math.max(0, Date.now() - miss.started) },
+            directory ? { location: { directory } } : undefined,
+          )) as DiagnoseOutput;
+
+        if (!output.diagnosis) return;
+
+        const tip = coachFor(server).coach.diagnosed(sessionID, miss, output.diagnosis);
+
+        if (visible(server, sessionID)) showTip(server, sessionID, tip);
+      } catch {
+        // An older or missing server part has no `diagnose` method.
+      }
+    }
+
     const clock = setInterval(() => {
       const time = Date.now();
 
@@ -217,6 +243,7 @@ export default Plugin.define({
 
                   notices.set(sessionID, result.notice);
                   for (const tip of result.tips) showTip(server, sessionID, tip);
+                  if (result.miss) void explain(server, sessionID, result.miss);
                 }),
                 data.on('session.tool.success', (event) => {
                   const { sessionID } = event.data;

@@ -8,9 +8,11 @@ import {
   createNotices,
   createSwitchWatcher,
   createTipGate,
+  type Miss,
   type Notice,
 } from './coach';
 import { parseOptions } from './options';
+import { CacheCoachRpc, type DiagnoseOutput } from './rpc';
 import type { Tip } from './tips';
 
 export default {
@@ -177,6 +179,29 @@ export default {
       context.ui.dialog.show(() => <CacheDialog sessionID={id} />);
     }
 
+    const rpc = context.client.rpc(CacheCoachRpc);
+
+    // Asks the server what changed in the request, then shows the tip. Skips the
+    // tip when the server can't compare the request, such as after a restart.
+    async function explain(sessionID: string, miss: Miss, visible: boolean) {
+      const directory = context.data.session.get(sessionID)?.location.directory;
+
+      try {
+        const output = (await rpc.diagnose(
+          { sessionID, age: Math.max(0, Date.now() - miss.started) },
+          directory ? { location: { directory } } : undefined,
+        )) as DiagnoseOutput;
+
+        if (!output.diagnosis) return;
+
+        const tip = coach.diagnosed(sessionID, miss, output.diagnosis);
+
+        if (visible) showTip(sessionID, tip);
+      } catch {
+        // An older or missing server part has no `diagnose` method.
+      }
+    }
+
     function showTip(sessionID: string, tip: Tip | undefined) {
       const shown = gate.take(sessionID, tip);
 
@@ -307,12 +332,14 @@ export default {
         });
       }),
       context.data.on('session.step.ended', (event) => {
-        const result = coach.stepEnded(event.data, shows(event));
+        const visible = shows(event);
+        const result = coach.stepEnded(event.data, visible);
 
         if (!result) return;
 
         notices.set(event.data.sessionID, result.notice);
         for (const tip of result.tips) showTip(event.data.sessionID, tip);
+        if (result.miss) void explain(event.data.sessionID, result.miss, visible);
       }),
       context.data.on('session.tool.success', (event) => {
         if (shows(event)) showTip(event.data.sessionID, coach.toolOutput(event.data));

@@ -1,4 +1,15 @@
-import { aboutUsd, formatTokens, usd, type Ceiling, type Price } from './cache';
+import {
+  aboutUsd,
+  contextTokens,
+  formatTokens,
+  promptTokens,
+  usd,
+  type Ceiling,
+  type Price,
+  type Tokens,
+} from './cache';
+import { formatClock } from './compaction';
+import { diagnosisKey, diagnosisText, type Diagnosis } from './diagnosis';
 import type { Finding, IncidentRecord, Status, Summary, Window } from './health';
 import type { Warming } from './warming';
 
@@ -171,6 +182,81 @@ export function warmingTip(input: {
     variant: 'warning',
     message: `Warming didn't keep the cache this time: this request wrote ~${formatTokens(written)} tokens again${cost} after ${away} away. Warming requests also cost money, so consider turning warming off for ${input.model}.`,
   };
+}
+
+// A request that wrote its prompt to the cache again although the previous
+// request on the same model should have kept it.
+export interface Miss {
+  stepID: string;
+  started: number;
+  gap: number;
+  written: number;
+  cost?: number;
+}
+
+// A miss is unexpected when the request started within the cache lifetime of
+// the previous request on the same model, wrote at least half its prompt to
+// the cache, and read less than half of the previous prompt from it. A request
+// that reads the whole previous prompt and writes new tool output is a hit.
+// `written` counts only the previous prompt's tokens that were written again.
+// The caller checks the model, and prices `price` at the prompt's tier.
+export function unexpectedMiss(input: {
+  stepID: string;
+  started: number;
+  previous: { started: number; ended?: number; tokens: Tokens };
+  ttl: number;
+  tokens: Tokens;
+  price?: Price;
+  minTokens: number;
+  minCost: number;
+}): Miss | undefined {
+  const { tokens, previous, price } = input;
+  const previousPrompt = promptTokens(previous.tokens);
+  const lost = Math.max(0, previousPrompt - tokens.cache.read);
+  const written = Math.min(tokens.cache.write, lost);
+
+  if (input.started >= previous.started + input.ttl) return undefined;
+  if (tokens.cache.write === 0 || tokens.cache.write < promptTokens(tokens) / 2) return undefined;
+  if (written === 0 || tokens.cache.read >= previousPrompt / 2) return undefined;
+  if (contextTokens(tokens) < input.minTokens) return undefined;
+
+  const cost = price && usd(written, price.write);
+
+  if (cost !== undefined && cost < input.minCost) return undefined;
+
+  return {
+    stepID: input.stepID,
+    started: input.started,
+    gap: Math.max(0, input.started - (previous.ended ?? previous.started)),
+    written,
+    ...(cost === undefined ? {} : { cost }),
+  };
+}
+
+function formatGap(ms: number): string {
+  const seconds = Math.max(1, Math.round(ms / 1000));
+
+  if (seconds < 60) return `${seconds} second${seconds === 1 ? '' : 's'}`;
+
+  const minutes = Math.round(seconds / 60);
+
+  return `${minutes} minute${minutes === 1 ? '' : 's'}`;
+}
+
+const rewritten = (miss: Miss) =>
+  `~${formatTokens(miss.written)} tokens${miss.cost === undefined ? '' : ` (${aboutUsd(miss.cost)})`}`;
+
+export function missTip(miss: Miss, diagnosis: Diagnosis): Tip {
+  return {
+    key: `unexpected-miss:${diagnosisKey(diagnosis)}`,
+    title: 'Cache miss',
+    variant: 'warning',
+    message: `This request wrote ${rewritten(miss)} to the cache again ${formatGap(miss.gap)} after the last one. ${diagnosisText(diagnosis)}`,
+  };
+}
+
+export function missLine(miss: Miss, diagnosis: Diagnosis): string {
+  return `Last unexpected miss: at ${formatClock(miss.started)}, a request wrote ${rewritten(miss)} to the cache again ${formatGap(miss.gap)} after the previous one. ${diagnosisText(diagnosis)}`;
 }
 
 export const formatShare = (share: number) =>

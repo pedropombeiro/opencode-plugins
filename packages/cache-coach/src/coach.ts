@@ -35,10 +35,15 @@ import {
   healthLines,
   healthTip,
   largeOutputTip,
+  missLine,
+  missTip,
   modelSwitchTip,
+  unexpectedMiss,
   warmingTip,
+  type Miss,
   type Tip,
 } from './tips';
+import type { Diagnosis } from './diagnosis';
 import { resolveWarming } from './warming';
 
 type Data = Plugin.Context['data'];
@@ -76,6 +81,8 @@ export interface Notice {
   expires: number;
   description: string;
 }
+
+export type { Miss };
 
 export interface StepEnded {
   finish?: string;
@@ -311,6 +318,10 @@ export function createCoach(options: CoachOptions) {
 
     if (current.turn) lines.push('', current.turn.text);
     if (usage.length) lines.push('', 'GitLab Duo usage (GitLab-managed rates):', ...usage);
+
+    const last = diagnoses.get(sessionID);
+
+    if (last) lines.push('', missLine(last.miss, last.diagnosis));
     if (!settings.health) return lines;
 
     const step = stepOf(sessionID);
@@ -392,7 +403,7 @@ export function createCoach(options: CoachOptions) {
     event: StepEnded,
     visible: boolean,
     now = Date.now(),
-  ): { notice?: Notice; tips: Tip[] } | undefined {
+  ): { notice?: Notice; tips: Tip[]; miss?: Miss } | undefined {
     const { sessionID, assistantMessageID, tokens } = event;
 
     if (!coached(sessionID)) return undefined;
@@ -456,7 +467,28 @@ export function createCoach(options: CoachOptions) {
       models,
     });
 
-    if (!visible || !settings.tips) return { notice: scheduled, tips: checked };
+    const previous = lastStep(
+      data.session.message.list(sessionID),
+      startedAt(sessionID),
+      assistantMessageID,
+    );
+    const ttl = ttlFor(ref, model, provider);
+    const miss =
+      previous && ref && sameModel(previous.model, ref)
+        ? unexpectedMiss({
+            stepID: assistantMessageID,
+            started,
+            previous,
+            ttl,
+            tokens,
+            ...(price ? { price } : {}),
+            minTokens: settings.minTokens,
+            minCost: settings.minCost,
+          })
+        : undefined;
+    const missing = miss ? { miss } : {};
+
+    if (!visible || !settings.tips) return { notice: scheduled, tips: checked, ...missing };
 
     const tips: (Tip | undefined)[] = [];
 
@@ -473,18 +505,13 @@ export function createCoach(options: CoachOptions) {
         });
     }
 
-    const previous = lastStep(
-      data.session.message.list(sessionID),
-      startedAt(sessionID),
-      assistantMessageID,
-    );
     const warming = warmingFor(sessionID, model, provider);
 
     if (!duo && previous && ref && warming && sameModel(previous.model, ref)) {
       tips.push(
         warmingTip({
           gap: started - (previous.ended ?? previous.started),
-          ttl: ttlFor(ref, model, provider),
+          ttl,
           warming,
           model: shortName(nameOf(model, ref)),
           written: tokens.cache.write,
@@ -514,7 +541,28 @@ export function createCoach(options: CoachOptions) {
           duo,
         }),
       );
-    return { notice: scheduled, tips: [...checked, ...tips.filter((tip): tip is Tip => !!tip)] };
+    return {
+      notice: scheduled,
+      tips: [...checked, ...tips.filter((tip): tip is Tip => !!tip)],
+      ...missing,
+    };
+  }
+
+  const diagnoses = new Map<string, { miss: Miss; diagnosis: Diagnosis }>();
+
+  // Records what the server found for a miss, and returns its tip when tips
+  // are on. Each cause shows its tip once per session, through the tip gate.
+  function diagnosed(sessionID: string, miss: Miss, diagnosis: Diagnosis): Tip | undefined {
+    diagnoses.delete(sessionID);
+    diagnoses.set(sessionID, { miss, diagnosis });
+    while (diagnoses.size > 50) {
+      const oldest = diagnoses.keys().next().value;
+
+      if (oldest === undefined) break;
+      diagnoses.delete(oldest);
+    }
+
+    return settings.tips ? missTip(miss, diagnosis) : undefined;
   }
 
   function toolOutput(event: ToolOutput): Tip | undefined {
@@ -565,6 +613,7 @@ export function createCoach(options: CoachOptions) {
     describe,
     switchTip,
     stepEnded,
+    diagnosed,
     stepFailed,
     compacted,
     toolOutput,

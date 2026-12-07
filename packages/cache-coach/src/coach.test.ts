@@ -40,6 +40,21 @@ const duo = {
   modelID: 'duo-chat-sonnet-5-5',
   providerID: 'gitlab',
 };
+const tiered = {
+  ...opus,
+  id: 'tiered',
+  modelID: 'tiered',
+  name: 'Tiered',
+  cost: [
+    { input: 5, output: 25, cache: { read: 0.5, write: 6.25 } },
+    {
+      tier: { type: 'context', size: 200_000 },
+      input: 10,
+      output: 50,
+      cache: { read: 1, write: 12.5 },
+    },
+  ],
+};
 const tokens = (read: number, write = 0) => ({
   input: 0,
   output: 0,
@@ -80,7 +95,7 @@ function harness(
       },
     },
     location: {
-      model: { list: () => [opus, cheap, free, duo], sync: async () => {} },
+      model: { list: () => [opus, cheap, free, duo, tiered], sync: async () => {} },
       provider: { list: () => [], sync: async () => {} },
     },
   } as unknown as CoachData;
@@ -349,6 +364,105 @@ describe('createCoach', () => {
     expect(coach.switchTip('one', { providerID: 'openai', id: 'cheap' }, MINUTE)).toMatchObject({
       key: 'model-switch:a',
     });
+  });
+
+  test('reports an unexpected miss and keeps its diagnosis for the details', () => {
+    const { coach, step } = harness();
+
+    step('a', 0, 120_000);
+    step('b', 2 * MINUTE, 0, 120_000);
+    const event = { sessionID: 'one', assistantMessageID: 'b', tokens: tokens(0, 120_000) };
+    const miss = coach.stepEnded(event, true)?.miss;
+
+    expect(miss).toEqual({
+      stepID: 'b',
+      started: 2 * MINUTE,
+      gap: 2 * MINUTE - 1000,
+      written: 120_000,
+      cost: 0.75,
+    });
+
+    const tip = coach.diagnosed('one', miss!, {
+      kind: 'tools',
+      added: ['gitlab_create_note'],
+      removed: [],
+      changed: [],
+      reordered: false,
+    });
+
+    expect(tip).toMatchObject({ key: 'unexpected-miss:tools:+gitlab_create_note-~' });
+    expect(tip?.message).toBe(
+      'This request wrote ~120K tokens (~$0.75) to the cache again 2 minutes after the last one. The tools changed: added `gitlab_create_note`.',
+    );
+    expect(coach.describe('one', 3 * MINUTE)).toContainEqual(
+      expect.stringMatching(/^Last unexpected miss: at \d\d:\d\d, a request wrote ~120K tokens/),
+    );
+  });
+
+  test('reports misses from hidden sessions without tips, and keeps tips off', () => {
+    const { coach, step } = harness({ settings: { tips: false } });
+
+    step('a', 0, 100_000);
+    step('b', MINUTE, 0, 120_000);
+    const event = { sessionID: 'one', assistantMessageID: 'b', tokens: tokens(0, 120_000) };
+    const miss = coach.stepEnded(event, false)?.miss;
+
+    expect(miss).toBeDefined();
+    expect(coach.diagnosed('one', miss!, { kind: 'none' })).toBeUndefined();
+  });
+
+  test('prices a miss at the prompt tier, without output tokens', () => {
+    const { coach, messages } = harness();
+    const model = { providerID: 'anthropic', id: 'tiered' };
+    const usage = { ...tokens(0, 195_000), output: 10_000 };
+
+    messages.push(
+      {
+        type: 'assistant',
+        id: 'a',
+        model,
+        tokens: tokens(195_000),
+        time: { created: 0, completed: 1000 },
+      },
+      { type: 'assistant', id: 'b', model, tokens: usage, time: { created: MINUTE } },
+    );
+
+    expect(
+      coach.stepEnded({ sessionID: 'one', assistantMessageID: 'b', tokens: usage }, true)?.miss
+        ?.cost,
+    ).toBeCloseTo(1.21875);
+  });
+
+  test('keeps the diagnoses of the last 50 sessions', () => {
+    const { coach, step } = harness();
+    const miss = { stepID: 'b', started: 0, gap: 1000, written: 120_000 };
+
+    step('a', 0, 100_000);
+    coach.diagnosed('one', miss, { kind: 'none' });
+    for (let index = 0; index < 50; index += 1)
+      coach.diagnosed(`s${index}`, miss, { kind: 'none' });
+
+    expect(coach.describe('one', MINUTE).join('\n')).not.toContain('Last unexpected miss');
+  });
+
+  test('expects a miss after the cache lifetime or on another model', () => {
+    const { coach, step, messages } = harness();
+
+    step('a', 0, 100_000);
+    step('b', 6 * MINUTE, 0, 120_000);
+    const event = { sessionID: 'one', assistantMessageID: 'b', tokens: tokens(0, 120_000) };
+
+    expect(coach.stepEnded(event, true)?.miss).toBeUndefined();
+
+    messages.splice(1);
+    messages.push({
+      type: 'assistant',
+      id: 'b',
+      model: { providerID: 'openai', id: 'cheap' },
+      tokens: tokens(0, 120_000),
+      time: { created: MINUTE },
+    });
+    expect(coach.stepEnded(event, true)?.miss).toBeUndefined();
   });
 
   test('flags large tool output', () => {

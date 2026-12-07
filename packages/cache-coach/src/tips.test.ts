@@ -3,7 +3,9 @@ import {
   contextCeilingTip,
   estimateTokens,
   largeOutputTip,
+  missTip,
   modelSwitchTip,
+  unexpectedMiss,
   warmingTip,
 } from './tips';
 
@@ -185,4 +187,71 @@ describe('warmingTip', () => {
 
 test('estimateTokens', () => {
   expect(estimateTokens('a'.repeat(4001))).toBe(1001);
+});
+
+describe('unexpectedMiss', () => {
+  const tokens = (read: number, write: number, input = 0) => ({
+    input,
+    output: 0,
+    reasoning: 0,
+    cache: { read, write },
+  });
+  const base = {
+    stepID: 'b',
+    started: 120_000,
+    previous: { started: 0, ended: 10_000, tokens: tokens(120_000, 0) },
+    ttl: 300_000,
+    tokens: tokens(0, 120_000),
+    price: opus.price,
+    ...limits,
+  };
+
+  test('reports a rewrite within the cache lifetime', () => {
+    expect(unexpectedMiss(base)).toEqual({
+      stepID: 'b',
+      started: 120_000,
+      gap: 110_000,
+      written: 120_000,
+      cost: 0.6,
+    });
+  });
+
+  test('skips expired caches, partial rewrites, small contexts, and cheap rewrites', () => {
+    expect(unexpectedMiss({ ...base, started: 300_000 })).toBeUndefined();
+    expect(unexpectedMiss({ ...base, tokens: tokens(70_000, 60_000) })).toBeUndefined();
+    expect(unexpectedMiss({ ...base, tokens: tokens(0, 40_000) })).toBeUndefined();
+    expect(unexpectedMiss({ ...base, minCost: 1 })).toBeUndefined();
+  });
+
+  test('skips a request that read the whole previous prompt and wrote new output', () => {
+    const previous = { ...base.previous, tokens: tokens(40_000, 0) };
+
+    expect(unexpectedMiss({ ...base, previous, tokens: tokens(40_000, 80_000) })).toBeUndefined();
+  });
+
+  test('counts only the previous prompt as written again', () => {
+    const previous = { ...base.previous, tokens: tokens(100_000, 0) };
+
+    expect(unexpectedMiss({ ...base, previous, tokens: tokens(0, 150_000) })).toMatchObject({
+      written: 100_000,
+      cost: 0.5,
+    });
+  });
+
+  test('reports a miss without a price', () => {
+    expect(unexpectedMiss({ ...base, price: undefined })).not.toHaveProperty('cost');
+  });
+
+  test('describes the miss and its cause', () => {
+    const miss = { stepID: 'b', started: 0, gap: 4000, written: 120_000 };
+
+    expect(missTip(miss, { kind: 'none' })).toMatchObject({
+      key: 'unexpected-miss:none',
+      title: 'Cache miss',
+      message:
+        "This request wrote ~120K tokens to the cache again 4 seconds after the last one. OpenCode sent the same prefix, so the provider dropped the cache, or something changed the request after OpenCode's hooks.",
+    });
+    expect(missTip({ ...miss, gap: 0 }, { kind: 'none' }).message).toContain('1 second after');
+    expect(missTip({ ...miss, gap: 60_000 }, { kind: 'none' }).message).toContain('1 minute after');
+  });
 });
