@@ -48,6 +48,7 @@ export interface StartupSweepDependencies {
   getSession: (sessionID: string) => Promise<SweepSession | undefined>;
   forges?: ForgeCatalog;
   inboxItems?: () => Promise<readonly RetirementInboxItem[]>;
+  watchLifecycle?: boolean;
   updateTitle: (sessionID: string) => Promise<void>;
   retireTargets: (sessionID: string, closedUrls: ReadonlySet<string>) => Promise<number>;
   onRetired?: (summary: { targets: number; sessions: number }) => Promise<void> | void;
@@ -152,6 +153,7 @@ export async function filterRetirableTargets(
   sessionID: string,
   targets: readonly Target[],
   inboxKeys: ReadonlySet<string>,
+  options?: { watchLifecycle?: boolean },
 ): Promise<Set<string>> {
   const encoded = encodeURIComponent(sessionID);
   const lifecyclePrefix = `status/lifecycle/${encoded}/`;
@@ -159,12 +161,13 @@ export async function filterRetirableTargets(
     scanAll(storage, `status/issues/${encoded}/`),
     scanAll(storage, lifecyclePrefix),
   ]);
+  const watchLifecycle = options?.watchLifecycle ?? true;
   return new Set(
     targets
       .filter(
         ({ url }) =>
           !inboxKeys.has(`${sessionID}\0${canonicalTargetKey(url)}`) &&
-          !hasPendingLifecycle(url, lifecyclePrefix, issues, lifecycle),
+          !hasPendingLifecycle(url, lifecyclePrefix, issues, lifecycle, watchLifecycle),
       )
       .map(({ url }) => url),
   );
@@ -175,6 +178,7 @@ function hasPendingLifecycle(
   lifecyclePrefix: string,
   issueRecords: Array<{ key: string; value: unknown }>,
   lifecycleRecords: Array<{ key: string; value: unknown }>,
+  watchLifecycle: boolean,
 ): boolean {
   for (const { value } of issueRecords) {
     const record = value as { pending?: unknown; merge?: unknown } | undefined;
@@ -194,7 +198,7 @@ function hasPendingLifecycle(
     }
     if (canonicalTargetKey(recordUrl) !== targetKey) continue;
     if (Array.isArray(record.pending) && record.pending.length > 0) return true;
-    if (record.state !== 'merged' && record.state !== 'closed') return true;
+    if (watchLifecycle && record.state !== 'merged' && record.state !== 'closed') return true;
   }
   return false;
 }
@@ -439,6 +443,7 @@ export async function runStartupSweep(deps: StartupSweepDependencies): Promise<v
                 candidate.sessionID,
                 candidateClosed,
                 inboxKeys,
+                { watchLifecycle: deps.watchLifecycle },
               );
               deferred = retirable.size < candidateClosed.length;
             } catch {

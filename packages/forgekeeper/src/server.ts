@@ -392,7 +392,7 @@ export async function setupServer(
         retired: dedupeTargets([...retiring, ...state.retired]),
       };
       await save(sessionID, next);
-      watcher?.targetsChanged(sessionID, nextTargets);
+      watcher?.targetsChanged(sessionID, nextTargets, next.retired);
       await instruct(sessionID).catch(() => {});
       await rpc.events
         .emit('targetChanged', { sessionID, ...targetOutput(nextTargets) })
@@ -557,7 +557,7 @@ export async function setupServer(
         retired: result.retired,
       };
       await save(sessionID, next);
-      watcher?.targetsChanged(sessionID, result.targets);
+      watcher?.targetsChanged(sessionID, result.targets, result.retired);
       await instruct(sessionID).catch(() => {});
       await rpc.events.emit('targetChanged', { sessionID, ...targetOutput(result.targets) });
       await update(sessionID, {
@@ -1017,6 +1017,7 @@ export async function setupServer(
     getSession: (sessionID) => ctx.session.get({ sessionID }) as Promise<SweepSession | undefined>,
     forges: watcher ? status?.forges : undefined,
     inboxItems: watcher ? async () => (await watcher!.feedbackState()).items : undefined,
+    watchLifecycle: settings.watch.lifecycle,
     updateTitle: (sessionID) => schedule(sessionID),
     retireTargets,
     onRetired: async ({ targets, sessions }) => {

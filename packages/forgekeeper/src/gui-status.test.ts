@@ -238,6 +238,25 @@ describe('Desktop status pill', () => {
     expect(issuePill?.rows?.find((row) => row.id === 'cleanup')?.label).toBe(
       'Tracked issue closed · /forge-cleanup',
     );
+
+    const retiredMrPill = statusPill(
+      {
+        loading: false,
+        lookup: {
+          kind: 'none',
+          reason: 'The session target is retired',
+          forge: 'gitlab',
+          cleanupReady: { kind: 'merged-requests', reason: 'MR merged' },
+        },
+      },
+      undefined,
+      withCleanup,
+    );
+    expect(retiredMrPill?.label).toBe('✓ MR merged');
+    expect(retiredMrPill?.tone).toBe('success');
+    expect(retiredMrPill?.rows?.find((row) => row.id === 'cleanup')?.label).toBe(
+      'MR merged · /forge-cleanup',
+    );
   });
 
   test('adapts pill title and details row to GitHub, GitLab, mixed, and defaultForge', () => {
