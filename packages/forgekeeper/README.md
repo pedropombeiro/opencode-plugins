@@ -38,7 +38,7 @@ a PR/MR. Targets persist across reloads and need not match the checked-out branc
 session for a general question has no target, title prefix, or PR/MR status.
 
 For example, a session working on issue `#12` and MR `!45` gets a title prefix such as
-`[🟡 #12, !45]`. Several targets produce `[🟡 !101, !102]`, or `[🟡 !101, !102, !103, +3]`
+`[○ #12, !45]`. Several targets produce `[○ !101, !102]`, or `[○ !101, !102, !103, +3]`
 for a larger set. Your own title text is preserved.
 
 Run `/forge-detach` to clear all explicit targets without a model call. To remove only specific
@@ -46,8 +46,8 @@ targets, pass their full URLs separated by spaces. Removing the last target clea
 Forgekeeper title prefix and PR/MR status. The agent can also clear all targets with
 `set_session_target({ target: "none" })`, or drop the ones that merged or closed with
 `set_session_target({ operation: "prune" })`. Pruned targets move to a retired list, newest
-first, that keeps their references in the prefix under `✔️` after active `🟡` targets, such as
-`[🟡 !101, ✔️ !456]`. Child sessions aren't renamed. At startup, the server updates older title
+first, that keeps their references in the prefix under `✓` after active `○` targets, such as
+`[○ !101, ✓ !456]`. Child sessions aren't renamed. At startup, the server updates older title
 prefixes when your mark settings change and, when status is enabled, runs a batched forge check
 (cooldown-gated per session) to retire merged or closed active targets automatically. It leaves
 sessions it has no record for, archived sessions (until unarchived), and targets with unread

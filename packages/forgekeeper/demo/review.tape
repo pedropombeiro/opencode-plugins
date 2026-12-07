@@ -19,7 +19,7 @@ Enter
 Wait+Screen@60s /Ask anything/
 Type "I'm working on #42. Reply with one short sentence about what it changes."
 Enter
-Wait+Screen@120s /\[🟡 #17, #42\]/
+Wait+Screen@120s /\[○ #17, #42\]/
 Wait+Screen@120s /tok\/s\s\s/
 # Let Forgekeeper record the PR's current feedback as its baseline.
 Sleep 10s

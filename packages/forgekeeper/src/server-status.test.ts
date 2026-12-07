@@ -986,7 +986,7 @@ describe('PR/MR status', () => {
       });
       // Merge lifecycle item is in the inbox for session `one`:
       expect((await app.feedback()).items.some((item) => item.sessionID === 'one')).toBe(true);
-      expect(sessions.get('issue-session')?.title).toBe('[✔️ #10] Triage issue');
+      expect(sessions.get('issue-session')?.title).toBe('[✓ #10] Triage issue');
 
       const scan = await app.cleanupCandidates();
 

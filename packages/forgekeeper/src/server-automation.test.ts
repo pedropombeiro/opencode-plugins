@@ -851,7 +851,7 @@ describe('linked sessions', () => {
     app.emit({ type: 'session.execution.succeeded', data: { sessionID: 'two' } });
     await settle();
     expect(app.sessions.get('linked')!.title).toBe(initialTitle);
-    expect(app.sessions.get('two')!.title).toBe('[🟡 !456] Other session');
+    expect(app.sessions.get('two')!.title).toBe('[○ !456] Other session');
     expect(app.renames()).toBe(2);
     expect(storage.has('sessions/linked')).toBe(false);
     await app.cleanup();

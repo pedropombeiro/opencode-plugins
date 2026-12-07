@@ -318,7 +318,7 @@ describe('statusOptions', () => {
       delivery: { reviews: 'inbox', lifecycle: 'inbox' },
       lifecycleExecution: { parentMerged: notify },
       automation: { rules: [] },
-      title: { active: '🟡', retired: '✔️' },
+      title: { active: '○', retired: '✓' },
       problems: [],
     });
     expect(DEFAULT_REVIEW_BOTS).toEqual({
@@ -405,15 +405,15 @@ describe('statusOptions', () => {
 
     expect(custom.title).toEqual({ active: '🟢', retired: '💀' });
     expect(custom.problems).toEqual([]);
-    expect(statusOptions({ title: {} }).title).toEqual({ active: '🟡', retired: '✔️' });
+    expect(statusOptions({ title: {} }).title).toEqual({ active: '○', retired: '✓' });
     for (const [value, problem] of [
-      [{ active: 1 }, 'title.active must be a string; using "🟡"'],
-      [{ retired: [] }, 'title.retired must be a string; using "✔️"'],
-      ['🟡', 'title must be an object; using the defaults'],
+      [{ active: 1 }, 'title.active must be a string; using "○"'],
+      [{ retired: [] }, 'title.retired must be a string; using "✓"'],
+      ['○', 'title must be an object; using the defaults'],
     ] as const) {
       const options = statusOptions({ title: value });
 
-      expect(options.title).toEqual({ active: '🟡', retired: '✔️' });
+      expect(options.title).toEqual({ active: '○', retired: '✓' });
       expect(options.problems).toEqual([problem]);
     }
 

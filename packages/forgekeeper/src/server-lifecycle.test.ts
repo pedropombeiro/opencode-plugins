@@ -2141,7 +2141,7 @@ describe('PR/MR status lifecycle', () => {
     expect(app.passive[0].text).toContain(projectA);
     expect(app.passive[0].text).not.toContain('merged into');
     expect(app.passive[0].text).not.toContain('without tools');
-    expect(app.sessions.get('one')?.title).toBe('[✔️ !1] Review changes');
+    expect(app.sessions.get('one')?.title).toBe('[✓ !1] Review changes');
     expect((await app.feedback()).items).toEqual([]);
     expect((await app.cleanupCandidates()).candidates.map(({ sessionID }) => sessionID)).toEqual([
       'one',
@@ -2220,10 +2220,10 @@ describe('PR/MR status lifecycle', () => {
 
     expect(summary.tools).toEqual({});
     expect(textOf(summary)).toContain(`<mr-event kind="merged" link="${projectA}">`);
-    expect(app.sessions.get('one')?.title).toBe('[🟡 !1] Review changes');
+    expect(app.sessions.get('one')?.title).toBe('[○ !1] Review changes');
     await app.markFeedbackRead([item.id]);
     await settle();
-    expect(app.sessions.get('one')?.title).toBe('[✔️ !1] Review changes');
+    expect(app.sessions.get('one')?.title).toBe('[✓ !1] Review changes');
     await app.cleanup();
   });
 

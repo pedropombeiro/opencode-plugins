@@ -89,9 +89,9 @@ After the agent creates a PR/MR for the current task, it sets the new PR/MR
 as the target, passing the current issue as `issue_url`.
 
 For example, if the title starts with `[#123, !45]` and you ask the agent to review MR `!456`,
-the prefix becomes `[🟡 !456]`. Without `issue_url`, the server reads the PR/MR's source branch
+the prefix becomes `[○ !456]`. Without `issue_url`, the server reads the PR/MR's source branch
 and takes the issue number from its name, so reviewing an MR from `321-fix-timeout` produces
-`[🟡 #321, !456]`.
+`[○ #321, !456]`.
 
 New sessions have no targets by default. Targets persist per session across plugin reloads.
 A forked session starts with the targets of the session it was forked from, as they are when
@@ -129,8 +129,8 @@ Operation `prune` takes no URLs. The server looks up each target's PR/MR or issu
 removes the targets that merged or closed, and keeps and reports the targets it could not
 check. Removed targets move to the front of a retired list instead of disappearing, so the
 most recently closed references stay visible when older ones collapse into `+N`. Their
-references stay in the title prefix under the retired mark `✔️` after the active ones and
-their `🟡` mark, such as `[🟡 !101, ✔️ !456, !789]`. Setting a retired URL as a target again
+references stay in the title prefix under the retired mark `✓` after the active ones and
+their `○` mark, such as `[○ !101, ✓ !456, !789]`. Setting a retired URL as a target again
 un-retires it, and `target: "none"` and `operation: "remove"` clear retired references, so a
 deliberate detach still removes the prefix. A session whose targets were all retired remains
 eligible for `/forge-cleanup`.
@@ -164,10 +164,10 @@ finds them first, then sets them. After it creates a PR/MR for a task with sever
 it adds the new one instead of replacing the others.
 
 With several targets, the title prefix lists their own references under the active mark,
-such as `[🟡 !101, !102]`. When every target has the same related issue, from `issue_url` or
-from its source branch name, the issue comes first, such as `[🟡 #12, !101, !102]`. More than
+such as `[○ !101, !102]`. When every target has the same related issue, from `issue_url` or
+from its source branch name, the issue comes first, such as `[○ #12, !101, !102]`. More than
 four references, counting active and retired ones together, list the first three and count
-the rest, such as `[🟡 !101, !102, !103, +3]`.
+the rest, such as `[○ !101, !102, !103, +3]`.
 
 Target URLs can name a GitLab MR, issue, or work item on any host, or a GitHub PR or issue.
 GitHub URLs are accepted on any host that isn't recognizably GitLab, so GitHub Enterprise
@@ -1394,8 +1394,8 @@ Set options with the object form of the `plugins` entry in `opencode.json`:
 | `lifecycleExecution`     | `"notify"`                    | What Forgekeeper works out when a parent PR/MR merges, in `parentMerged`. See [Stacked PRs/MRs](#stacked-prsmrs).                                                                                                                                                                                                   |
 | `automation.rules`       | No rules                      | What starts an automatic turn: feedback from authorized reviewers, or failed jobs, and where it runs. See [Prepare fixes](#prepare-fixes-from-review-feedback), [Investigate failed jobs](#investigate-failed-jobs), and [Run automation in an execution environment](#run-automation-in-an-execution-environment). |
 | `automation.modelGroups` | No groups                     | Named lists of `provider/model` IDs that rules reference in `allowedModelGroup`. See [Allowed models](#allowed-models).                                                                                                                                                                                             |
-| `title.active`           | `"🟡"`                        | The mark before the active targets' references in the title prefix. An empty string omits it.                                                                                                                                                                                                                       |
-| `title.retired`          | `"✔️"`                        | The mark before pruned targets' references, which stay in the prefix after `operation: "prune"`. An empty string omits it.                                                                                                                                                                                          |
+| `title.active`           | `"○"`                         | The mark before the active targets' references in the title prefix. An empty string omits it.                                                                                                                                                                                                                       |
+| `title.retired`          | `"✓"`                         | The mark before pruned targets' references, which stay in the prefix after `operation: "prune"`. An empty string omits it.                                                                                                                                                                                          |
 
 `watch` and `delivery` list only what you change, and sources added in later releases start
 on. For example, this summarizes review feedback and stops watching merge request changes:
@@ -1486,7 +1486,7 @@ OpenCode scopes plugin storage by plugin ID, so nothing stored under the former 
 - Sessions start without targets. Ask the agent to set their targets again.
 - A title that kept a single-reference prefix from before, such as `[!456] Review`, now looks
   like a reference that you wrote and does not affect status. Setting a target adds a second
-  prefix, such as `[🟡 #12, !45] [!456] Review`. Remove the older prefix by hand. Older prefixes with
+  prefix, such as `[○ #12, !45] [!456] Review`. Remove the older prefix by hand. Older prefixes with
   two references, such as `[#12, !45]`, are replaced automatically.
 - The first look at each PR/MR records a new review baseline, so comments posted before then
   aren't announced.

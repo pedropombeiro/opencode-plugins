@@ -18,11 +18,16 @@ export const MAX_TARGETS = 50;
 // A title prefix with more targets lists the first few and counts the rest.
 const PREFIX_REFERENCES = 4;
 
-// The emoji heads of a title prefix: one before the active references and one
+// The heads of a title prefix: one before the active references and one
 // before the retired ones, so every prefix reads the same way. An empty mark
-// omits its head.
+// omits its head. The defaults are single-width characters, because wide
+// emojis render badly in OpenCode's vertical session tabs.
 export type TitleMarks = { active: string; retired: string };
-export const DEFAULT_TITLE_MARKS: TitleMarks = { active: '🟡', retired: '✔️' };
+export const DEFAULT_TITLE_MARKS: TitleMarks = { active: '○', retired: '✓' };
+
+// Earlier default marks. Forks can inherit titles with these marks from before
+// the defaults changed, so prefix matching still recognizes them.
+const LEGACY_TITLE_MARKS: readonly string[] = ['🟡', '✔️'];
 
 interface Reference {
   url: string;
@@ -293,15 +298,15 @@ function relatedIssue(target: Target): { id: string; reference: string } | undef
   };
 }
 
-// The title prefix for a target, such as `[🟡 !45]`.
+// The title prefix for a target, such as `[○ !45]`.
 export const targetPrefix = (target: Target): string => targetsPrefix([target])!;
 
-// The title prefix for a session's targets, such as `[🟡 #12, !45]`. The
+// The title prefix for a session's targets, such as `[○ #12, !45]`. The
 // related issue comes first when every active target has the same one.
 // Otherwise the prefix lists only the targets' own references, such as
-// `[🟡 !45, #7]`. Retired targets keep their references after the active
-// ones, under the retired mark, such as `[🟡 !45, ✔️ !44]`. Long lists end
-// with a count over active and retired together, such as `[🟡 !45, !46, !47, +3]`.
+// `[○ !45, #7]`. Retired targets keep their references after the active
+// ones, under the retired mark, such as `[○ !45, ✓ !44]`. Long lists end
+// with a count over active and retired together, such as `[○ !45, !46, !47, +3]`.
 export function targetsPrefix(
   targets: readonly Target[],
   retired: readonly Target[] = [],
@@ -388,6 +393,7 @@ function matchesTargetReferences(
     previousMarks?.retired ?? '',
     DEFAULT_TITLE_MARKS.active,
     DEFAULT_TITLE_MARKS.retired,
+    ...LEGACY_TITLE_MARKS,
   ];
   const parts = candidate.slice(1, -1).split(', ');
   let hasReference = false;

@@ -16,13 +16,13 @@ import {
 
 describe('parseTarget', () => {
   test.each([
-    ['https://gitlab.com/group/project/-/merge_requests/456', '[🟡 !456]'],
-    ['https://gitlab.example.com/group/subgroup/project/-/merge_requests/456', '[🟡 !456]'],
-    ['https://gitlab.com/group/project/-/issues/123', '[🟡 #123]'],
-    ['https://gitlab.com/group/project/-/work_items/123', '[🟡 #123]'],
-    ['https://github.com/owner/repo/pull/456', '[🟡 #456]'],
-    ['https://github.com/owner/repo/issues/123', '[🟡 #123]'],
-    ['https://github.example.com/owner/repo/pull/456', '[🟡 #456]'],
+    ['https://gitlab.com/group/project/-/merge_requests/456', '[○ !456]'],
+    ['https://gitlab.example.com/group/subgroup/project/-/merge_requests/456', '[○ !456]'],
+    ['https://gitlab.com/group/project/-/issues/123', '[○ #123]'],
+    ['https://gitlab.com/group/project/-/work_items/123', '[○ #123]'],
+    ['https://github.com/owner/repo/pull/456', '[○ #456]'],
+    ['https://github.com/owner/repo/issues/123', '[○ #123]'],
+    ['https://github.example.com/owner/repo/pull/456', '[○ #456]'],
   ])('formats %s', (url, prefix) => {
     const target = parseTarget({ target: url });
 
@@ -37,7 +37,7 @@ describe('parseTarget', () => {
     });
 
     expect(target?.url).toBe('https://gitlab.com/group/project/-/merge_requests/456');
-    expect(targetPrefix(target!)).toBe('[🟡 #789, !456]');
+    expect(targetPrefix(target!)).toBe('[○ #789, !456]');
   });
 
   test('supports clearing all targets', () => {
@@ -93,38 +93,38 @@ describe('target requests and prefixes', () => {
   test('uses a branch-derived issue unless an explicit issue is set', () => {
     const url = 'https://gitlab.com/group/project/-/merge_requests/456';
 
-    expect(targetPrefix({ url, branchIssue: '123' })).toBe('[🟡 #123, !456]');
+    expect(targetPrefix({ url, branchIssue: '123' })).toBe('[○ #123, !456]');
     expect(
       targetPrefix({
         url,
         branchIssue: '123',
         issueUrl: 'https://gitlab.com/group/project/-/issues/9',
       }),
-    ).toBe('[🟡 #9, !456]');
+    ).toBe('[○ #9, !456]');
     expect(
       targetPrefix({ url: 'https://gitlab.com/group/project/-/issues/5', branchIssue: '123' }),
-    ).toBe('[🟡 #5]');
+    ).toBe('[○ #5]');
   });
 
   test('does not infer an issue with the same number as a GitHub pull request', () => {
     const url = 'https://github.com/owner/repo/pull/42';
 
-    expect(targetPrefix({ url, branchIssue: '42' })).toBe('[🟡 #42]');
-    expect(targetPrefix({ url, branchIssue: '0042' })).toBe('[🟡 #42]');
-    expect(targetPrefix({ url, branchIssue: '17' })).toBe('[🟡 #17, #42]');
+    expect(targetPrefix({ url, branchIssue: '42' })).toBe('[○ #42]');
+    expect(targetPrefix({ url, branchIssue: '0042' })).toBe('[○ #42]');
+    expect(targetPrefix({ url, branchIssue: '17' })).toBe('[○ #17, #42]');
     expect(
       targetPrefix({
         url,
         branchIssue: '42',
         issueUrl: 'https://github.com/owner/other/issues/42',
       }),
-    ).toBe('[🟡 #42, #42]');
+    ).toBe('[○ #42, #42]');
   });
 
   test('allows a GitLab issue and merge request to share a number', () => {
     const url = 'https://gitlab.com/group/project/-/merge_requests/42';
 
-    expect(targetPrefix({ url, branchIssue: '42' })).toBe('[🟡 #42, !42]');
+    expect(targetPrefix({ url, branchIssue: '42' })).toBe('[○ #42, !42]');
   });
 
   test('reports only the URLs over RPC, with the first target at the top level', () => {
@@ -148,35 +148,35 @@ describe('target requests and prefixes', () => {
 
   test("lists only the targets' own references for several targets", () => {
     expect(targetsPrefix([])).toBeUndefined();
-    expect(targetsPrefix([mr(1)])).toBe('[🟡 #9, !1]');
+    expect(targetsPrefix([mr(1)])).toBe('[○ #9, !1]');
     expect(
       targetsPrefix([
         mr(1),
         { url: 'https://github.com/o/r/pull/2' },
         { url: 'https://gitlab.com/g/p/-/issues/3' },
       ]),
-    ).toBe('[🟡 !1, #2, #3]');
-    expect(targetsPrefix([mr(1), { ...mr(2), branchIssue: '8' }])).toBe('[🟡 !1, !2]');
-    expect(targetsPrefix([mr(1), { url: mr(2).url }])).toBe('[🟡 !1, !2]');
+    ).toBe('[○ !1, #2, #3]');
+    expect(targetsPrefix([mr(1), { ...mr(2), branchIssue: '8' }])).toBe('[○ !1, !2]');
+    expect(targetsPrefix([mr(1), { url: mr(2).url }])).toBe('[○ !1, !2]');
   });
 
   test('puts first the issue that every target shares', () => {
-    expect(targetsPrefix([1, 2, 3, 4].map(mr))).toBe('[🟡 #9, !1, !2, !3, !4]');
-    expect(targetsPrefix([1, 2, 3, 4, 5, 6].map(mr))).toBe('[🟡 #9, !1, !2, !3, +3]');
+    expect(targetsPrefix([1, 2, 3, 4].map(mr))).toBe('[○ #9, !1, !2, !3, !4]');
+    expect(targetsPrefix([1, 2, 3, 4, 5, 6].map(mr))).toBe('[○ #9, !1, !2, !3, +3]');
     // An explicit issue matches the same issue inferred from a source branch.
     const explicit = { url: mr(2).url, issueUrl: 'https://gitlab.com/group/project/-/issues/9' };
 
-    expect(targetsPrefix([mr(1), explicit])).toBe('[🟡 #9, !1, !2]');
+    expect(targetsPrefix([mr(1), explicit])).toBe('[○ #9, !1, !2]');
     // The same number in another project is another issue.
     const elsewhere = {
       url: 'https://gitlab.com/group/other/-/merge_requests/3',
       branchIssue: '9',
     };
 
-    expect(targetsPrefix([mr(1), elsewhere])).toBe('[🟡 !1, !3]');
+    expect(targetsPrefix([mr(1), elsewhere])).toBe('[○ !1, !3]');
     const shared = 'https://gitlab.com/group/project/-/issues/9';
 
-    expect(targetsPrefix([{ ...elsewhere, issueUrl: shared }, explicit])).toBe('[🟡 #9, !3, !2]');
+    expect(targetsPrefix([{ ...elsewhere, issueUrl: shared }, explicit])).toBe('[○ #9, !3, !2]');
   });
 });
 
@@ -191,9 +191,9 @@ describe('targetsPrefix with retired references', () => {
 
   test('heads the active and retired references separately', () => {
     // The shared issue stays first, and the retired references follow.
-    expect(targetsPrefix([mr(1)], [closed(789), closed(101)])).toBe('[🟡 #9, !1, ✔️ !789, !101]');
+    expect(targetsPrefix([mr(1)], [closed(789), closed(101)])).toBe('[○ #9, !1, ✓ !789, !101]');
     // Retired only: every target was pruned.
-    expect(targetsPrefix([], [closed(789), closed(101)])).toBe('[✔️ !789, !101]');
+    expect(targetsPrefix([], [closed(789), closed(101)])).toBe('[✓ !789, !101]');
   });
 
   test('caps the combined list, keeping the active references first', () => {
@@ -201,14 +201,14 @@ describe('targetsPrefix with retired references', () => {
     // cap, and the count covers the combined list.
     expect(
       targetsPrefix([mr(1), { ...mr(2), branchIssue: '8' }], [closed(3), closed(4), closed(5)]),
-    ).toBe('[🟡 !1, !2, ✔️ !3, +2]');
+    ).toBe('[○ !1, !2, ✓ !3, +2]');
     // Retired references that overflow stay in the count without a head.
-    expect(targetsPrefix([1, 2, 3, 4].map(mr), [closed(789)])).toBe('[🟡 #9, !1, !2, !3, +2]');
+    expect(targetsPrefix([1, 2, 3, 4].map(mr), [closed(789)])).toBe('[○ #9, !1, !2, !3, +2]');
   });
 
   test('an empty mark omits its head', () => {
-    expect(targetsPrefix([mr(1)], [closed(789)], { active: '', retired: '✔️' })).toBe(
-      '[#9, !1, ✔️ !789]',
+    expect(targetsPrefix([mr(1)], [closed(789)], { active: '', retired: '✓' })).toBe(
+      '[#9, !1, ✓ !789]',
     );
     expect(targetsPrefix([mr(1)], [], { active: '', retired: '' })).toBe('[#9, !1]');
   });
@@ -424,10 +424,10 @@ describe('matchedPreviousPrefix', () => {
     expect(
       matchedPreviousPrefix(
         '[!1] User title',
-        { targets: [{ url: a }], retired: [], prefix: '[🟡 !1]', own: true },
+        { targets: [{ url: a }], retired: [], prefix: '[○ !1]', own: true },
         DEFAULT_TITLE_MARKS,
       ),
-    ).toBe('[🟡 !1]');
+    ).toBe('[○ !1]');
   });
 
   test('matches unmarked, pre-prune, and previous custom mark prefixes for inherited forks', () => {
@@ -435,7 +435,7 @@ describe('matchedPreviousPrefix', () => {
     expect(
       matchedPreviousPrefix(
         '[!1] Review changes (fork #1)',
-        { targets: [{ url: a }], retired: [], prefix: '[🟡 !1]', own: false },
+        { targets: [{ url: a }], retired: [], prefix: '[○ !1]', own: false },
         DEFAULT_TITLE_MARKS,
       ),
     ).toBe('[!1]');
@@ -443,75 +443,75 @@ describe('matchedPreviousPrefix', () => {
     // Ancestor pruned !1 into retired after the fork was created.
     expect(
       matchedPreviousPrefix(
-        '[🟡 !1] Review changes (fork #1)',
-        { targets: [], retired: [{ url: a }], prefix: '[✔️ !1]', own: false },
+        '[○ !1] Review changes (fork #1)',
+        { targets: [], retired: [{ url: a }], prefix: '[✓ !1]', own: false },
         DEFAULT_TITLE_MARKS,
       ),
-    ).toBe('[🟡 !1]');
+    ).toBe('[○ !1]');
 
-    // Ancestor partially pruned !1 out of [!1, !2], reordering references into [🟡 !2, ✔️ !1].
+    // Ancestor partially pruned !1 out of [!1, !2], reordering references into [○ !2, ✓ !1].
     expect(
       matchedPreviousPrefix(
-        '[🟡 !1, !2] Review changes (fork #1)',
+        '[○ !1, !2] Review changes (fork #1)',
         {
           targets: [{ url: b }],
           retired: [{ url: a }],
-          prefix: '[🟡 !2, ✔️ !1]',
+          prefix: '[○ !2, ✓ !1]',
           own: false,
         },
         DEFAULT_TITLE_MARKS,
       ),
-    ).toBe('[🟡 !1, !2]');
+    ).toBe('[○ !1, !2]');
 
     // Ancestor had a shared related issue and overflow count before pruning.
     expect(
       matchedPreviousPrefix(
-        '[🟡 #9, !1, !2, +2] Review changes (fork #1)',
+        '[○ #9, !1, !2, +2] Review changes (fork #1)',
         {
           targets: [{ url: b, issueUrl: issue }],
           retired: [{ url: a, issueUrl: issue }],
-          prefix: '[🟡 #9, !2, ✔️ !1]',
+          prefix: '[○ #9, !2, ✓ !1]',
           own: false,
         },
         DEFAULT_TITLE_MARKS,
       ),
-    ).toBe('[🟡 #9, !1, !2, +2]');
+    ).toBe('[○ #9, !1, !2, +2]');
 
     // Ancestor replaced targets with an unrelated MR or cleared them; recorded history still matches.
     expect(
       matchedPreviousPrefix(
-        '[🟡 !1, !2] Review changes (fork #1)',
-        { targets: [{ url: c }], retired: [], prefix: '[🟡 !3]', own: false },
+        '[○ !1, !2] Review changes (fork #1)',
+        { targets: [{ url: c }], retired: [], prefix: '[○ !3]', own: false },
         DEFAULT_TITLE_MARKS,
         undefined,
-        ['[🟡 !1, !2]'],
+        ['[○ !1, !2]'],
       ),
-    ).toBe('[🟡 !1, !2]');
+    ).toBe('[○ !1, !2]');
     expect(
       matchedPreviousPrefix(
-        '[🟡 !1] Review changes (fork #1)',
+        '[○ !1] Review changes (fork #1)',
         { targets: [], retired: [], prefix: null, own: false },
         DEFAULT_TITLE_MARKS,
         undefined,
-        ['[🟡 !1]'],
+        ['[○ !1]'],
       ),
-    ).toBe('[🟡 !1]');
+    ).toBe('[○ !1]');
 
     // User-authored brackets or unrelated references are never stripped.
     expect(
       matchedPreviousPrefix(
         '[WIP] Review changes (fork #1)',
-        { targets: [{ url: b }], retired: [{ url: a }], prefix: '[🟡 !2, ✔️ !1]', own: false },
+        { targets: [{ url: b }], retired: [{ url: a }], prefix: '[○ !2, ✓ !1]', own: false },
         DEFAULT_TITLE_MARKS,
       ),
-    ).toBe('[🟡 !2, ✔️ !1]');
+    ).toBe('[○ !2, ✓ !1]');
     expect(
       matchedPreviousPrefix(
-        '[🟡 !999] Review changes (fork #1)',
-        { targets: [{ url: b }], retired: [{ url: a }], prefix: '[🟡 !2, ✔️ !1]', own: false },
+        '[○ !999] Review changes (fork #1)',
+        { targets: [{ url: b }], retired: [{ url: a }], prefix: '[○ !2, ✓ !1]', own: false },
         DEFAULT_TITLE_MARKS,
       ),
-    ).toBe('[🟡 !2, ✔️ !1]');
+    ).toBe('[○ !2, ✓ !1]');
     expect(
       matchedPreviousPrefix(
         '[WIP] Review changes (fork #1)',
@@ -530,14 +530,23 @@ describe('matchedPreviousPrefix', () => {
       ),
     ).toBe('[🔵 !1]');
 
+    // Fork title still carries the earlier emoji default marks.
+    expect(
+      matchedPreviousPrefix(
+        '[🟡 !2, ✔️ !1] Review changes (fork #1)',
+        { targets: [{ url: b }], retired: [{ url: a }], prefix: '[○ !2, ✓ !1]', own: false },
+        DEFAULT_TITLE_MARKS,
+      ),
+    ).toBe('[🟡 !2, ✔️ !1]');
+
     // Falls back to state.prefix when nothing matches.
     expect(
       matchedPreviousPrefix(
         '[#99] Custom prefix (fork #1)',
-        { targets: [{ url: a }], retired: [], prefix: '[🟡 !1]', own: false },
+        { targets: [{ url: a }], retired: [], prefix: '[○ !1]', own: false },
         DEFAULT_TITLE_MARKS,
       ),
-    ).toBe('[🟡 !1]');
+    ).toBe('[○ !1]');
   });
 });
 

@@ -67,7 +67,7 @@ describe('runStartupSweep', () => {
   test('exits in O(1) when marks match and forge refresh is disabled', async () => {
     const store = makeStorage([
       [sweepKey(), { marks: DEFAULT_TITLE_MARKS }],
-      ['sessions/one', { targets: [{ url: mr(1) }], prefix: '[🟡 !1]' }],
+      ['sessions/one', { targets: [{ url: mr(1) }], prefix: '[○ !1]' }],
     ]);
     let listCalls = 0;
     let getCalls = 0;
@@ -104,11 +104,11 @@ describe('runStartupSweep', () => {
           checked: { gone: 900, active: 900 },
         },
       ],
-      ['sessions/active', { targets: [{ url: mr(1) }], prefix: '[🟡 !1]' }],
-      ['sessions/retired', { retired: [{ url: mr(2) }], prefix: '[✔️ !2]' }],
+      ['sessions/active', { targets: [{ url: mr(1) }], prefix: '[○ !1]' }],
+      ['sessions/retired', { retired: [{ url: mr(2) }], prefix: '[✓ !2]' }],
       ['sessions/already', { targets: [{ url: mr(3) }], prefix: '[🔵 !3]' }],
       ['sessions/empty', {}],
-      ['sessions/other-dir', { targets: [{ url: mr(4) }], prefix: '[🟡 !4]' }],
+      ['sessions/other-dir', { targets: [{ url: mr(4) }], prefix: '[○ !4]' }],
     ]);
     const pages: SweepSession[][] = [
       [
@@ -164,7 +164,7 @@ describe('runStartupSweep', () => {
 
   test('in scan fallback mode skips records whose prefix already matches without calling getSession', async () => {
     const store = makeStorage([
-      ['sessions/already', { targets: [{ url: mr(1) }], prefix: '[🟡 !1]' }],
+      ['sessions/already', { targets: [{ url: mr(1) }], prefix: '[○ !1]' }],
       ['sessions/stale', { targets: [{ url: mr(2) }], prefix: '[!2]' }],
       ['sessions/empty', {}],
     ]);
@@ -206,14 +206,11 @@ describe('runStartupSweep', () => {
 
     const store = makeStorage([
       [sweepKey(), { marks: DEFAULT_TITLE_MARKS, checked: { recent: 9_000 } }],
-      ['sessions/recent', { targets: [{ url: mr(1) }], prefix: '[🟡 !1]' }],
-      ['sessions/newest', { targets: [{ url: mr(1) }, { url: mr(2) }], prefix: '[🟡 !1, !2]' }],
-      ['sessions/partial', { targets: [{ url: mr(1) }, { url: mr(3) }], prefix: '[🟡 !1, !3]' }],
-      [
-        'sessions/overflow',
-        { targets: [{ url: mr(4) }, { url: issue(5) }], prefix: '[🟡 !4, #5]' },
-      ],
-      ['sessions/retired-only', { retired: [{ url: mr(1) }], prefix: '[✔️ !1]' }],
+      ['sessions/recent', { targets: [{ url: mr(1) }], prefix: '[○ !1]' }],
+      ['sessions/newest', { targets: [{ url: mr(1) }, { url: mr(2) }], prefix: '[○ !1, !2]' }],
+      ['sessions/partial', { targets: [{ url: mr(1) }, { url: mr(3) }], prefix: '[○ !1, !3]' }],
+      ['sessions/overflow', { targets: [{ url: mr(4) }, { url: issue(5) }], prefix: '[○ !4, #5]' }],
+      ['sessions/retired-only', { retired: [{ url: mr(1) }], prefix: '[✓ !1]' }],
     ]);
     const sessions = new Map<string, SweepSession>([
       ['recent', session('recent', { time: { updated: 500 } })],
@@ -288,14 +285,14 @@ describe('runStartupSweep', () => {
 
     const store = makeStorage([
       [sweepKey(), { marks: DEFAULT_TITLE_MARKS }],
-      ['sessions/inbox', { targets: [{ url: mr(1) }], prefix: '[🟡 !1]' }],
-      ['sessions/open-lc', { targets: [{ url: mr(2) }], prefix: '[🟡 !2]' }],
-      ['sessions/pending-lc', { targets: [{ url: mr(3) }], prefix: '[🟡 !3]' }],
-      ['sessions/pending-issue', { targets: [{ url: mr(4) }], prefix: '[🟡 !4]' }],
-      ['sessions/done-lc', { targets: [{ url: mr(5) }], prefix: '[🟡 !5]' }],
-      ['sessions/read-inbox', { targets: [{ url: mr(6) }], prefix: '[🟡 !6]' }],
-      ['sessions/gh-case-lc', { targets: [{ url: ghLower }], prefix: '[🟡 #7]' }],
-      ['sessions/gh-case-inbox', { targets: [{ url: ghInboxLower }], prefix: '[🟡 #8]' }],
+      ['sessions/inbox', { targets: [{ url: mr(1) }], prefix: '[○ !1]' }],
+      ['sessions/open-lc', { targets: [{ url: mr(2) }], prefix: '[○ !2]' }],
+      ['sessions/pending-lc', { targets: [{ url: mr(3) }], prefix: '[○ !3]' }],
+      ['sessions/pending-issue', { targets: [{ url: mr(4) }], prefix: '[○ !4]' }],
+      ['sessions/done-lc', { targets: [{ url: mr(5) }], prefix: '[○ !5]' }],
+      ['sessions/read-inbox', { targets: [{ url: mr(6) }], prefix: '[○ !6]' }],
+      ['sessions/gh-case-lc', { targets: [{ url: ghLower }], prefix: '[○ #7]' }],
+      ['sessions/gh-case-inbox', { targets: [{ url: ghInboxLower }], prefix: '[○ #8]' }],
       [`status/lifecycle/open-lc/${encodeURIComponent(mr(2))}`, { state: 'opened', pending: [] }],
       [
         `status/lifecycle/pending-lc/${encodeURIComponent(mr(3))}`,
@@ -363,8 +360,8 @@ describe('runStartupSweep', () => {
     forge.set('group/project', '2', { state: 'closed' });
     const catalog = catalogFor(forge);
     const store = makeStorage([
-      ['sessions/open-lc', { targets: [{ url: mr(1) }], prefix: '[🟡 !1]' }],
-      ['sessions/pending-lc', { targets: [{ url: mr(2) }], prefix: '[🟡 !2]' }],
+      ['sessions/open-lc', { targets: [{ url: mr(1) }], prefix: '[○ !1]' }],
+      ['sessions/pending-lc', { targets: [{ url: mr(2) }], prefix: '[○ !2]' }],
       [`status/lifecycle/open-lc/${encodeURIComponent(mr(1))}`, { state: 'opened', pending: [] }],
       [
         `status/lifecycle/pending-lc/${encodeURIComponent(mr(2))}`,
@@ -481,7 +478,7 @@ describe('runStartupSweep', () => {
     forge.set('group/project', '1', { state: 'merged' });
     const inboxFail = makeStorage([
       [sweepKey(), { marks: DEFAULT_TITLE_MARKS }],
-      ['sessions/one', { targets: [{ url: mr(1) }], prefix: '[🟡 !1]' }],
+      ['sessions/one', { targets: [{ url: mr(1) }], prefix: '[○ !1]' }],
     ]);
 
     await runStartupSweep(
@@ -498,7 +495,7 @@ describe('runStartupSweep', () => {
     const issueScanFail = makeStorage(
       [
         [sweepKey(), { marks: DEFAULT_TITLE_MARKS }],
-        ['sessions/one', { targets: [{ url: mr(1) }], prefix: '[🟡 !1]' }],
+        ['sessions/one', { targets: [{ url: mr(1) }], prefix: '[○ !1]' }],
       ],
       { scan: (prefix) => prefix.startsWith('status/issues/') },
     );
@@ -515,7 +512,7 @@ describe('runStartupSweep', () => {
     const lifecycleScanFail = makeStorage(
       [
         [sweepKey(), { marks: DEFAULT_TITLE_MARKS }],
-        ['sessions/one', { targets: [{ url: mr(1) }], prefix: '[🟡 !1]' }],
+        ['sessions/one', { targets: [{ url: mr(1) }], prefix: '[○ !1]' }],
       ],
       { scan: (prefix) => prefix.startsWith('status/lifecycle/') },
     );
@@ -532,7 +529,7 @@ describe('runStartupSweep', () => {
     const retireFail = makeStorage(
       [
         [sweepKey(), { marks: DEFAULT_TITLE_MARKS }],
-        ['sessions/one', { targets: [{ url: mr(1) }], prefix: '[🟡 !1]' }],
+        ['sessions/one', { targets: [{ url: mr(1) }], prefix: '[○ !1]' }],
       ],
       { set: () => true },
     );
@@ -551,7 +548,7 @@ describe('runStartupSweep', () => {
     const noticeFail = makeStorage(
       [
         [sweepKey(), { marks: DEFAULT_TITLE_MARKS }],
-        ['sessions/one', { targets: [{ url: mr(1) }], prefix: '[🟡 !1]' }],
+        ['sessions/one', { targets: [{ url: mr(1) }], prefix: '[○ !1]' }],
       ],
       { set: () => true },
     );
