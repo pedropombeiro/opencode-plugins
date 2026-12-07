@@ -38,14 +38,16 @@ a PR/MR. Targets persist across reloads and need not match the checked-out branc
 session for a general question has no target, title prefix, or PR/MR status.
 
 For example, a session working on issue `#12` and MR `!45` gets a title prefix such as
-`[#12, !45]`. Several targets produce `[!101, !102]`, or `[!101, !102, !103, +3]` for a larger set.
-Your own title text is preserved.
+`[🟡 #12, !45]`. Several targets produce `[🟡 !101, !102]`, or `[🟡 !101, !102, !103, +3]`
+for a larger set. Your own title text is preserved.
 
 Run `/forge-detach` to clear all explicit targets without a model call. To remove only specific
 targets, pass their full URLs separated by spaces. Removing the last target clears the
 Forgekeeper title prefix and PR/MR status. The agent can also clear all targets with
 `set_session_target({ target: "none" })`, or drop the ones that merged or closed with
-`set_session_target({ operation: "prune" })`. Child sessions aren't renamed.
+`set_session_target({ operation: "prune" })`. Pruned targets move to a retired list that keeps
+their references in the prefix, headed with `✔️` instead of the active `🟡`, such as
+`[🟡 !101, ✔️ !456]`. Child sessions aren't renamed.
 
 See the reference for [target rules](https://github.com/pedropombeiro/opencode-plugins/blob/main/packages/forgekeeper/docs/reference.md#session-targets).
 

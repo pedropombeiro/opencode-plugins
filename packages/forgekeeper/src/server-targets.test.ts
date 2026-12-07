@@ -128,7 +128,7 @@ describe('session targets', () => {
     const app = await harness();
     expect(await app.context()).toContain('call set_session_target');
     await app.set({ target: mr });
-    expect(app.sessions.get('one')?.title).toBe('[!456] Review changes');
+    expect(app.sessions.get('one')?.title).toBe('[🟡 !456] Review changes');
     expect(await app.context()).toContain(mr);
     expect(await app.context('two')).not.toContain(mr);
     expect(app.sessions.get('two')?.title).toBe('Other session');
@@ -146,7 +146,7 @@ describe('session targets', () => {
     second.sessions.get('one')!.title = title;
     expect(await second.context()).toContain(mr);
     await second.set({ target: nextMr });
-    expect(second.sessions.get('one')?.title).toBe('[!789] Review changes');
+    expect(second.sessions.get('one')?.title).toBe('[🟡 !789] Review changes');
     await second.set({ target: nextMr });
     expect(second.renames()).toBe(1);
     await second.cleanup();
@@ -157,13 +157,13 @@ describe('session targets', () => {
     const forked = () => {
       const sessions = defaultSessions();
       sessions.set('fork', {
-        title: '[!456] Review changes (fork #1)',
+        title: '[🟡 !456] Review changes (fork #1)',
         location: { directory: '/repo' },
         parentID: undefined,
         fork: { sessionID: 'one' },
       });
       sessions.set('nested', {
-        title: '[!456] Review changes (fork #1) (fork #1)',
+        title: '[🟡 !456] Review changes (fork #1) (fork #1)',
         location: { directory: '/repo' },
         parentID: undefined,
         fork: { sessionID: 'fork' },
@@ -178,7 +178,7 @@ describe('session targets', () => {
       expect(await app.target('fork')).toEqual(await app.target());
       app.emit({ type: 'session.renamed', data: { sessionID: 'fork' } });
       await settle();
-      expect(app.sessions.get('fork')?.title).toBe('[!456] Review changes (fork #1)');
+      expect(app.sessions.get('fork')?.title).toBe('[🟡 !456] Review changes (fork #1)');
       expect(app.storage.get('sessions/fork')).toEqual(app.storage.get('sessions/one'));
       await app.cleanup();
     });
@@ -194,7 +194,7 @@ describe('session targets', () => {
       const app = await harness({ sessions: forked() });
       await app.set({ target: mr });
       await app.set({ target: nextMr }, 'fork');
-      expect(app.sessions.get('fork')?.title).toBe('[!789] Review changes (fork #1)');
+      expect(app.sessions.get('fork')?.title).toBe('[🟡 !789] Review changes (fork #1)');
       expect(await app.context('fork')).toContain(nextMr);
       expect(await app.context('fork')).not.toContain(mr);
       expect(await app.context()).toContain(mr);
@@ -233,14 +233,14 @@ describe('session targets', () => {
     const app = await harness();
     await app.set({ target: mr });
     const title = '[#12, !45] General question';
-    app.sessions.get('one')!.title = `[!456] ${title}`;
+    app.sessions.get('one')!.title = `[🟡 !456] ${title}`;
     await app.runCommand('forge-detach');
     expect(app.sessions.get('one')?.title).toBe(title);
     await app.cleanup();
 
     const reloaded = await harness({ storage: app.storage, sessions: app.sessions });
     await reloaded.set({ target: nextMr });
-    expect(reloaded.sessions.get('one')?.title).toBe(`[!789] ${title}`);
+    expect(reloaded.sessions.get('one')?.title).toBe(`[🟡 !789] ${title}`);
     await reloaded.cleanup();
   });
 
@@ -258,7 +258,7 @@ describe('session targets', () => {
 
       const reloaded = await harness({ storage: app.storage, sessions: app.sessions });
       await reloaded.set({ target: mr });
-      expect(reloaded.sessions.get('one')?.title).toBe(`[!456] ${title}`);
+      expect(reloaded.sessions.get('one')?.title).toBe(`[🟡 !456] ${title}`);
       await reloaded.cleanup();
     },
   );
@@ -267,7 +267,7 @@ describe('session targets', () => {
     const app = await harness();
     app.sessions.get('one')!.title = '[#12, !45] Review changes';
     await app.set({ target: mr });
-    expect(app.sessions.get('one')?.title).toBe('[!456] Review changes');
+    expect(app.sessions.get('one')?.title).toBe('[🟡 !456] Review changes');
     await app.cleanup();
   });
 
@@ -284,7 +284,7 @@ describe('session targets', () => {
   test('serializes concurrent switches and drops the previous related issue', async () => {
     const app = await harness();
     await Promise.all([app.set({ target: mr, issue_url: issue }), app.set({ target: nextMr })]);
-    expect(app.sessions.get('one')?.title).toBe('[!789] Review changes');
+    expect(app.sessions.get('one')?.title).toBe('[🟡 !789] Review changes');
     await app.cleanup();
   });
 
@@ -292,7 +292,7 @@ describe('session targets', () => {
     const app = await harness();
     await app.set({ target: mr });
     await expect(app.set({ target: '!789' })).rejects.toThrow();
-    expect(app.sessions.get('one')?.title).toBe('[!456] Review changes');
+    expect(app.sessions.get('one')?.title).toBe('[🟡 !456] Review changes');
     expect(await app.context()).toContain(mr);
     await app.cleanup();
   });
@@ -301,9 +301,9 @@ describe('session targets', () => {
     const app = await harness();
     expect(await app.context()).toContain('After you create a PR or MR for the current task');
     await app.set({ target: 'https://gitlab.com/group/project/-/issues/123' });
-    expect(app.sessions.get('one')?.title).toBe('[#123] Review changes');
+    expect(app.sessions.get('one')?.title).toBe('[🟡 #123] Review changes');
     await app.set({ target: mr, issue_url: 'https://gitlab.com/group/project/-/issues/123' });
-    expect(app.sessions.get('one')?.title).toBe('[#123, !456] Review changes');
+    expect(app.sessions.get('one')?.title).toBe('[🟡 #123, !456] Review changes');
     await app.cleanup();
   });
 
@@ -321,19 +321,19 @@ describe('session targets', () => {
     expect(app.sourceLookups).toEqual([
       { forge: 'gitlab', host: 'gitlab.com', project: 'group/project', iid: '456' },
     ]);
-    expect(app.sessions.get('one')?.title).toBe('[#321, !456] Review changes');
+    expect(app.sessions.get('one')?.title).toBe('[🟡 #321, !456] Review changes');
     expect(await app.context()).toContain('"branchIssue":"321"');
     await app.set({ target: nextMr });
-    expect(app.sessions.get('one')?.title).toBe('[!789] Review changes');
+    expect(app.sessions.get('one')?.title).toBe('[🟡 !789] Review changes');
     await app.cleanup();
   });
 
   test('prefers an explicit issue and skips lookups for issue targets', async () => {
     const app = await harness({ sourceBranches: new Map([['456', '321-fix-timeout']]) });
     await app.set({ target: mr, issue_url: 'https://gitlab.com/group/other/-/issues/42' });
-    expect(app.sessions.get('one')?.title).toBe('[#42, !456] Review changes');
+    expect(app.sessions.get('one')?.title).toBe('[🟡 #42, !456] Review changes');
     await app.set({ target: 'https://gitlab.com/group/project/-/issues/7' });
-    expect(app.sessions.get('one')?.title).toBe('[#7] Review changes');
+    expect(app.sessions.get('one')?.title).toBe('[🟡 #7] Review changes');
     expect(app.sourceLookups).toEqual([]);
     await app.cleanup();
   });
@@ -383,9 +383,9 @@ describe('session targets', () => {
     expect(app.sourceLookups.map((ref) => ref.iid)).toEqual(['789']);
     expect(storage.get('sessions/one')).toEqual({
       targets: [{ url: mr, branchIssue: '123' }, { url: nextMr }],
-      prefix: '[!456, !789]',
+      prefix: '[🟡 !456, !789]',
     });
-    expect(app.sessions.get('one')?.title).toBe('[!456, !789] Review changes');
+    expect(app.sessions.get('one')?.title).toBe('[🟡 !456, !789] Review changes');
     await app.cleanup();
   });
 
@@ -400,13 +400,13 @@ describe('session targets', () => {
     expect(await app.set({ targets: [mr, nextMr] })).toEqual({
       content: `Session targets (2):\n- ${mr}\n- ${nextMr}`,
     });
-    expect(app.sessions.get('one')?.title).toBe('[!456, !789] Review changes');
+    expect(app.sessions.get('one')?.title).toBe('[🟡 !456, !789] Review changes');
     expect(await app.context()).toContain(
       `Current session target: 2 targets: [{"url":"${mr}","branchIssue":"321"},{"url":"${nextMr}"}]`,
     );
 
     await app.set({ target: third, operation: 'add' });
-    expect(app.sessions.get('one')?.title).toBe('[!456, !789, !101] Review changes');
+    expect(app.sessions.get('one')?.title).toBe('[🟡 !456, !789, !101] Review changes');
     expect(await app.target()).toEqual({
       url: mr,
       targets: [{ url: mr }, { url: nextMr }, { url: third }],
@@ -419,11 +419,11 @@ describe('session targets', () => {
     expect(await app.set({ targets: [nextMr, issue], operation: 'remove' })).toEqual({
       content: `Session targets (2):\n- ${mr}\n- ${third}\nNot session targets, so not removed: ${issue}`,
     });
-    expect(app.sessions.get('one')?.title).toBe('[!456, !101] Review changes');
+    expect(app.sessions.get('one')?.title).toBe('[🟡 !456, !101] Review changes');
 
     // The remaining target shows its inferred issue again, without another lookup.
     await app.set({ target: third, operation: 'remove' });
-    expect(app.sessions.get('one')?.title).toBe('[#321, !456] Review changes');
+    expect(app.sessions.get('one')?.title).toBe('[🟡 #321, !456] Review changes');
     expect(app.sourceLookups.map((ref) => ref.iid)).toEqual(['456', '789', '101']);
 
     expect(await app.set({ target: mr, operation: 'remove' })).toEqual({
@@ -448,11 +448,11 @@ describe('session targets', () => {
     const app = await harness({ status: forge, pluginOptions: quiet });
     const third = 'https://gitlab.com/group/other/-/merge_requests/101';
     await app.set({ targets: [mr, nextMr, third, issue] });
-    expect(app.sessions.get('one')?.title).toBe('[!456, !789, !101, #42] Review changes');
+    expect(app.sessions.get('one')?.title).toBe('[🟡 !456, !789, !101, #42] Review changes');
     expect(await app.set({ operation: 'prune' })).toEqual({
       content: `Session target: ${third}\nRemoved merged or closed targets: ${mr}, ${nextMr}, ${issue}`,
     });
-    expect(app.sessions.get('one')?.title).toBe('[!101] Review changes');
+    expect(app.sessions.get('one')?.title).toBe('[🟡 !101, ✔️ !456, !789, #42] Review changes');
     expect(await app.context()).toContain(`Current session target: {"url":"${third}"}`);
     await app.cleanup();
   });
@@ -466,7 +466,7 @@ describe('session targets', () => {
     expect(await app.set({ operation: 'prune' })).toEqual({
       content: `Session targets (2):\n- ${mr}\n- ${nextMr}\nCould not check, so kept: ${mr}`,
     });
-    expect(app.sessions.get('one')?.title).toBe('[!456, !789] Review changes');
+    expect(app.sessions.get('one')?.title).toBe('[🟡 !456, !789] Review changes');
     await app.cleanup();
   });
 
@@ -485,7 +485,77 @@ describe('session targets', () => {
     const app = await harness();
     await app.set({ target: mr });
     await expect(app.set({ operation: 'prune' })).rejects.toThrow('Pruning needs forge access');
-    expect(app.sessions.get('one')?.title).toBe('[!456] Review changes');
+    expect(app.sessions.get('one')?.title).toBe('[🟡 !456] Review changes');
+    await app.cleanup();
+  });
+
+  test('prune keeps the closed references in the title', async () => {
+    const forge = new StatusForge();
+    forge.set('group/project', '456', { state: 'merged' });
+    const app = await harness({ status: forge, pluginOptions: quiet });
+    await app.set({ target: mr });
+    await app.set({ operation: 'prune' });
+    // The last target left the active list, but its reference stays.
+    expect(app.sessions.get('one')?.title).toBe('[✔️ !456] Review changes');
+    expect(app.storage.get('sessions/one')).toEqual({
+      retired: [{ url: mr }],
+      prefix: '[✔️ !456]',
+    });
+    // A title-only update keeps the retired reference.
+    app.emit({ type: 'session.execution.succeeded', data: { sessionID: 'one' } });
+    await settle();
+    expect(app.sessions.get('one')?.title).toBe('[✔️ !456] Review changes');
+    await app.cleanup();
+  });
+
+  test('retired references survive a reload and un-retire when set again', async () => {
+    const forge = new StatusForge();
+    forge.set('group/project', '456', { state: 'merged' });
+    const app = await harness({ status: forge, pluginOptions: quiet });
+    await app.set({ target: mr });
+    await app.set({ operation: 'prune' });
+    await app.cleanup();
+
+    const reloaded = await harness({ storage: app.storage, sessions: app.sessions });
+    // Replacing the (empty) active target doesn't wipe the history.
+    await reloaded.set({ target: nextMr });
+    expect(reloaded.sessions.get('one')?.title).toBe('[🟡 !789, ✔️ !456] Review changes');
+    // Setting a retired URL again un-retires it.
+    await reloaded.set({ target: mr });
+    expect(reloaded.sessions.get('one')?.title).toBe('[🟡 !456] Review changes');
+    expect(reloaded.storage.get('sessions/one')).toEqual({
+      targets: [{ url: mr }],
+      prefix: '[🟡 !456]',
+    });
+    await reloaded.cleanup();
+  });
+
+  test('clearing every target also clears the retired references', async () => {
+    const forge = new StatusForge();
+    forge.set('group/project', '456', { state: 'merged' });
+    const app = await harness({ status: forge, pluginOptions: quiet });
+    await app.set({ target: mr });
+    await app.set({ operation: 'prune' });
+    await app.set({ target: 'none' });
+    expect(app.sessions.get('one')?.title).toBe('Review changes');
+    expect(app.storage.get('sessions/one')).toEqual({});
+    await app.cleanup();
+  });
+
+  test('removing a named URL also drops it from the retired references', async () => {
+    const forge = new StatusForge();
+    forge.set('group/project', '456', { state: 'merged' });
+    forge.set('group/project', '789');
+    const app = await harness({ status: forge, pluginOptions: quiet });
+    await app.set({ targets: [mr, nextMr] });
+    await app.set({ operation: 'prune' });
+    expect(app.sessions.get('one')?.title).toBe('[🟡 !789, ✔️ !456] Review changes');
+    await app.set({ target: mr, operation: 'remove' });
+    expect(app.sessions.get('one')?.title).toBe('[🟡 !789] Review changes');
+    expect(app.storage.get('sessions/one')).toEqual({
+      targets: [{ url: nextMr }],
+      prefix: '[🟡 !789]',
+    });
     await app.cleanup();
   });
 
@@ -510,7 +580,7 @@ describe('session targets', () => {
         { url: nextMr, issueUrl: issue },
       ],
     });
-    expect(app.sessions.get('one')?.title).toBe('[#42, !456, !789] Review changes');
+    expect(app.sessions.get('one')?.title).toBe('[🟡 #42, !456, !789] Review changes');
     await app.cleanup();
   });
 
@@ -519,7 +589,7 @@ describe('session targets', () => {
     await app.set({ targets: [mr, nextMr] });
     await expect(app.set({ targets: [mr, 'branch'] })).rejects.toThrow();
     await expect(app.set({ targets: [mr, issue], issue_url: issue })).rejects.toThrow();
-    expect(app.sessions.get('one')?.title).toBe('[!456, !789] Review changes');
+    expect(app.sessions.get('one')?.title).toBe('[🟡 !456, !789] Review changes');
     await app.cleanup();
   });
 
@@ -538,7 +608,7 @@ describe('session targets', () => {
     const forge = new StatusForge();
     const app = await harness({ status: forge, pluginOptions: { status: false } });
     await app.set({ target: mr });
-    expect(app.sessions.get('one')?.title).toBe('[!456] Review changes');
+    expect(app.sessions.get('one')?.title).toBe('[🟡 !456] Review changes');
     expect(await app.watch(['one'], 'one')).toEqual({ enabled: false, statuses: {} });
     expect((await app.refresh()).enabled).toBe(false);
     expect(forge.lookups).toEqual([]);
@@ -721,7 +791,7 @@ describe('state shared across instances and reloads', () => {
     await stopping;
     await settle();
     expect(storage.get('sessions/one')).toMatchObject({ targets: [{ url: mr }] });
-    expect(sessions.get('one')?.title).toBe('[!456] Review changes');
+    expect(sessions.get('one')?.title).toBe('[🟡 !456] Review changes');
     await replacement.cleanup();
   });
 

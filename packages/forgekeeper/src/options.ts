@@ -1,3 +1,5 @@
+import { DEFAULT_TITLE_MARKS, type TitleMarks } from './target';
+
 // The PR/MR status options, from the plugin's `opencode.json` entry. The
 // server entry point reads them; the CLI only renders what the server sends.
 export interface StatusOptions {
@@ -12,6 +14,9 @@ export interface StatusOptions {
   delivery: Delivery;
   lifecycleExecution: LifecycleExecution;
   automation: { rules: AutomationRule[] };
+  // The emoji heads of the session title prefix: active targets and retired
+  // ones, which prune keeps for their references.
+  title: TitleMarks;
   // Option values that were ignored, and why, for a notice at startup.
   problems: string[];
 }
@@ -148,6 +153,7 @@ const OPTIONS = [
   'delivery',
   'lifecycleExecution',
   'automation',
+  'title',
   'hosts',
   'githubHosts',
 ];
@@ -400,6 +406,14 @@ class Reader {
     return DEFAULT_POLL_SECONDS;
   }
 
+  // A title mark: any string, including "" to omit the head.
+  mark(path: string, value: unknown, fallback: string): string {
+    if (value === undefined) return fallback;
+    if (typeof value === 'string') return value;
+    this.ignore(path, 'must be a string', `"${fallback}"`);
+    return fallback;
+  }
+
   hosts(path: string, value: unknown) {
     if (value === undefined) return;
     if (!Array.isArray(value) || value.some((host) => typeof host !== 'string'))
@@ -480,6 +494,7 @@ export function statusOptions(options: unknown): StatusOptions {
     read.boolean(`watch.${key}`, watch[key], DEFAULT_WATCH[key]);
   const delivered = (key: keyof Delivery) =>
     read.choice(`delivery.${key}`, delivery[key], DELIVERIES, DEFAULT_DELIVERY[key]);
+  const title = read.object('title', source.title, ['active', 'retired']);
   return {
     enabled: read.boolean('status', source.status, true),
     inbox: read.boolean('inbox', source.inbox, false),
@@ -496,6 +511,10 @@ export function statusOptions(options: unknown): StatusOptions {
     delivery: { reviews: delivered('reviews'), lifecycle: delivered('lifecycle') },
     lifecycleExecution: { parentMerged: read.policy('parentMerged', execution.parentMerged) },
     automation: read.automation(source.automation),
+    title: {
+      active: read.mark('title.active', title.active, DEFAULT_TITLE_MARKS.active),
+      retired: read.mark('title.retired', title.retired, DEFAULT_TITLE_MARKS.retired),
+    },
     problems: read.problems,
   };
 }

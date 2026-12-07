@@ -18,6 +18,12 @@ export const MAX_TARGETS = 50;
 // A title prefix with more targets lists the first few and counts the rest.
 const PREFIX_REFERENCES = 4;
 
+// The emoji heads of a title prefix: one before the active references and one
+// before the retired ones, so every prefix reads the same way. An empty mark
+// omits its head.
+export type TitleMarks = { active: string; retired: string };
+export const DEFAULT_TITLE_MARKS: TitleMarks = { active: '🟡', retired: '✔️' };
+
 interface Reference {
   url: string;
   ref: ReviewRef;
@@ -84,7 +90,7 @@ export type TargetChange =
 const OPERATIONS = new Set<unknown>(['replace', 'add', 'remove', 'prune']);
 
 // Keeps the first position of each URL and its last details.
-const dedupe = (targets: Target[]) => [
+export const dedupeTargets = (targets: readonly Target[]): Target[] => [
   ...new Map(targets.map((target) => [target.url, target])).values(),
 ];
 
@@ -125,7 +131,7 @@ export function parseTargetChange(input: unknown): TargetChange {
       throw new Error(`A session can have at most ${MAX_TARGETS} targets.`);
     return {
       operation,
-      targets: dedupe(urls.map((url) => relate(parseTargetUrl(url), value.issue_url))),
+      targets: dedupeTargets(urls.map((url) => relate(parseTargetUrl(url), value.issue_url))),
     };
   }
 
@@ -151,21 +157,26 @@ export function parseTargetChange(input: unknown): TargetChange {
 }
 
 // Applies a change to the session's targets. `missing` lists the URLs that a
-// removal named but the session didn't have.
+// removal named but the session didn't have. `retired` starts as the session's
+// retired targets: a removal drops the URLs it names from the list, clearing
+// all targets clears it, and a target that becomes active again leaves it.
 export function applyTargetChange(
   current: readonly Target[],
   change: TargetChange,
-): { targets: Target[]; missing: string[] } {
+  retired: readonly Target[] = [],
+): { targets: Target[]; retired: Target[]; missing: string[] } {
   // The server turns `prune` into a removal of the URLs its lookups closed,
   // so this branch only keeps the types honest.
-  if (change.operation === 'prune') return { targets: [...current], missing: [] };
-  if (change.operation === 'none') return { targets: [], missing: [] };
+  if (change.operation === 'prune')
+    return { targets: [...current], retired: [...retired], missing: [] };
+  if (change.operation === 'none') return { targets: [], retired: [], missing: [] };
   const known = new Map(current.map((target) => [target.url, target]));
 
   if (change.operation === 'remove') {
     const removed = new Set(change.targets.map((target) => target.url));
     return {
       targets: current.filter((target) => !removed.has(target.url)),
+      retired: retired.filter((target) => !removed.has(target.url)),
       missing: [...removed].filter((url) => !known.has(url)),
     };
   }
@@ -185,10 +196,11 @@ export function applyTargetChange(
   const targets =
     change.operation === 'replace'
       ? change.targets.map(merge)
-      : dedupe([...current.map((target) => ({ ...target })), ...change.targets.map(merge)]);
+      : dedupeTargets([...current.map((target) => ({ ...target })), ...change.targets.map(merge)]);
   if (targets.length > MAX_TARGETS)
     throw new Error(`A session can have at most ${MAX_TARGETS} targets.`);
-  return { targets, missing: [] };
+  const active = new Set(targets.map((target) => target.url));
+  return { targets, retired: retired.filter((target) => !active.has(target.url)), missing: [] };
 }
 
 // The PR/MR a target names, or undefined for an issue.
@@ -247,28 +259,45 @@ function relatedIssue(target: Target): { id: string; reference: string } | undef
   };
 }
 
-// The title prefix for a target, such as `[#12, !45]`.
+// The title prefix for a target, such as `[🟡 !45]`.
 export const targetPrefix = (target: Target): string => targetsPrefix([target])!;
 
-// The title prefix for a session's targets, such as `[#12, !45, !46]`. The
-// related issue comes first when every target has the same one. Otherwise
-// the prefix lists only the targets' own references, such as `[!45, #7]`.
-// Long lists end with a count, such as `[!45, !46, !47, +3]`.
-export function targetsPrefix(targets: readonly Target[]): string | undefined {
-  if (targets.length === 0) return undefined;
+// The title prefix for a session's targets, such as `[🟡 #12, !45]`. The
+// related issue comes first when every active target has the same one.
+// Otherwise the prefix lists only the targets' own references, such as
+// `[🟡 !45, #7]`. Retired targets keep their references after the active
+// ones, under the retired mark, such as `[🟡 !45, ✔️ !44]`. Long lists end
+// with a count over active and retired together, such as `[🟡 !45, !46, !47, +3]`.
+export function targetsPrefix(
+  targets: readonly Target[],
+  retired: readonly Target[] = [],
+  marks: TitleMarks = DEFAULT_TITLE_MARKS,
+): string | undefined {
+  if (targets.length === 0 && retired.length === 0) return undefined;
   const issues = targets.map(relatedIssue);
   const shared = issues.every((issue) => issue && issue.id === issues[0]?.id)
     ? issues[0]?.reference
     : undefined;
-  const references = targets.map(mainReference);
-  const shown =
-    references.length > PREFIX_REFERENCES
-      ? [
-          ...references.slice(0, PREFIX_REFERENCES - 1),
-          `+${references.length - PREFIX_REFERENCES + 1}`,
-        ]
-      : references;
-  return `[${[...(shared ? [shared] : []), ...shown].join(', ')}]`;
+  const combined = [
+    ...targets.map((target) => ({ reference: mainReference(target), retired: false })),
+    ...retired.map((target) => ({ reference: mainReference(target), retired: true })),
+  ];
+  const overflowing = combined.length > PREFIX_REFERENCES;
+  const shown = overflowing ? combined.slice(0, PREFIX_REFERENCES - 1) : combined;
+  const active = shown.filter((entry) => !entry.retired).map((entry) => entry.reference);
+  const retiredRefs = shown.filter((entry) => entry.retired).map((entry) => entry.reference);
+  // Each group's mark heads its first shown reference: the shared issue when
+  // the active group has one, else its first target.
+  const activeTokens = shared ? [shared, ...active] : active;
+  const parts: string[] = [];
+  if (marks.active && activeTokens.length)
+    parts.push(`${marks.active} ${activeTokens[0]}`, ...activeTokens.slice(1));
+  else parts.push(...activeTokens);
+  if (marks.retired && retiredRefs.length)
+    parts.push(`${marks.retired} ${retiredRefs[0]}`, ...retiredRefs.slice(1));
+  else parts.push(...retiredRefs);
+  if (overflowing) parts.push(`+${combined.length - PREFIX_REFERENCES + 1}`);
+  return `[${parts.join(', ')}]`;
 }
 
 const urlsOf = (target: Target) => ({

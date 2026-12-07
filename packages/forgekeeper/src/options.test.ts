@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { DEFAULT_REVIEW_BOTS, coversProject, matchesReviewBot, statusOptions } from './options';
+import { targetsPrefix } from './target';
 
 const notify = { mode: 'notify' as const, actions: [] };
 const prepare = { mode: 'prepare' as const, actions: ['retarget' as const] };
@@ -296,6 +297,7 @@ describe('statusOptions', () => {
       delivery: { reviews: 'inbox', lifecycle: 'inbox' },
       lifecycleExecution: { parentMerged: notify },
       automation: { rules: [] },
+      title: { active: '🟡', retired: '✔️' },
       problems: [],
     });
     expect(DEFAULT_REVIEW_BOTS).toEqual({
@@ -341,7 +343,7 @@ describe('statusOptions', () => {
       [{ watch: { lifecycle: 'false' } }, 'watch.lifecycle must be true or false; using true'],
       [{ watch: ['lifecycle'] }, 'watch must be an object; using the defaults'],
       [
-        { delivery: { reviews: 'summmary' } },
+        { delivery: { reviews: 'Summary' } },
         'delivery.reviews must be one of "inbox", "passive", "summary", "resume"; using "inbox"',
       ],
       [{ delivery: 'summary' }, 'delivery must be an object; using the defaults'],
@@ -361,6 +363,7 @@ describe('statusOptions', () => {
       watch: { humanReview: false, lifecycle: false },
       delivery: { review: 'summary' },
       lifecycleExecution: { conflict: { mode: 'notify' } },
+      title: { wrong: true },
     });
     expect(options.problems).toEqual([
       "reviewBot isn't a Forgekeeper option; ignoring it",
@@ -368,8 +371,29 @@ describe('statusOptions', () => {
       "watch.humanReview isn't a Forgekeeper option; ignoring it",
       "delivery.review isn't a Forgekeeper option; ignoring it",
       "lifecycleExecution.conflict isn't a Forgekeeper option; ignoring it",
+      "title.wrong isn't a Forgekeeper option; ignoring it",
     ]);
     expect(options.watch.lifecycle).toBe(false);
+  });
+
+  test('reads title marks, and keeps the defaults for invalid values', () => {
+    const custom = statusOptions({ title: { active: '🟢', retired: '💀' } });
+    expect(custom.title).toEqual({ active: '🟢', retired: '💀' });
+    expect(custom.problems).toEqual([]);
+    expect(statusOptions({ title: {} }).title).toEqual({ active: '🟡', retired: '✔️' });
+    for (const [value, problem] of [
+      [{ active: 1 }, 'title.active must be a string; using "🟡"'],
+      [{ retired: [] }, 'title.retired must be a string; using "✔️"'],
+      ['🟡', 'title must be an object; using the defaults'],
+    ] as const) {
+      const options = statusOptions({ title: value });
+      expect(options.title).toEqual({ active: '🟡', retired: '✔️' });
+      expect(options.problems).toEqual([problem]);
+    }
+    // The marks land in the title prefix.
+    const target = { url: 'https://gitlab.com/group/project/-/merge_requests/456' };
+    const retired = { url: 'https://gitlab.com/group/project/-/merge_requests/455' };
+    expect(targetsPrefix([target], [retired], custom.title)).toBe('[🟢 !456, 💀 !455]');
   });
 
   test('reads the review bots by host, which replace the defaults, and keeps them for invalid values', () => {

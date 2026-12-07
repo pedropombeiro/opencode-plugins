@@ -14,13 +14,13 @@ import {
 
 describe('parseTarget', () => {
   test.each([
-    ['https://gitlab.com/group/project/-/merge_requests/456', '[!456]'],
-    ['https://gitlab.example.com/group/subgroup/project/-/merge_requests/456', '[!456]'],
-    ['https://gitlab.com/group/project/-/issues/123', '[#123]'],
-    ['https://gitlab.com/group/project/-/work_items/123', '[#123]'],
-    ['https://github.com/owner/repo/pull/456', '[#456]'],
-    ['https://github.com/owner/repo/issues/123', '[#123]'],
-    ['https://github.example.com/owner/repo/pull/456', '[#456]'],
+    ['https://gitlab.com/group/project/-/merge_requests/456', '[🟡 !456]'],
+    ['https://gitlab.example.com/group/subgroup/project/-/merge_requests/456', '[🟡 !456]'],
+    ['https://gitlab.com/group/project/-/issues/123', '[🟡 #123]'],
+    ['https://gitlab.com/group/project/-/work_items/123', '[🟡 #123]'],
+    ['https://github.com/owner/repo/pull/456', '[🟡 #456]'],
+    ['https://github.com/owner/repo/issues/123', '[🟡 #123]'],
+    ['https://github.example.com/owner/repo/pull/456', '[🟡 #456]'],
   ])('formats %s', (url, prefix) => {
     const target = parseTarget({ target: url });
     expect(target).toEqual({ url });
@@ -33,7 +33,7 @@ describe('parseTarget', () => {
       issue_url: 'https://gitlab.com/group/other/-/issues/789',
     });
     expect(target?.url).toBe('https://gitlab.com/group/project/-/merge_requests/456');
-    expect(targetPrefix(target!)).toBe('[#789, !456]');
+    expect(targetPrefix(target!)).toBe('[🟡 #789, !456]');
   });
 
   test('supports clearing all targets', () => {
@@ -88,36 +88,36 @@ describe('target requests and prefixes', () => {
 
   test('uses a branch-derived issue unless an explicit issue is set', () => {
     const url = 'https://gitlab.com/group/project/-/merge_requests/456';
-    expect(targetPrefix({ url, branchIssue: '123' })).toBe('[#123, !456]');
+    expect(targetPrefix({ url, branchIssue: '123' })).toBe('[🟡 #123, !456]');
     expect(
       targetPrefix({
         url,
         branchIssue: '123',
         issueUrl: 'https://gitlab.com/group/project/-/issues/9',
       }),
-    ).toBe('[#9, !456]');
+    ).toBe('[🟡 #9, !456]');
     expect(
       targetPrefix({ url: 'https://gitlab.com/group/project/-/issues/5', branchIssue: '123' }),
-    ).toBe('[#5]');
+    ).toBe('[🟡 #5]');
   });
 
   test('does not infer an issue with the same number as a GitHub pull request', () => {
     const url = 'https://github.com/owner/repo/pull/42';
-    expect(targetPrefix({ url, branchIssue: '42' })).toBe('[#42]');
-    expect(targetPrefix({ url, branchIssue: '0042' })).toBe('[#42]');
-    expect(targetPrefix({ url, branchIssue: '17' })).toBe('[#17, #42]');
+    expect(targetPrefix({ url, branchIssue: '42' })).toBe('[🟡 #42]');
+    expect(targetPrefix({ url, branchIssue: '0042' })).toBe('[🟡 #42]');
+    expect(targetPrefix({ url, branchIssue: '17' })).toBe('[🟡 #17, #42]');
     expect(
       targetPrefix({
         url,
         branchIssue: '42',
         issueUrl: 'https://github.com/owner/other/issues/42',
       }),
-    ).toBe('[#42, #42]');
+    ).toBe('[🟡 #42, #42]');
   });
 
   test('allows a GitLab issue and merge request to share a number', () => {
     const url = 'https://gitlab.com/group/project/-/merge_requests/42';
-    expect(targetPrefix({ url, branchIssue: '42' })).toBe('[#42, !42]');
+    expect(targetPrefix({ url, branchIssue: '42' })).toBe('[🟡 #42, !42]');
   });
 
   test('reports only the URLs over RPC, with the first target at the top level', () => {
@@ -141,32 +141,66 @@ describe('target requests and prefixes', () => {
 
   test("lists only the targets' own references for several targets", () => {
     expect(targetsPrefix([])).toBeUndefined();
-    expect(targetsPrefix([mr(1)])).toBe('[#9, !1]');
+    expect(targetsPrefix([mr(1)])).toBe('[🟡 #9, !1]');
     expect(
       targetsPrefix([
         mr(1),
         { url: 'https://github.com/o/r/pull/2' },
         { url: 'https://gitlab.com/g/p/-/issues/3' },
       ]),
-    ).toBe('[!1, #2, #3]');
-    expect(targetsPrefix([mr(1), { ...mr(2), branchIssue: '8' }])).toBe('[!1, !2]');
-    expect(targetsPrefix([mr(1), { url: mr(2).url }])).toBe('[!1, !2]');
+    ).toBe('[🟡 !1, #2, #3]');
+    expect(targetsPrefix([mr(1), { ...mr(2), branchIssue: '8' }])).toBe('[🟡 !1, !2]');
+    expect(targetsPrefix([mr(1), { url: mr(2).url }])).toBe('[🟡 !1, !2]');
   });
 
   test('puts first the issue that every target shares', () => {
-    expect(targetsPrefix([1, 2, 3, 4].map(mr))).toBe('[#9, !1, !2, !3, !4]');
-    expect(targetsPrefix([1, 2, 3, 4, 5, 6].map(mr))).toBe('[#9, !1, !2, !3, +3]');
+    expect(targetsPrefix([1, 2, 3, 4].map(mr))).toBe('[🟡 #9, !1, !2, !3, !4]');
+    expect(targetsPrefix([1, 2, 3, 4, 5, 6].map(mr))).toBe('[🟡 #9, !1, !2, !3, +3]');
     // An explicit issue matches the same issue inferred from a source branch.
     const explicit = { url: mr(2).url, issueUrl: 'https://gitlab.com/group/project/-/issues/9' };
-    expect(targetsPrefix([mr(1), explicit])).toBe('[#9, !1, !2]');
+    expect(targetsPrefix([mr(1), explicit])).toBe('[🟡 #9, !1, !2]');
     // The same number in another project is another issue.
     const elsewhere = {
       url: 'https://gitlab.com/group/other/-/merge_requests/3',
       branchIssue: '9',
     };
-    expect(targetsPrefix([mr(1), elsewhere])).toBe('[!1, !3]');
+    expect(targetsPrefix([mr(1), elsewhere])).toBe('[🟡 !1, !3]');
     const shared = 'https://gitlab.com/group/project/-/issues/9';
-    expect(targetsPrefix([{ ...elsewhere, issueUrl: shared }, explicit])).toBe('[#9, !3, !2]');
+    expect(targetsPrefix([{ ...elsewhere, issueUrl: shared }, explicit])).toBe('[🟡 #9, !3, !2]');
+  });
+});
+
+describe('targetsPrefix with retired references', () => {
+  const mr = (iid: number) => ({
+    url: `https://gitlab.com/group/project/-/merge_requests/${iid}`,
+    branchIssue: '9',
+  });
+  const closed = (iid: number) => ({
+    url: `https://gitlab.com/group/project/-/merge_requests/${iid}`,
+  });
+
+  test('heads the active and retired references separately', () => {
+    // The shared issue stays first, and the retired references follow.
+    expect(targetsPrefix([mr(1)], [closed(789), closed(101)])).toBe('[🟡 #9, !1, ✔️ !789, !101]');
+    // Retired only: every target was pruned.
+    expect(targetsPrefix([], [closed(789), closed(101)])).toBe('[✔️ !789, !101]');
+  });
+
+  test('caps the combined list, keeping the active references first', () => {
+    // Two active and three retired references: the first three survive the
+    // cap, and the count covers the combined list.
+    expect(
+      targetsPrefix([mr(1), { ...mr(2), branchIssue: '8' }], [closed(3), closed(4), closed(5)]),
+    ).toBe('[🟡 !1, !2, ✔️ !3, +2]');
+    // Retired references that overflow stay in the count without a head.
+    expect(targetsPrefix([1, 2, 3, 4].map(mr), [closed(789)])).toBe('[🟡 #9, !1, !2, !3, +2]');
+  });
+
+  test('an empty mark omits its head', () => {
+    expect(targetsPrefix([mr(1)], [closed(789)], { active: '', retired: '✔️' })).toBe(
+      '[#9, !1, ✔️ !789]',
+    );
+    expect(targetsPrefix([mr(1)], [], { active: '', retired: '' })).toBe('[#9, !1]');
   });
 });
 
@@ -264,6 +298,7 @@ describe('applyTargetChange', () => {
       }),
     ).toEqual({
       targets: [{ url: c }, { url: a, branchIssue: '5' }, { url: b }],
+      retired: [],
       missing: [],
     });
   });
@@ -286,6 +321,7 @@ describe('applyTargetChange', () => {
       applyTargetChange(current, { operation: 'remove', targets: [{ url: a }, { url: c }] }),
     ).toEqual({
       targets: [{ url: b, issueUrl: issue }],
+      retired: [],
       missing: [c],
     });
   });
@@ -293,6 +329,7 @@ describe('applyTargetChange', () => {
   test('clears every target', () => {
     expect(applyTargetChange(current, { operation: 'none' })).toEqual({
       targets: [],
+      retired: [],
       missing: [],
     });
   });
@@ -300,6 +337,48 @@ describe('applyTargetChange', () => {
   test('leaves the targets alone for a prune, which the server turns into a removal', () => {
     expect(applyTargetChange(current, { operation: 'prune' })).toEqual({
       targets: current,
+      retired: [],
+      missing: [],
+    });
+  });
+
+  test('a target that becomes active again leaves the retired list', () => {
+    const retired = [{ url: c, branchIssue: '7' }];
+    expect(
+      applyTargetChange(current, { operation: 'add', targets: [{ url: c }] }, retired),
+    ).toEqual({
+      targets: [...current, { url: c }],
+      retired: [],
+      missing: [],
+    });
+    expect(
+      applyTargetChange(current, { operation: 'replace', targets: [{ url: c }] }, retired),
+    ).toEqual({ targets: [{ url: c }], retired: [], missing: [] });
+    // Retired references survive a replace that doesn't name them.
+    expect(
+      applyTargetChange(current, { operation: 'replace', targets: [{ url: a }] }, retired),
+    ).toEqual({ targets: [{ url: a, branchIssue: '5' }], retired, missing: [] });
+  });
+
+  test('removing a target also drops it from the retired list', () => {
+    const retired = [{ url: b }];
+    expect(
+      applyTargetChange(
+        current,
+        { operation: 'remove', targets: [{ url: a }, { url: b }] },
+        retired,
+      ),
+    ).toEqual({
+      targets: [],
+      retired: [],
+      missing: [],
+    });
+  });
+
+  test('clearing all targets also clears the retired list', () => {
+    expect(applyTargetChange(current, { operation: 'none' }, [{ url: c }])).toEqual({
+      targets: [],
+      retired: [],
       missing: [],
     });
   });

@@ -34,6 +34,8 @@ import { compactedTurn, recordTurn } from './turn-record';
 import type { Snapshot } from './store';
 import {
   applyTargetChange,
+  DEFAULT_TITLE_MARKS,
+  dedupeTargets,
   includesRequest,
   MAX_TARGETS,
   parseTargetChange,
@@ -41,14 +43,16 @@ import {
   targetRequest,
   targetsPrefix,
   type Target,
+  type TitleMarks,
 } from './target';
 import { extractIssueNumber, reconcileTitle } from './title';
 
 // Stored per session. `prefix` is the title prefix this plugin last wrote, so
-// it can be replaced without touching text the user added. Before sessions
-// could have several targets, the state held a single `target`.
-type StoredState = { targets?: Target[]; prefix?: string };
-type SessionState = { targets: Target[]; prefix?: string | null };
+// it can be replaced without touching text the user added. `retired` holds
+// targets that prune removed, whose references stay in the prefix. Before
+// sessions could have several targets, the state held a single `target`.
+type StoredState = { targets?: Target[]; retired?: Target[]; prefix?: string };
+type SessionState = { targets: Target[]; retired: Target[]; prefix?: string | null };
 
 const TARGET_KEY = 'forgekeeper-session-target';
 const DIGEST_KEY = 'forgekeeperPassiveDigest';
@@ -181,6 +185,7 @@ export async function setupServer(
     const stored = await storedState(sessionID);
     return {
       targets: Array.isArray(stored?.targets) ? stored.targets : [],
+      retired: Array.isArray(stored?.retired) ? stored.retired : [],
       prefix: stored ? (stored.prefix ?? null) : undefined,
     };
   };
@@ -201,6 +206,7 @@ export async function setupServer(
     try {
       await ctx.storage.set(`sessions/${sessionID}`, {
         ...(state.targets.length ? { targets: state.targets } : {}),
+        ...(state.retired.length ? { retired: state.retired } : {}),
         ...(state.prefix ? { prefix: state.prefix } : {}),
       });
     } finally {
@@ -310,6 +316,7 @@ export async function setupServer(
   );
 
   const settings = statusOptions(ctx.options);
+  const marks = settings.title;
   if (settings.problems.length)
     void rpc.events
       .emit('notice', {
@@ -346,6 +353,7 @@ export async function setupServer(
     sessionID: string,
     state?: SessionState,
     observedTitle = false,
+    marks: TitleMarks = DEFAULT_TITLE_MARKS,
   ): Promise<void> {
     const session = await ctx.session.get({ sessionID });
     if (session.parentID || !session.title || linkedOwner(session as DirectorySession)) return;
@@ -354,18 +362,25 @@ export async function setupServer(
     if (directory !== ctx.location.directory) return;
 
     state ??= await stateFor(sessionID);
-    const prefix = targetsPrefix(state.targets);
+    const prefix = targetsPrefix(state.targets, state.retired, marks);
     if (closing) return;
     if (prefix || state.prefix) {
       const title = reconcileTitle(session.title, prefix, state.prefix);
       if (title !== session.title) await ctx.session.update({ sessionID, title });
     } else if (!session.fork && (!observedTitle || state.prefix === null)) return;
-    await save(sessionID, { targets: state.targets, ...(prefix ? { prefix } : {}) });
+    await save(sessionID, {
+      targets: state.targets,
+      retired: state.retired,
+      ...(prefix ? { prefix } : {}),
+    });
   }
 
   // Runs one update at a time per session, so a target change and a turn
   // ending at once can't interleave their reads and writes.
-  function schedule(sessionID: string, action = () => update(sessionID)): Promise<void> {
+  function schedule(
+    sessionID: string,
+    action = () => update(sessionID, undefined, false, marks),
+  ): Promise<void> {
     if (closing) return Promise.reject(new Error('The plugin is reloading. Try again.'));
     return pending.run(sessionID, action);
   }
@@ -389,7 +404,11 @@ export async function setupServer(
 
   async function changeTargets(sessionID: string, input: unknown) {
     const change = parseTargetChange(input);
-    let result: { targets: Target[]; missing: string[] } = { targets: [], missing: [] };
+    let result: { targets: Target[]; retired: Target[]; missing: string[] } = {
+      targets: [],
+      retired: [],
+      missing: [],
+    };
     let pruned: { closed: string[]; unchecked: string[] } | undefined;
     await schedule(sessionID, async () => {
       const session = await ctx.session.get({ sessionID });
@@ -406,20 +425,31 @@ export async function setupServer(
         if (!catalog)
           throw new Error('Pruning needs forge access, which this checkout does not have.');
         pruned = await closedTargetUrls(state.targets, catalog, ctx.location.directory);
-        result = applyTargetChange(state.targets, {
-          operation: 'remove',
-          targets: pruned.closed.map((url) => ({ url })),
-        });
+        result = applyTargetChange(
+          state.targets,
+          { operation: 'remove', targets: pruned.closed.map((url) => ({ url })) },
+          state.retired,
+        );
+        // Closed targets stop being watched but keep their references: they
+        // join the retired list, which stays in the title prefix.
+        const closed = new Set(pruned.closed);
+        result = {
+          ...result,
+          retired: dedupeTargets([
+            ...result.retired,
+            ...state.targets.filter((target) => closed.has(target.url)),
+          ]),
+        };
       } else {
-        result = applyTargetChange(state.targets, change);
+        result = applyTargetChange(state.targets, change, state.retired);
       }
       await inferIssues(result.targets, state.targets);
-      const next = { ...state, targets: result.targets };
+      const next = { ...state, targets: result.targets, retired: result.retired };
       await save(sessionID, next);
       watcher?.targetsChanged(sessionID, result.targets);
       await instruct(sessionID).catch(() => {});
       await rpc.events.emit('targetChanged', { sessionID, ...targetOutput(result.targets) });
-      await update(sessionID, next);
+      await update(sessionID, next, false, marks);
     });
     return toolResult(result.targets, result.missing, pruned);
   }
@@ -791,7 +821,7 @@ export async function setupServer(
       const sessionID = (event.data as { sessionID?: string } | undefined)?.sessionID;
       if (sessionID) {
         if (type === 'session.created' || type === 'session.renamed') {
-          void schedule(sessionID, () => update(sessionID, undefined, true)).catch(() => {});
+          void schedule(sessionID, () => update(sessionID, undefined, true, marks)).catch(() => {});
         } else if (type === 'session.execution.succeeded') {
           void schedule(sessionID).catch(() => {});
         }
