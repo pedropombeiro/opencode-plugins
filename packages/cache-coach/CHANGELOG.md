@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.9.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-cache-coach-0.8.2...opencode-cache-coach-0.9.0) (2026-12-07)
+
+
+### Features
+
+* **cache-coach:** explain unexpected cache misses ([8b73f91](https://github.com/pedropombeiro/opencode-plugins/commit/8b73f9104fb1d718eab3f22c160cb593a9921262))
+
+
+### Bug Fixes
+
+* **cache-coach:** tighten unexpected cache miss detection ([4f58670](https://github.com/pedropombeiro/opencode-plugins/commit/4f586702ff9bcdc2930d635b8b612f37524f1084))
+
 ## [0.8.2](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-cache-coach-0.8.1...opencode-cache-coach-0.8.2) (2026-12-01)
 
 
