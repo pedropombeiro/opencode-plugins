@@ -1,5 +1,17 @@
 # Changelog
 
+## [6.9.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.8.0...opencode-forgekeeper-6.9.0) (2026-12-07)
+
+
+### Features
+
+* **forgekeeper:** keep pruned target references in the session title ([#317](https://github.com/pedropombeiro/opencode-plugins/issues/317)) ([1cb468e](https://github.com/pedropombeiro/opencode-plugins/commit/1cb468e365d9fc97c3622a0ecdbc16a37154f633))
+
+
+### Bug Fixes
+
+* **forgekeeper:** break the single-file test import cycle ([#318](https://github.com/pedropombeiro/opencode-plugins/issues/318)) ([495bd90](https://github.com/pedropombeiro/opencode-plugins/commit/495bd90cc599571884aee743f67ccebc6feffa67))
+
 ## [6.8.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.7.1...opencode-forgekeeper-6.8.0) (2026-12-06)
 
 
