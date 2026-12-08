@@ -16,7 +16,7 @@ import {
   type PanelTab,
   type SessionRef,
 } from '@opencode/plugin/gui';
-import { createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
 import { createStore } from 'solid-js/store';
 import { errorMessage } from '../../_shared/src/index.ts';
 import { automatedReview } from './automated-review-watch';
@@ -209,6 +209,18 @@ export default Plugin.define({
         onCleanup(() => connection.hide(place));
       },
     );
+
+    // Background tabs that move to another checkout transfer their leases too,
+    // so the new checkout's server keeps watching them even before they are focused.
+    createEffect(() => {
+      for (const session of ctx.sessions.list()) {
+        if (!ownServer(session)) continue;
+
+        const directory = session.location?.directory;
+
+        if (directory) connection.move(session.id, directory);
+      }
+    });
 
     const open = (tab: string, session = current()) => {
       if (session) ctx.layout.open(`${ctx.id}:${tab}`, session, { tab: 'select' });

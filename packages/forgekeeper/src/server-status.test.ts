@@ -645,6 +645,59 @@ describe('PR/MR status', () => {
     await app.cleanup();
   });
 
+  test('marks a session foreign on session.moved away and resumes watching when it moves back', async () => {
+    const forge = new StatusForge();
+
+    forge.set('group/a', '1', { state: 'opened' });
+    const now = Date.UTC(2026, 9, 28, 12);
+    const app = await harness({
+      status: forge,
+      activity: now - 60_000,
+      now: () => now,
+      pluginOptions: { inbox: true, delivery: { lifecycle: 'inbox' } },
+    });
+
+    try {
+      await app.set({ target: projectA });
+      await app.watch(['one'], 'one');
+      await settle();
+      expect((await app.monitoringStatus('one')).polling).toBe(true);
+
+      // Moving an unrelated untracked session away does not disturb watched sessions.
+      app.emit({
+        type: 'session.moved',
+        data: { sessionID: 'unrelated', location: { directory: '/other-worktree' } },
+      });
+      await settle();
+
+      // Moving session `one` away marks it foreign immediately and stops discovery polling.
+      app.sessions.get('one')!.location.directory = '/repo-worktree';
+      app.emit({
+        type: 'session.moved',
+        data: { sessionID: 'one', location: { directory: '/repo-worktree' } },
+      });
+      await app.watch([], undefined);
+      await settle();
+      expect((await app.monitoringStatus('one')).discovered).toBe(false);
+      expect((await app.monitoringStatus('one')).polling).toBe(false);
+
+      // Moving session `one` back clears the foreign mark and resumes discovery watching
+      // even without a CLI lease.
+      app.sessions.get('one')!.location.directory = '/repo';
+      app.emit({
+        type: 'session.moved',
+        data: { sessionID: 'one', location: { directory: '/repo' } },
+      });
+      await settle();
+      const resumed = await app.monitoringStatus('one');
+
+      expect(resumed.discovered).toBe(true);
+      expect(resumed.polling).toBe(true);
+    } finally {
+      await app.cleanup();
+    }
+  });
+
   test('never tells a session that moved while its feedback was read', async () => {
     const { app, reader } = await watchedFeedback();
 

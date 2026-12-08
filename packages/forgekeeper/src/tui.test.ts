@@ -24,7 +24,10 @@ test.each([
   let openFeedback: (() => Promise<void>) | undefined;
   const context = {
     location: { directory: '/repo' },
-    data: { session: { get: () => undefined } },
+    data: {
+      on: () => () => {},
+      session: { get: () => undefined },
+    },
     client: {
       rpc: () => ({
         feedback: async () => ({ items, paused: false }),
@@ -67,6 +70,95 @@ test.each([
       scenario.ids.filter((id) => id !== scenario.acknowledge),
     );
     expect(dialog.current).toBe(scenario.next);
+  } finally {
+    dispose();
+  }
+});
+
+test('updates resolved session directory on session.moved and clears it on session.deleted', async () => {
+  const listeners = new Map<string, ((event: unknown) => void)[]>();
+  const feedbackDirs: string[] = [];
+  let openFeedback: (() => Promise<void>) | undefined;
+  const context = {
+    location: { directory: '/repo' },
+    data: {
+      on: (type: string, handler: (event: unknown) => void) => {
+        const list = listeners.get(type) ?? [];
+
+        list.push(handler);
+        listeners.set(type, list);
+        return () => {
+          const index = list.indexOf(handler);
+
+          if (index >= 0) list.splice(index, 1);
+        };
+      },
+      session: { get: () => undefined },
+      location: { default: () => ({ directory: '/repo' }) },
+    },
+    client: {
+      rpc: () => ({
+        feedback: async (_input: unknown, options: { location: { directory: string } }) => {
+          feedbackDirs.push(options.location.directory);
+          return { items: [], paused: false };
+        },
+        events: { on: () => () => {} },
+      }),
+    },
+    ui: {
+      router: { current: () => ({ type: 'session', sessionID: 'ses_1' }) },
+      slot: (slot: { append: string; render: () => void }) => {
+        if (slot.append === 'app') slot.render();
+      },
+      dialog: {
+        select: async () => {},
+        clear: () => {},
+      },
+      toast: { show: () => {} },
+    },
+    keymap: {
+      layer: (layer: () => { commands: { id: string; run: () => Promise<void> }[] }) => {
+        openFeedback = layer().commands.find(
+          (command) => command.id === 'forge.review.feedback',
+        )?.run;
+      },
+    },
+  };
+  const dispose = await plugin.setup(context as unknown as Context);
+
+  try {
+    expect(openFeedback).toBeDefined();
+    await openFeedback?.();
+    expect(feedbackDirs).toEqual(['/repo']);
+
+    // Moving ses_1 to a worktree updates directoryFor even when session.get() has not synced yet.
+    feedbackDirs.length = 0;
+    for (const handler of listeners.get('session.moved') ?? []) {
+      handler({
+        type: 'session.moved',
+        data: { sessionID: 'ses_1', location: { directory: '/worktree' } },
+      });
+    }
+
+    await openFeedback?.();
+    expect(feedbackDirs).toEqual(['/worktree']);
+
+    // Repeating the same directory move is a no-op; deleting the session clears the fallback entry.
+    feedbackDirs.length = 0;
+    for (const handler of listeners.get('session.moved') ?? []) {
+      handler({
+        type: 'session.moved',
+        data: { sessionID: 'ses_1', location: { directory: '/worktree' } },
+      });
+    }
+
+    for (const handler of listeners.get('session.deleted') ?? []) {
+      handler({ type: 'session.deleted', data: { sessionID: 'ses_1' } });
+      handler({ type: 'session.deleted', data: { sessionID: 'ses_1' } });
+    }
+
+    await openFeedback?.();
+    expect(feedbackDirs).toEqual(['/repo']);
   } finally {
     dispose();
   }

@@ -2067,6 +2067,7 @@ export async function setupStatus(
       targets: readonly Target[],
       retired: readonly Target[] = [],
       added: readonly Target[] = [],
+      options?: { recheck?: boolean },
     ) {
       settledLookups.delete(sessionID);
       const current = new Set(targets.map(({ url }) => canonicalTargetKey(url)));
@@ -2105,7 +2106,7 @@ export async function setupStatus(
             reportOnce('approvals', 'Could not clear stale approval watches', error),
           ),
       );
-      for (const target of targets) {
+      for (const target of targets.length > 0 ? targets : retired) {
         const issueRef = relatedIssueRef(target);
 
         if (issueRef) issueCache.invalidate(requestKey(issueRef));
@@ -2116,13 +2117,16 @@ export async function setupStatus(
         else statusCache.invalidate(requestKey(parsed.ref));
       }
 
-      service.invalidate(sessionID);
+      const recheck = options?.recheck ? service.recheck(sessionID) : undefined;
+
+      if (!recheck) service.invalidate(sessionID);
       // Updates for dropped targets go now, even for a session that nothing
       // polls, whose lookups would never report the change.
       void inbox
         .prune((item) => item.sessionID === sessionID && !includesRequest(targets, item.url))
         .catch((error) => reportOnce('inbox', 'Could not clear stale review updates', error));
       void discovery.refresh(sessionID);
+      return recheck;
     },
     // Confirmed session deletion or archiving retires approval watches and prunes inbox items.
     sessionDeleted(sessionID: string) {
@@ -2160,12 +2164,36 @@ export async function setupStatus(
       );
     },
     // A lookup that started before the move describes the old checkout, so
-    // it's discarded. The next lookup finds out which instance owns the
-    // session. Deliveries check again before they send.
-    sessionMoved(sessionID: string) {
+    // it's discarded. When the new directory is known, the old checkout stops
+    // watching right away and the new checkout clears any prior foreign mark.
+    // Deliveries check again before they send.
+    sessionMoved(sessionID: string, movedDirectory?: string) {
+      if (movedDirectory !== undefined && movedDirectory !== directory) {
+        const enrollment = service.inspect(sessionID);
+
+        if (service.keys().includes(sessionID) || enrollment.discovered || enrollment.leased) {
+          markForeign(sessionID);
+        } else {
+          forgetRetirement(sessionID);
+        }
+
+        void discovery.refresh(sessionID);
+        return;
+      }
+
+      foreign.delete(sessionID);
       forgetRetirement(sessionID);
-      void discovery.refresh(sessionID);
       if (service.keys().includes(sessionID)) service.invalidate(sessionID);
+      void discovery.refresh(sessionID).then(() => {
+        if (
+          !closing &&
+          !foreign.has(sessionID) &&
+          service.inspect(sessionID).discovered &&
+          !service.polling(sessionID)
+        ) {
+          void service.recheck(sessionID);
+        }
+      });
     },
     // Stops new work, lets started deliveries store their outcome, then stops
     // writing. A delivery that outlasts DRAIN_TIME can't store its outcome,

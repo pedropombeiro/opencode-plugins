@@ -318,6 +318,7 @@ export function createStatusService(options: StatusServiceOptions) {
     },
     refresh: (key: string, manual = false) => store.refresh(key, manual),
     recheck(key: string) {
+      options.feedbackTargets?.(key, []);
       store.invalidate(key);
       return store.refresh(key);
     },

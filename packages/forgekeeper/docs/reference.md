@@ -347,12 +347,16 @@ reloads, is looked up once to find out whether it has reviews to watch. A target
 also looks up a hidden session that isn't polling.
 
 Each checkout's server plugin instance watches only the sessions in that checkout. When a
-session moves to another worktree, the CLI moves its lease to that checkout's instance. The
-old instance stops watching the session, even if another CLI still leases it there. Before
-each notification, the server reads the session again, so a session that moved while a
-lookup or fetch ran is left to its new checkout. A review that finishes during the move can
-go unannounced, because the new instance never saw it running. If the session can't be
-read, the notification is retried later instead of being dropped.
+session moves to another worktree, the CLI and desktop clients move its lease to that
+checkout's instance. This happens even when the session is in a background tab. Those lease
+heartbeats keep the plugin instance for the new worktree loaded. Without client activity,
+OpenCode can evict an idle location. The old instance marks the session foreign and stops
+watching it, even if another CLI still leases it there. If the session moves back to that
+checkout later, the instance clears the foreign mark and watches it again. Before each
+notification, the server reads the session again, so a session that moved while a lookup or
+fetch ran is left to its new checkout. A review that finishes during the move can go
+unannounced, because the new instance never saw it running. If the session can't be read, the
+notification is retried later instead of being dropped.
 
 After that read, the server checks the targets again and records feedback for the
 PRs/MRs that are still targets. A target removed in the meantime isn't mentioned.

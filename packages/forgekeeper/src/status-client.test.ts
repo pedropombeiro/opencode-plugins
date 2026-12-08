@@ -102,6 +102,43 @@ describe('createStatusClient', () => {
     ]);
   });
 
+  test('transfers visible and hidden session leases via move() and ignores unshown or unchanged moves', async () => {
+    const app = harness();
+
+    app.statuses.set('/a', { ses_1: found('1'), ses_2: found('2') });
+    app.client.show({ directory: '/a', key: 'ses_1' });
+    app.client.show({ directory: '/a', key: 'ses_2' });
+    await app.settle();
+    app.watches.length = 0;
+
+    // Moving a hidden (background) session transfers its lease while keeping ses_2 visible.
+    app.client.move('ses_1', '/worktree-1');
+    await app.settle();
+    expect(app.watches).toEqual([
+      { directory: '/a', keys: ['ses_2'], visible: 'ses_2' },
+      { directory: '/worktree-1', keys: ['ses_1'] },
+    ]);
+    expect(app.client.snapshot({ directory: '/a', key: 'ses_1' })).toEqual({ loading: false });
+    expect(app.client.hasShown('ses_1')).toBe(true);
+
+    // Moving the visible session preserves its visibility in the new directory.
+    app.watches.length = 0;
+    app.client.move('ses_2', '/worktree-2');
+    await app.settle();
+    expect(app.watches).toEqual([
+      { directory: '/a', keys: [] },
+      { directory: '/worktree-2', keys: ['ses_2'], visible: 'ses_2' },
+    ]);
+
+    // No-op moves: same directory, unshown session, or HOME.
+    app.watches.length = 0;
+    app.client.move('ses_2', '/worktree-2');
+    app.client.move('ses_unshown', '/worktree-3');
+    app.client.move(HOME, '/worktree-3');
+    await app.settle();
+    expect(app.watches).toEqual([]);
+  });
+
   test("keeps each directory's home status, which is not a session", async () => {
     const app = harness();
 

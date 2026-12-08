@@ -2,8 +2,8 @@
 // the shown sessions, its heartbeat, and the RPC events that reach it.
 import { errorMessage } from '../../_shared/src/index.ts';
 import type { InboxState } from './feedback-inbox';
-import { HEARTBEAT, type EventData, type Output } from './rpc';
-import { createStatusClient, type StatusClient, type Place } from './status-client';
+import { HEARTBEAT, HOME, type EventData, type Output } from './rpc';
+import { createStatusClient, samePlace, type StatusClient, type Place } from './status-client';
 
 type Location = { location: { directory: string } };
 type Call = (input: never, options: Location) => Promise<unknown>;
@@ -72,6 +72,19 @@ export function createLiveStatus(options: {
     hide(place: Place) {
       if (visible?.key === place.key && visible.directory === place.directory) visible = undefined;
       connection?.client.hide(place);
+    },
+    move(sessionID: string, directory: string) {
+      if (sessionID === HOME) return;
+
+      const current = shown.get(sessionID);
+
+      if (!current || current.directory === directory) return;
+
+      const next: Place = { directory, key: sessionID };
+
+      shown.set(sessionID, next);
+      if (visible && samePlace(visible, current)) visible = next;
+      connection?.client.move(sessionID, directory);
     },
     dispose() {
       connection?.dispose();

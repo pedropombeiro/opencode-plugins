@@ -412,6 +412,19 @@ describe('createStatusService', () => {
     expect(app.service.polling('ses_1')).toBe(true);
   });
 
+  test('clears feedback targets before rechecking a session', async () => {
+    const app = harness({ human: true });
+
+    app.lookups.set('ses_1', targets(mr()));
+    app.service.watch('cli', ['ses_1'], 'ses_1');
+    await app.advance(0);
+    expect(app.subscribed.get('ses_1')).toEqual([mr()]);
+
+    app.lookups.set('ses_1', { kind: 'none', reason: 'The session target is retired' });
+    await app.service.recheck('ses_1');
+    expect(app.subscribed.get('ses_1')).toEqual([]);
+  });
+
   test('only shows a session that another checkout owns', async () => {
     const app = harness({ human: true, owns: () => false });
 

@@ -177,6 +177,35 @@ export function createStatusClient(options: StatusClientOptions) {
       if (visible && samePlace(visible, place)) visible = undefined;
       renewSoon(place.directory);
     },
+    // Transfers an existing session lease when the session moves to another
+    // directory, including when the session is hidden in a background tab.
+    move(sessionID: string, directory: string) {
+      if (sessionID === HOME) return;
+
+      let moved = false;
+      let wasVisible = false;
+
+      for (const [oldDirectory, keys] of shown) {
+        if (oldDirectory === directory || !keys.delete(sessionID)) continue;
+        moved = true;
+        snapshots.delete(placeID({ directory: oldDirectory, key: sessionID }));
+        if (visible && samePlace(visible, { directory: oldDirectory, key: sessionID })) {
+          wasVisible = true;
+        }
+
+        renewSoon(oldDirectory);
+      }
+
+      if (!moved) return;
+
+      const keys = shown.get(directory) ?? new Set<string>();
+
+      shown.set(directory, keys);
+      keys.add(sessionID);
+      if (wasVisible) visible = { directory, key: sessionID };
+      renewSoon(directory);
+      options.onChange();
+    },
     async refresh(place: Place) {
       const id = placeID(place);
 

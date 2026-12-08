@@ -81,6 +81,48 @@ describe('client connection', () => {
     ]);
     live.dispose();
   });
+
+  test('transfers shown leases across directories via move() and preserves them across reconnects', async () => {
+    const first = fakeRpc();
+    const second = fakeRpc();
+    const live = createLiveStatus({ clientID: 'gui', onChange: () => {} });
+
+    live.show({ directory: '/main', key: 'bg' });
+    live.show({ directory: '/main', key: 'fg' });
+    live.connect(first.rpc);
+    await flush();
+    first.calls.length = 0;
+
+    // Move background session and foreground session, plus no-op moves.
+    live.move('bg', '/wt-bg');
+    live.move('fg', '/wt-fg');
+    live.move('fg', '/wt-fg');
+    live.move('unknown', '/wt-other');
+    live.move('', '/wt-other');
+    await flush();
+    expect(first.calls).toEqual([
+      { method: 'watch', directory: '/main', input: { clientID: 'gui:1', keys: [] } },
+      { method: 'watch', directory: '/wt-bg', input: { clientID: 'gui:1', keys: ['bg'] } },
+      {
+        method: 'watch',
+        directory: '/wt-fg',
+        input: { clientID: 'gui:1', keys: ['fg'], visible: 'fg' },
+      },
+    ]);
+
+    // Reconnecting restores each moved session in its new directory with original visibility.
+    live.connect(second.rpc);
+    await flush();
+    expect(second.calls).toEqual([
+      { method: 'watch', directory: '/wt-bg', input: { clientID: 'gui:2', keys: ['bg'] } },
+      {
+        method: 'watch',
+        directory: '/wt-fg',
+        input: { clientID: 'gui:2', keys: ['fg'], visible: 'fg' },
+      },
+    ]);
+    live.dispose();
+  });
   test('leases shown places in their directory and applies status events', async () => {
     const { rpc, calls, listeners, stopped } = fakeRpc();
     let changes = 0;

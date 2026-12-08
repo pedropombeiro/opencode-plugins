@@ -1613,6 +1613,84 @@ describe('startup sweep', () => {
     }
   });
 
+  test('pruning the last merged PR updates cleanup-watch, publishes cleanupReady, and fires the ready-to-archive notice', async () => {
+    const forge = new StatusForge();
+
+    forge.set('group/project', '456', { state: 'opened' });
+    const app = await harness({ status: forge, pluginOptions: quiet });
+
+    try {
+      await app.set({ target: mr });
+      await app.watch(['one'], 'one');
+      await settle();
+      // Prime statusCache and cleanup-watch while the MR is still open.
+      expect(app.storage.get(cleanupWatchKey('one'))).toMatchObject({
+        ready: false,
+        notified: false,
+      });
+
+      // Merge on the forge without refreshing first, then prune explicitly.
+      forge.set('group/project', '456', { state: 'merged' });
+      await app.set({ operation: 'prune' });
+      await settle();
+
+      expect(app.lastStatus('one')?.snapshot.lookup).toEqual({
+        kind: 'none',
+        reason: 'The session target is retired',
+        forge: 'gitlab',
+        cleanupReady: {
+          kind: 'merged-requests',
+          reason: 'MR merged',
+        },
+      });
+      expect(app.storage.get(cleanupWatchKey('one'))).toMatchObject({
+        ready: true,
+        notified: true,
+      });
+      expect(
+        app
+          .notices()
+          .filter(
+            (notice) => (notice as { title?: string }).title === 'MR merged — ready to archive',
+          ),
+      ).toHaveLength(1);
+    } finally {
+      await app.cleanup();
+    }
+  });
+
+  test('pruning a closed unmerged PR does not mark cleanup-watch ready or emit a ready-to-archive notice', async () => {
+    const forge = new StatusForge();
+
+    forge.set('group/project', '456', { state: 'opened' });
+    const app = await harness({ status: forge, pluginOptions: quiet });
+
+    try {
+      await app.set({ target: mr });
+      await app.watch(['one'], 'one');
+      await settle();
+
+      forge.set('group/project', '456', { state: 'closed' });
+      await app.set({ operation: 'prune' });
+      await settle();
+
+      expect(app.lastStatus('one')?.snapshot.lookup?.cleanupReady).toBeUndefined();
+      expect(app.storage.get(cleanupWatchKey('one'))).toMatchObject({
+        ready: false,
+        notified: false,
+      });
+      expect(
+        app
+          .notices()
+          .some((notice) =>
+            ((notice as { title?: string }).title ?? '').includes('ready to archive'),
+          ),
+      ).toBe(false);
+    } finally {
+      await app.cleanup();
+    }
+  });
+
   test('retires a closed MR with an old opened lifecycle baseline when watch.lifecycle is disabled, while still blocking on pending events', async () => {
     const storage = new Map<string, unknown>();
     const sessions = defaultSessions();
