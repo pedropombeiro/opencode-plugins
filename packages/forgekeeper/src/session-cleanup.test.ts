@@ -731,6 +731,7 @@ describe('cleanupCandidates & cleanupSessions', () => {
       kind: 'none',
       reason: 'The session target is retired',
       forge: 'gitlab',
+      issues: [{ url: glIssueUrl('10'), open: false, retired: true }],
       cleanupReady: {
         kind: 'closed-issues',
         reason: 'Tracked issue closed',

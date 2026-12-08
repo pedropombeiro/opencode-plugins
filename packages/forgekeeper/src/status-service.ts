@@ -16,7 +16,7 @@ export { HOME };
 
 export interface StatusServiceOptions {
   // Looks up a key's PRs/MRs. `previous` stands in for targets whose lookup fails.
-  load: (key: string, previous: Lookup | undefined) => Promise<Lookup>;
+  load: (key: string, previous: Lookup | undefined, manual: boolean) => Promise<Lookup>;
   // Whether the PR/MR is one of the session's targets right now, from the
   // server's own state rather than a lookup that may predate a change.
   isTarget: (sessionID: string, url: string) => boolean;
@@ -91,7 +91,7 @@ export function createStatusService(options: StatusServiceOptions) {
   };
 
   const store = createStatusStore({
-    load: (key) => options.load(key, store.get(key).lookup),
+    load: (key, manual) => options.load(key, store.get(key).lookup, manual),
     onChange: (key) => options.publish(key, store.get(key)),
     onLoad: (key, previous, next) => onLoad(key, previous, next),
     onLoadError: report,
@@ -316,7 +316,7 @@ export function createStatusService(options: StatusServiceOptions) {
             : [],
       };
     },
-    refresh: (key: string) => store.refresh(key),
+    refresh: (key: string, manual = false) => store.refresh(key, manual),
     checkFeedback(url: string, invalidate: (sessionID: string, request: ReviewRequest) => void) {
       if (disposed || feedbackPaused) return;
 
