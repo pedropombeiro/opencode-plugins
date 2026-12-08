@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-session-finder-1.4.0...opencode-session-finder-1.4.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **session-finder:** search session_part rows alongside session_message ([#345](https://github.com/pedropombeiro/opencode-plugins/issues/345)) ([88d8720](https://github.com/pedropombeiro/opencode-plugins/commit/88d87209bed8b21f8369a2b52486e604b8075cae))
+
 ## [1.4.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-session-finder-1.3.0...opencode-session-finder-1.4.0) (2026-12-04)
 
 
