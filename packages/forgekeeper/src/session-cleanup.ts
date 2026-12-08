@@ -24,7 +24,7 @@ import {
   presenceKey,
   type DirectorySession,
 } from './linked-session';
-import type { CleanupReady, Lookup, Snapshot } from './store';
+import type { CleanupReady, IssueTargetStatus, Lookup, Snapshot } from './store';
 import type { Target } from './target';
 import type { WorktreeCleanupCandidate, WorktreeCleanupFailure } from './review-worktree';
 
@@ -1372,6 +1372,22 @@ export async function cleanupSessions(
   };
 }
 
+async function lookupIssues(
+  targets: readonly ParsedTarget[],
+  load: (ref: ReviewRef) => Promise<IssueSnapshot | undefined>,
+  retired = false,
+): Promise<IssueTargetStatus[]> {
+  return Promise.all(
+    targets.map(async ({ url, ref }) => {
+      const issue = await Promise.resolve()
+        .then(() => load(ref))
+        .catch(() => undefined);
+
+      return { url, ...(issue ? { open: issue.open } : {}), ...(retired ? { retired } : {}) };
+    }),
+  );
+}
+
 export async function resolveLookupCleanupReady(
   lookup: Lookup,
   targets: readonly Target[],
@@ -1426,39 +1442,27 @@ export async function resolveLookupCleanupReady(
 
   if (issues.length > 0 && lookup.kind === 'none' && !lookup.explicitTarget) {
     const targetKey = JSON.stringify(issues.map((entry) => refIdentity('issue', entry.ref)).sort());
-    const settled = await Promise.all(
-      issues.map(async ({ ref }) => {
-        try {
-          return await loadIssue(ref);
-        } catch {
-          return undefined;
-        }
-      }),
-    );
-    const complete = settled.every((issue) => issue !== undefined);
+    const settled = await lookupIssues(issues, loadIssue);
+    const complete = settled.every(({ open }) => open !== undefined);
     const issueStates = new Map(
-      issues.flatMap(({ url }, index) => {
-        const issue = settled[index];
-
-        return issue ? [[url, issue.open] as const] : [];
-      }),
+      settled.flatMap(({ url, open }) => (open === undefined ? [] : [[url, open] as const])),
     );
 
-    if (complete && settled.every((issue) => issue?.open === false)) {
+    if (settled.every(({ open }) => open === false)) {
       const cleanupReady: CleanupReady = {
         kind: 'closed-issues',
         reason: issues.length === 1 ? 'Tracked issue closed' : 'All tracked issues closed',
       };
 
       return {
-        lookup: { ...lookup, cleanupReady },
+        lookup: { ...lookup, issues: settled, cleanupReady },
         targetKey,
         complete: true,
         issueStates,
       };
     }
 
-    const next = { ...lookup };
+    const next = { ...lookup, issues: settled };
 
     delete next.cleanupReady;
     return { lookup: next, targetKey, complete, issueStates };
@@ -1525,18 +1529,10 @@ export async function resolveLookupCleanupReady(
       const targetKey = JSON.stringify(
         retiredTargets.issues.map((entry) => refIdentity('issue', entry.ref)).sort(),
       );
-      const settled = await Promise.all(
-        retiredTargets.issues.map(async ({ ref }) => {
-          try {
-            return await loadIssue(ref);
-          } catch {
-            return undefined;
-          }
-        }),
-      );
-      const complete = settled.every((issue) => issue !== undefined);
+      const settled = await lookupIssues(retiredTargets.issues, loadIssue, true);
+      const complete = settled.every(({ open }) => open !== undefined);
 
-      if (complete && settled.every((issue) => issue?.open === false)) {
+      if (settled.every(({ open }) => open === false)) {
         const cleanupReady: CleanupReady = {
           kind: 'closed-issues',
           reason:
@@ -1546,13 +1542,13 @@ export async function resolveLookupCleanupReady(
         };
 
         return {
-          lookup: { ...base, cleanupReady },
+          lookup: { ...base, issues: settled, cleanupReady },
           targetKey,
           complete: true,
         };
       }
 
-      return { lookup: base, targetKey, complete };
+      return { lookup: { ...base, issues: settled }, targetKey, complete };
     }
 
     return { lookup: base, complete: true };

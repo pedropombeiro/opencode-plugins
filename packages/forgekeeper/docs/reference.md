@@ -248,9 +248,11 @@ opens the status dialog. These commands are also available from the command pale
 
 When a session becomes eligible for cleanup, Forgekeeper shows a reminder banner above the
 composer, emits a one-time notice toast, and offers **Clean up session** (`ctrl+d`) in the
-status dialog. Issue-only sessions check their issue status when opened, after a turn ends,
-when targets change, on manual refresh, or when another session observes a state change.
-They don't use the background PR/MR polling timer.
+status dialog. Issue-only sessions check their issues when opened, after a turn ends, when
+targets change, or when another session observes a state change. They do not use the
+background PR/MR polling timer. `/forge-status` and its
+**Refresh** action check each tracked issue and show its state. A manual refresh can retire
+a confirmed closed issue even if the server did not see it open.
 
 ### Desktop app
 

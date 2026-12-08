@@ -369,7 +369,16 @@ export function detailsMessage(
   if (!lookup) {
     lines.push(error ? `Could not look up the ${noun}.` : 'No data yet.');
   } else if (lookup.kind === 'none') {
-    lines.push(`No ${noun} lookup: ${lookup.reason}.`);
+    if (lookup.issues?.length) {
+      for (const { url, open, retired } of lookup.issues) {
+        let state = 'unavailable';
+
+        if (open !== undefined) state = open ? 'open' : 'closed';
+        lines.push(`Issue ${state}${retired ? ' (retired target)' : ''}: ${url}`);
+      }
+    } else {
+      lines.push(`No ${noun} lookup: ${lookup.reason}.`);
+    }
   } else {
     const { repository, sessionTarget, requests } = lookup;
 
