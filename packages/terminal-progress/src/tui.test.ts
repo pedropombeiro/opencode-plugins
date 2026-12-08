@@ -84,6 +84,10 @@ function createMockContext(options: MockContextOptions = {}) {
       if (!tabList.includes(sessionID)) tabList = [...tabList, sessionID];
       runEffects();
     },
+    removeTab(sessionID: string) {
+      tabList = tabList.filter((item) => item !== sessionID);
+      runEffects();
+    },
     setRoute(next: { type: 'home' } | { type: 'session'; sessionID: string }) {
       route = next;
       runEffects();
@@ -426,6 +430,155 @@ describe('setupTerminalProgress', () => {
     });
 
     expect(cleanup).toBeUndefined();
+  });
+
+  test('does not keep stale error or done across turns in other tabs', async () => {
+    const mock = createMockContext({ initialTabs: ['ses_a', 'ses_b'] });
+    const tty = createMockTty();
+    const cleanup = await setupTerminalProgress(mock.context, {
+      env: { TERM_PROGRAM: 'ghostty' },
+      openTty: tty.openTty,
+      runEffect: mock.registerEffect,
+    });
+
+    // ses_b fails while ses_a is running; ses_a succeeding reports done, not stale error
+    mock.emit('session.execution.started', { sessionID: 'ses_a' });
+    mock.emit('session.execution.started', { sessionID: 'ses_b' });
+    mock.emit('session.execution.failed', { sessionID: 'ses_b', error: {} });
+    mock.emit('session.execution.succeeded', { sessionID: 'ses_a' });
+
+    // Later ses_b starts and is interrupted; reports idle, not stale done
+    mock.emit('session.execution.started', { sessionID: 'ses_b' });
+    mock.emit('session.execution.interrupted', { sessionID: 'ses_b' });
+    await flush();
+
+    expect(tty.writes).toEqual([
+      '\x1b]7501;state=working:app=opencode\x1b\\',
+      '\x1b]9;4;3\x07',
+      '\x1b]7501;state=done:app=opencode\x1b\\',
+      '\x1b]9;4;0\x07',
+      '\x1b]7501;state=working:app=opencode\x1b\\',
+      '\x1b]9;4;3\x07',
+      '\x1b]7501;state=idle:app=opencode\x1b\\',
+      '\x1b]9;4;0\x07',
+    ]);
+
+    cleanup!();
+  });
+
+  test('clears blocked state when its tab closes and re-hydrates if reopened', async () => {
+    const mock = createMockContext({
+      initialTabs: ['ses_1'],
+      permissions: {
+        ses_1: [{ id: 'per_1', sessionID: 'ses_1', action: 'bash', resources: ['git push'] }],
+      },
+    });
+    const tty = createMockTty();
+    const cleanup = await setupTerminalProgress(mock.context, {
+      env: { TERM_PROGRAM: 'ghostty' },
+      openTty: tty.openTty,
+      runEffect: mock.registerEffect,
+    });
+
+    const msg = Buffer.from('bash: git push', 'utf8').toString('base64');
+
+    await eventually(() => tty.writes.length >= 2);
+    expect(tty.writes).toEqual([
+      `\x1b]7501;state=blocked:kind=permission:app=opencode:msg=${msg}\x1b\\`,
+      '\x1b]9;4;4;50\x07',
+    ]);
+
+    // Closing the blocked tab clears the terminal state
+    mock.removeTab('ses_1');
+    await eventually(() => tty.writes.length >= 4);
+    expect(tty.writes.slice(2)).toEqual([
+      '\x1b]7501;state=idle:app=opencode\x1b\\',
+      '\x1b]9;4;0\x07',
+    ]);
+
+    // Events for the closed tab are ignored once forgotten
+    mock.emit('session.execution.started', { sessionID: 'ses_1' });
+    await flush();
+    expect(tty.writes).toHaveLength(4);
+
+    // Reopening the tab re-hydrates the still-pending permission
+    mock.addTab('ses_1');
+    await eventually(() => tty.writes.length >= 6);
+    expect(tty.writes.slice(4)).toEqual([
+      `\x1b]7501;state=blocked:kind=permission:app=opencode:msg=${msg}\x1b\\`,
+      '\x1b]9;4;4;50\x07',
+    ]);
+
+    cleanup!();
+  });
+
+  test('falls back to remaining wait detail when the newer wait on one session resolves', async () => {
+    const mock = createMockContext({ initialTabs: ['ses_1'] });
+    const tty = createMockTty();
+    const cleanup = await setupTerminalProgress(mock.context, {
+      env: { TERM_PROGRAM: 'rex' },
+      openTty: tty.openTty,
+      runEffect: mock.registerEffect,
+    });
+
+    mock.emit('session.execution.started', { sessionID: 'ses_1' });
+    mock.emit('permission.asked', {
+      id: 'per_1',
+      sessionID: 'ses_1',
+      action: 'bash',
+      resources: ['git status'],
+    });
+    mock.emit('permission.asked', {
+      id: 'per_2',
+      sessionID: 'ses_1',
+      action: 'bash',
+      resources: ['git diff'],
+    });
+    mock.emit('permission.replied', { sessionID: 'ses_1', requestID: 'per_2' });
+    mock.emit('permission.replied', { sessionID: 'ses_1', requestID: 'per_1' });
+    await flush();
+
+    const firstMsg = Buffer.from('bash: git status', 'utf8').toString('base64');
+    const secondMsg = Buffer.from('bash: git diff', 'utf8').toString('base64');
+
+    expect(tty.writes).toEqual([
+      '\x1b]7501;state=working:app=opencode\x1b\\',
+      `\x1b]7501;state=blocked:kind=permission:app=opencode:msg=${firstMsg}\x1b\\`,
+      `\x1b]7501;state=blocked:kind=permission:app=opencode:msg=${secondMsg}\x1b\\`,
+      `\x1b]7501;state=blocked:kind=permission:app=opencode:msg=${firstMsg}\x1b\\`,
+      '\x1b]7501;state=working:app=opencode\x1b\\',
+    ]);
+
+    cleanup!();
+  });
+
+  test('recovers the event queue after a callback failure', async () => {
+    const mock = createMockContext({ initialTabs: ['ses_1'] });
+    const writes: string[] = [];
+    let shouldThrow = true;
+    const writer: TtyWriter = {
+      write(data) {
+        if (shouldThrow) {
+          shouldThrow = false;
+          throw new Error('transient write failure');
+        }
+
+        writes.push(data);
+      },
+      close() {},
+    };
+    const cleanup = await setupTerminalProgress(mock.context, {
+      env: { TERM_PROGRAM: 'rex' },
+      openTty: () => writer,
+      runEffect: mock.registerEffect,
+    });
+
+    mock.emit('session.execution.started', { sessionID: 'ses_1' });
+    mock.emit('session.execution.succeeded', { sessionID: 'ses_1' });
+    await flush();
+
+    expect(writes).toEqual(['\x1b]7501;state=done:app=opencode\x1b\\']);
+    cleanup!();
   });
 
   test('default export delegates to setupTerminalProgress', async () => {

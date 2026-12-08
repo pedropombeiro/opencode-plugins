@@ -270,4 +270,21 @@ describe('createAgentStateTracker', () => {
       'waiting:ses_1:per_2',
     ]);
   });
+
+  test('forgets tracked state and pending waits so a session can be re-hydrated later', async () => {
+    const { tracker, calls } = record();
+
+    await tracker.handle(busy);
+    await tracker.handle(permissionAsked('per_1'));
+    expect(tracker.tracks(sessionID)).toBe(true);
+    expect(tracker.hasWait(sessionID)).toBe(true);
+
+    tracker.forget(sessionID);
+    expect(tracker.tracks(sessionID)).toBe(false);
+    expect(tracker.hasWait(sessionID)).toBe(false);
+
+    // Replaying the same permission request after forget triggers onWaiting again
+    await tracker.handle(permissionAsked('per_1'));
+    expect(calls.filter((call) => call === 'waiting:ses_1:per_1')).toHaveLength(2);
+  });
 });

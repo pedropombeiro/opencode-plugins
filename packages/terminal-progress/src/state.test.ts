@@ -12,50 +12,118 @@ describe('osc94Code', () => {
 });
 
 describe('createPaneState', () => {
-  test('aggregates multiple sessions by priority blocked > working > error > done > idle', () => {
+  test('retains only active sessions so error and done do not stick across turns', () => {
     const pane = createPaneState();
 
-    expect(pane.current()).toEqual({ state: 'idle' });
-    expect(pane.set('ses_a', { state: 'done' })).toEqual({ state: 'done' });
-    expect(pane.set('ses_b', { state: 'error' })).toEqual({ state: 'error' });
-    expect(pane.set('ses_c', { state: 'working' })).toEqual({ state: 'working' });
-    expect(pane.set('ses_d', { state: 'blocked', kind: 'permission', msg: 'bash: ls' })).toEqual({
-      state: 'blocked',
-      kind: 'permission',
-      msg: 'bash: ls',
-    });
+    expect(pane.activeStatus()).toBeUndefined();
 
-    // Lower-priority updates do not override higher-priority active sessions
-    expect(pane.set('ses_c', { state: 'done' })).toEqual({
-      state: 'blocked',
-      kind: 'permission',
-      msg: 'bash: ls',
-    });
+    // Session B fails while session A is working; A finishing later emits done, not stale error
+    expect(pane.setWorking('ses_a')).toEqual({ state: 'working' });
+    expect(pane.setWorking('ses_b')).toEqual({ state: 'working' });
+    expect(pane.finish('ses_b', { state: 'error' })).toEqual({ state: 'working' });
+    expect(pane.finish('ses_a', { state: 'done' })).toEqual({ state: 'done' });
+    expect(pane.activeStatus()).toBeUndefined();
 
-    // Clearing blocked falls back to error, then done, then idle
-    expect(pane.set('ses_d', { state: 'idle' })).toEqual({ state: 'error' });
-    expect(pane.set('ses_b', { state: 'idle' })).toEqual({ state: 'done' });
-    expect(pane.set('ses_a', { state: 'idle' })).toEqual({ state: 'done' });
-    expect(pane.set('ses_c', { state: 'idle' })).toEqual({ state: 'idle' });
+    // Starting and interrupting a later session emits idle, not stale done
+    expect(pane.setWorking('ses_b')).toEqual({ state: 'working' });
+    expect(pane.finish('ses_b', { state: 'idle' })).toEqual({ state: 'idle' });
+
+    // A single session failing emits error and leaves no active sessions behind
+    expect(pane.setWorking('ses_c')).toEqual({ state: 'working' });
+    expect(pane.finish('ses_c', { state: 'error' })).toEqual({ state: 'error' });
+    expect(pane.activeStatus()).toBeUndefined();
   });
 
-  test('prefers the most recently updated blocked session and falls back when it resolves', () => {
+  test('prioritizes blocked over working and falls back across multiple sessions', () => {
     const pane = createPaneState();
 
-    expect(pane.set('ses_a', { state: 'blocked', kind: 'permission', msg: 'First' })).toEqual({
+    expect(pane.setWorking('ses_a')).toEqual({ state: 'working' });
+    expect(
+      pane.addWait('ses_a', 'per_1', { state: 'blocked', kind: 'permission', msg: 'First' }),
+    ).toEqual({
       state: 'blocked',
       kind: 'permission',
       msg: 'First',
     });
-    expect(pane.set('ses_b', { state: 'blocked', kind: 'question', msg: 'Second' })).toEqual({
+
+    // Sibling starting and finishing does not override blocked
+    expect(pane.setWorking('ses_b')).toEqual({
+      state: 'blocked',
+      kind: 'permission',
+      msg: 'First',
+    });
+    expect(pane.finish('ses_b', { state: 'done' })).toEqual({
+      state: 'blocked',
+      kind: 'permission',
+      msg: 'First',
+    });
+
+    // Most recently blocked session wins and falls back when it resumes working
+    expect(
+      pane.addWait('ses_b', 'frm_2', { state: 'blocked', kind: 'question', msg: 'Second' }),
+    ).toEqual({
       state: 'blocked',
       kind: 'question',
       msg: 'Second',
     });
-    expect(pane.set('ses_b', { state: 'working' })).toEqual({
+    expect(pane.setWorking('ses_b')).toEqual({
       state: 'blocked',
       kind: 'permission',
       msg: 'First',
+    });
+  });
+
+  test('tracks multiple pending waits on one session and falls back when the newest resolves', () => {
+    const pane = createPaneState();
+
+    expect(
+      pane.addWait('ses_a', 'per_1', { state: 'blocked', kind: 'permission', msg: 'First' }),
+    ).toEqual({
+      state: 'blocked',
+      kind: 'permission',
+      msg: 'First',
+    });
+    expect(
+      pane.addWait('ses_a', 'per_2', { state: 'blocked', kind: 'permission', msg: 'Second' }),
+    ).toEqual({
+      state: 'blocked',
+      kind: 'permission',
+      msg: 'Second',
+    });
+
+    // Resolving per_2 first falls back to per_1
+    expect(pane.resolveWait('ses_a', 'per_2')).toEqual({
+      state: 'blocked',
+      kind: 'permission',
+      msg: 'First',
+    });
+
+    // Resolving unknown wait is a no-op
+    expect(pane.resolveWait('ses_a', 'per_missing')).toBeUndefined();
+
+    // Resolving the last wait transitions back to working
+    expect(pane.resolveWait('ses_a', 'per_1')).toEqual({ state: 'working' });
+  });
+
+  test('prunes hidden sessions and clears to idle only when active sessions were removed', () => {
+    const pane = createPaneState();
+
+    // Pruning when empty does not emit anything
+    expect(pane.prune(new Set(['ses_a']))).toEqual({ removed: [], status: undefined });
+
+    pane.addWait('ses_a', 'per_1', { state: 'blocked', kind: 'permission', msg: 'Hidden' });
+    pane.setWorking('ses_b');
+
+    // Removing ses_a falls back to still-visible working session ses_b
+    expect(pane.prune(new Set(['ses_b']))).toEqual({
+      removed: ['ses_a'],
+      status: { state: 'working' },
+    });
+
+    // Removing ses_b leaves no active sessions and reports idle
+    expect(pane.prune(new Set())).toEqual({
+      removed: ['ses_b'],
+      status: { state: 'idle' },
     });
   });
 });

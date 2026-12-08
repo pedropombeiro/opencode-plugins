@@ -277,4 +277,54 @@ describe('createWaitSync', () => {
     await Bun.sleep(80);
     expect(attempts).toBe(1);
   });
+
+  test('skips replay and does not mark synced when a session leaves the view mid-sync', async () => {
+    let releaseFirstSync!: () => void;
+    let syncCalls = 0;
+    const events: OpenCodeEvent[] = [];
+    const seenVisible: string[][] = [];
+    const mock = createMockContext({
+      tabs: ['ses_1'],
+      permissions: {
+        ses_1: [{ id: 'per_1', sessionID: 'ses_1', action: 'bash', resources: ['ls'] }],
+      },
+      permissionSync: async () => {
+        syncCalls += 1;
+        if (syncCalls === 1) {
+          await new Promise<void>((resolve) => {
+            releaseFirstSync = resolve;
+          });
+        }
+      },
+    });
+
+    const sync = createWaitSync({
+      context: mock.context,
+      runEffect: mock.registerEffect,
+      onVisibleChange: (visible) => {
+        seenVisible.push([...visible]);
+      },
+      handle: (event) => {
+        events.push(event);
+      },
+    });
+
+    await eventually(() => syncCalls === 1);
+
+    // Hide ses_1 before the first sync resolves
+    mock.setTabs([]);
+    releaseFirstSync();
+    await Bun.sleep(15);
+
+    expect(events).toEqual([]);
+
+    // Reopening ses_1 must re-sync because the hidden completion was not recorded as synced
+    mock.setTabs(['ses_1']);
+    await eventually(() => events.length === 1);
+    expect(syncCalls).toBe(2);
+    expect(events).toHaveLength(1);
+    expect(seenVisible.at(-1)).toEqual(['ses_1']);
+
+    sync.stop();
+  });
 });

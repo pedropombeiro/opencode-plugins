@@ -10,6 +10,7 @@ export interface WaitSyncOptions {
   handle: (event: OpenCodeEvent) => Promise<void> | void;
   runEffect?: EffectRunner;
   enqueue?: (action: () => Promise<void>) => Promise<void>;
+  onVisibleChange?: (visible: Set<string>) => void;
   baseDelayMs?: number;
   maxDelayMs?: number;
 }
@@ -47,11 +48,21 @@ export function visibleSessions(context: SyncContext): Set<string> {
 }
 
 export function createWaitSync(options: WaitSyncOptions): WaitSync {
-  const { context, handle, runEffect, enqueue, baseDelayMs = 200, maxDelayMs = 2000 } = options;
+  const {
+    context,
+    handle,
+    runEffect,
+    enqueue,
+    onVisibleChange,
+    baseDelayMs = 200,
+    maxDelayMs = 2000,
+  } = options;
   const syncedSessions = new Set<string>();
   const inFlightSyncs = new Set<string>();
   const retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
   let disposed = false;
+
+  const isVisible = (sessionID: string): boolean => visibleSessions(context).has(sessionID);
 
   const syncSession = async (sessionID: string): Promise<boolean> => {
     const permissionApi = context.data.session.permission;
@@ -75,16 +86,16 @@ export function createWaitSync(options: WaitSyncOptions): WaitSync {
     }
 
     const replay = async (): Promise<void> => {
-      if (disposed) return;
+      if (disposed || !isVisible(sessionID)) return;
 
       for (const permission of permissionApi?.list(sessionID) ?? []) {
-        if (disposed) return;
+        if (disposed || !isVisible(sessionID)) return;
 
         await handle({ type: 'permission.asked', data: permission } as OpenCodeEvent);
       }
 
       for (const form of formApi?.list(sessionID) ?? []) {
-        if (disposed) return;
+        if (disposed || !isVisible(sessionID)) return;
 
         await handle({ type: 'form.created', data: { form } } as OpenCodeEvent);
       }
@@ -114,19 +125,17 @@ export function createWaitSync(options: WaitSyncOptions): WaitSync {
       .catch(() => false)
       .then((ok) => {
         inFlightSyncs.delete(sessionID);
-        if (disposed) return;
+        if (disposed || !isVisible(sessionID)) return;
 
         if (ok) {
           syncedSessions.add(sessionID);
           return;
         }
 
-        if (!visibleSessions(context).has(sessionID)) return;
-
         const delay = Math.min(baseDelayMs * 2 ** attempt, maxDelayMs);
         const retry = setTimeout(() => {
           retryTimers.delete(sessionID);
-          if (!disposed && visibleSessions(context).has(sessionID)) {
+          if (!disposed && isVisible(sessionID)) {
             scheduleSync(sessionID, attempt + 1);
           }
         }, delay);
@@ -149,6 +158,8 @@ export function createWaitSync(options: WaitSyncOptions): WaitSync {
         retryTimers.delete(sessionID);
       }
     }
+
+    onVisibleChange?.(current);
 
     for (const sessionID of current) {
       scheduleSync(sessionID);

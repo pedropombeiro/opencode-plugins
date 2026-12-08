@@ -4,6 +4,7 @@ import {
   createAgentStateTracker,
   createViewFilter,
   createWaitSync,
+  visibleSessions,
   type EffectRunner,
 } from '../../_shared/src/index.ts';
 import { detectKitty, isKittyHost, type KittyDeps } from './kitty.ts';
@@ -89,8 +90,14 @@ export async function setupTerminalProgress(
   let pending = Promise.resolve();
 
   const enqueue = (action: () => Promise<void>): Promise<void> => {
-    pending = pending.then(action);
-    return pending;
+    const next = pending.then(action);
+
+    pending = next.catch(() => {});
+    return next;
+  };
+
+  const runQueued = (action: () => Promise<void>): void => {
+    void enqueue(action).catch(() => {});
   };
 
   const clearStateTimer = (): void => {
@@ -130,27 +137,39 @@ export async function setupTerminalProgress(
     }
   };
 
-  const updateSession = (sessionID: string, state: PaneSessionState): void => {
-    emitStatus(pane.set(sessionID, state));
-  };
-
   const tracker = createAgentStateTracker({
-    onWaiting: (sessionID, detail) => updateSession(sessionID, blockedStatus(detail)),
-    onBusy: (sessionID) => updateSession(sessionID, { state: 'working' }),
-    onDone: (sessionID) => updateSession(sessionID, { state: 'done' }),
-    onIdle: (sessionID) => updateSession(sessionID, { state: 'idle' }),
-    onError: (sessionID) => updateSession(sessionID, { state: 'error' }),
+    onWaiting: (sessionID, detail) =>
+      emitStatus(pane.addWait(sessionID, detail.id ?? '', blockedStatus(detail))),
+    onResolved: (sessionID, requestID) => {
+      const next = pane.resolveWait(sessionID, requestID);
+
+      if (next) emitStatus(next);
+    },
+    onBusy: (sessionID) => emitStatus(pane.setWorking(sessionID)),
+    onDone: (sessionID) => emitStatus(pane.finish(sessionID, { state: 'done' })),
+    onIdle: (sessionID) => emitStatus(pane.finish(sessionID, { state: 'idle' })),
+    onError: (sessionID) => emitStatus(pane.finish(sessionID, { state: 'error' })),
   });
 
   const shows = createViewFilter(context, tracker.tracks);
   const stop = context.data.listen(({ details }) => {
-    if (shows(details)) void enqueue(() => tracker.handle(details));
+    if (shows(details)) runQueued(() => tracker.handle(details));
   });
 
   const waitSync = createWaitSync({
     context,
     runEffect: deps.runEffect ?? createEffect,
     enqueue,
+    onVisibleChange: () => {
+      runQueued(async () => {
+        const { removed, status } = pane.prune(visibleSessions(context));
+
+        if (removed.length === 0) return;
+
+        for (const sessionID of removed) tracker.forget(sessionID);
+        if (status) emitStatus(status);
+      });
+    },
     handle: (event) => tracker.handle(event),
     baseDelayMs: deps.syncBaseDelayMs,
     maxDelayMs: deps.syncMaxDelayMs,

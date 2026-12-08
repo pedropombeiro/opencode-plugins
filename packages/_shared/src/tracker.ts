@@ -142,5 +142,10 @@ export function createAgentStateTracker(options: AgentStateOptions) {
     return isActive(sessionID) || hasWait(sessionID);
   }
 
-  return { handle, hasWait, tracks };
+  function forget(sessionID: string): void {
+    clearWaits(sessionID);
+    states.delete(sessionID);
+  }
+
+  return { handle, hasWait, tracks, forget };
 }
