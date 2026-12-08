@@ -87,6 +87,41 @@ describe('createAgentStateTracker', () => {
     expect(calls).toEqual(['busy:ses_1', 'idle:ses_1', 'busy:ses_1', 'idle:ses_1']);
   });
 
+  test('distinguishes execution.succeeded from idle when onDone is provided', async () => {
+    const calls: string[] = [];
+    const tracker = createAgentStateTracker({
+      onBusy: (id) => {
+        calls.push(`busy:${id}`);
+      },
+      onDone: (id) => {
+        calls.push(`done:${id}`);
+      },
+      onIdle: (id) => {
+        calls.push(`idle:${id}`);
+      },
+    });
+
+    await tracker.handle(event('session.execution.started', { sessionID }));
+    await tracker.handle(event('session.execution.succeeded', { sessionID }));
+    await tracker.handle(event('session.idle', { sessionID }));
+    await tracker.handle(idle);
+
+    await tracker.handle(event('session.execution.started', { sessionID }));
+    await tracker.handle(event('session.execution.interrupted', { sessionID }));
+
+    await tracker.handle(busy);
+    await tracker.handle(idle);
+
+    expect(calls).toEqual([
+      'busy:ses_1',
+      'done:ses_1',
+      'busy:ses_1',
+      'idle:ses_1',
+      'busy:ses_1',
+      'idle:ses_1',
+    ]);
+  });
+
   test('treats each step as a busy heartbeat when repeated busy is requested', async () => {
     const calls: string[] = [];
     const tracker = createAgentStateTracker({

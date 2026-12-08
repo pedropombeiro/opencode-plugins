@@ -1,17 +1,33 @@
 # opencode-terminal-progress
 
-An [OpenCode](https://opencode.ai) CLI plugin that shows agent progress in your terminal tab using
-[OSC 9;4](https://iterm2.com/documentation-escape-codes.html) progress reporting.
+An [OpenCode](https://opencode.ai) CLI plugin that reports agent status and tab progress using
+[OSC 7501 (Program Status Protocol)](https://www.superlogical.com/rex/docs/build/program-status) and
+[OSC 9;4](https://iterm2.com/documentation-escape-codes.html).
 
-The recording terminal can't draw OSC 9;4 progress, so the bottom pane decodes the reports the plugin
-writes and draws them as a tab progress bar.
+The recording terminal can't draw OSC 9;4 progress. The bottom pane decodes the plugin reports and
+draws them as a tab progress bar.
 
 ![Demo: the decoded progress state moves from busy to waiting while the agent asks a question, back to busy, and clears when the agent finishes.](https://raw.githubusercontent.com/pedropombeiro/opencode-plugins/main/packages/terminal-progress/images/demo.gif)
 
 Requires OpenCode 2. For OpenCode 1, install the `opencode-v1` dist-tag
 (`npm install opencode-terminal-progress@opencode-v1`).
 
-## Supported terminals
+## Protocols and supported terminals
+
+### OSC 7501 (Program Status)
+
+Outside tmux (when `TMUX` is unset), the plugin always writes OSC 7501 reports directly to
+`/dev/tty`. Terminals without OSC 7501 support ignore unknown OSC sequences. Status reporting works
+automatically in [Rex](https://www.superlogical.com/rex/), [herdr.dev](https://herdr.dev)
+(`herdr-core`), and future implementing terminals without an allowlist.
+
+Inside tmux (when `TMUX` is set), the plugin does not write OSC 7501 via DCS passthrough. Multiple
+tmux panes sharing one outer terminal would overwrite each other's root OSC 7501 record. Use
+`opencode-tmux-indicator` for tmux window state.
+
+### OSC 9;4 (Tab Progress)
+
+The plugin writes OSC 9;4 progress reports on detected supporting hosts:
 
 | Terminal                                                  | Detection                                                   |
 | --------------------------------------------------------- | ----------------------------------------------------------- |
@@ -21,27 +37,35 @@ Requires OpenCode 2. For OpenCode 1, install the `opencode-v1` dist-tag
 | [WezTerm](https://wezfurlong.org/wezterm/)                | `TERM_PROGRAM=WezTerm`, `WEZTERM_EXECUTABLE`                |
 | [Windows Terminal](https://github.com/microsoft/terminal) | `WT_SESSION`                                                |
 
-The plugin automatically detects which terminal is in use and becomes a no-op if none of the above
-are found. tmux passthrough is handled transparently when `$TMUX` is set.
+The plugin skips OSC 9;4 when `HC_TERMINAL_ID` is set (`herdr-core` sets `TERM_PROGRAM=ghostty` and
+uses OSC 7501 for status). Inside tmux, OSC 9;4 uses DCS passthrough when the outer terminal is one
+of the hosts above, and becomes a no-op otherwise.
 
-kitty is supported on **0.47+**: kitty draws an in-window progress bar since 0.47 (see the
-`progress_bar` option in `kitty.conf`), while 0.39-0.46 only showed a percentage in the tab title
-and earlier versions treated OSC 9;4 as notifications. kitty does not set `TERM_PROGRAM`, so it is
-detected via `KITTY_WINDOW_ID` (also inside tmux), unless another terminal nested in kitty has set
-`TERM_PROGRAM`. The plugin stays inactive unless it can confirm the version is at least 0.47 by
-running `kitty --version` on the running emulator (`/proc/<KITTY_PID>/exe`, Linux) or on the binary
+kitty is supported on **0.47+**. Version 0.47 and newer draw an in-window progress bar (see
+`progress_bar` in `kitty.conf`). Versions 0.39-0.46 only showed a percentage in the tab title, and
+earlier versions treated OSC 9;4 as notifications. The kitty terminal does not set `TERM_PROGRAM`,
+so the plugin detects it via `KITTY_WINDOW_ID` (also inside tmux), unless a nested terminal sets
+`TERM_PROGRAM`. The plugin stays inactive for OSC 9;4 unless it confirms version 0.47 or newer. It
+checks the version by running `kitty --version` on `/proc/<KITTY_PID>/exe` (Linux) or on the binary
 in `KITTY_INSTALLATION_DIR` (Linux and macOS).
 
-Set `OPENCODE_TERMINAL_PROGRESS=0` (or `false`/`no`) to disable progress reporting.
+Set `OPENCODE_TERMINAL_PROGRESS=0` (or `false`/`no`) to disable all reporting.
 
-## Progress states
+## State mapping
 
-| Agent state       | Progress indicator |
-| ----------------- | ------------------ |
-| Busy              | Indeterminate      |
-| Idle              | Cleared            |
-| Error             | Error (red)        |
-| Waiting for input | Paused at 50%      |
+When multiple visible sessions exist in one OpenCode TUI, the plugin aggregates their states by
+priority: `blocked` > `working` > `error` > `done` > `idle`. Attaching to or switching to a session
+that already has a pending permission or form reports `blocked` immediately.
+
+| Agent state        | OSC 7501 report                                             | OSC 9;4 indicator |
+| ------------------ | ----------------------------------------------------------- | ----------------- |
+| Working            | `state=working:app=opencode`                                | Indeterminate     |
+| Waiting permission | `state=blocked:kind=permission:app=opencode[:msg=<base64>]` | Paused at 50%     |
+| Waiting question   | `state=blocked:kind=question:app=opencode[:msg=<base64>]`   | Paused at 50%     |
+| Finished turn      | `state=done:app=opencode`                                   | Cleared           |
+| Error              | `state=error:app=opencode`                                  | Error (red)       |
+| Interrupted / idle | `state=idle:app=opencode`                                   | Cleared           |
+| Exit / disposal    | `state=clear`                                               | Cleared           |
 
 ## Installation
 

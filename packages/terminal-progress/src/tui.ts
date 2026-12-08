@@ -1,15 +1,38 @@
-import { closeSync, openSync, writeSync } from 'node:fs';
 import type { Plugin } from '@opencode/plugin/tui';
-import { createAgentStateTracker, createViewFilter } from '../../_shared/src/index.ts';
-import { detectKitty, isKittyHost } from './kitty.ts';
+import { createEffect } from 'solid-js';
+import {
+  createAgentStateTracker,
+  createViewFilter,
+  createWaitSync,
+  type EffectRunner,
+} from '../../_shared/src/index.ts';
+import { detectKitty, isKittyHost, type KittyDeps } from './kitty.ts';
+import { createOscTransport, openTtyWriter, type TtyWriter } from './osc.ts';
+import { blockedStatus, formatOsc7501Pairs } from './osc7501.ts';
+import { createPaneState, osc94Code, type PaneSessionState } from './state.ts';
 
-type Terminal = 'iterm2' | 'wezterm' | 'windows-terminal' | 'ghostty' | 'kitty';
+export type Terminal = 'iterm2' | 'wezterm' | 'windows-terminal' | 'ghostty' | 'kitty';
 
-async function detectTerminal(): Promise<Terminal | undefined> {
-  const env = process.env;
+export interface TerminalProgressDeps {
+  env?: Record<string, string | undefined>;
+  kittyDeps?: KittyDeps;
+  openTty?: () => TtyWriter | undefined;
+  runEffect?: EffectRunner;
+  kittyKeepaliveMs?: number;
+  syncBaseDelayMs?: number;
+  syncMaxDelayMs?: number;
+}
+
+export async function detectTerminal(
+  env: Record<string, string | undefined> = process.env,
+  kittyDeps?: KittyDeps,
+): Promise<Terminal | undefined> {
+  if (env['HC_TERMINAL_ID']) {
+    return undefined;
+  }
 
   if (isKittyHost(env)) {
-    return (await detectKitty(env)) ? 'kitty' : undefined;
+    return (await detectKitty(env, kittyDeps)) ? 'kitty' : undefined;
   }
 
   if (env['TERM_PROGRAM'] === 'ghostty') {
@@ -35,98 +58,116 @@ async function detectTerminal(): Promise<Terminal | undefined> {
   return undefined;
 }
 
-interface Osc {
-  write(payload: string): void;
-  close(): void;
-}
+export async function setupTerminalProgress(
+  context: Plugin.Context,
+  deps: TerminalProgressDeps = {},
+) {
+  const env = deps.env ?? process.env;
+  const progressEnv = env['OPENCODE_TERMINAL_PROGRESS'];
 
-function createOsc(): Osc | undefined {
-  const inTmux = !!process.env['TMUX'];
-  let fd: number;
+  if (progressEnv && /^(0|false|no)$/i.test(progressEnv)) return;
 
-  try {
-    fd = openSync('/dev/tty', 'w');
-  } catch {
-    return undefined;
-  }
+  const inTmux = Boolean(env['TMUX']);
+  const terminal = await detectTerminal(env, deps.kittyDeps);
+  const emitOsc94 = terminal !== undefined;
+  const emitOsc7501 = !inTmux;
 
-  return {
-    write(payload) {
-      const esc = inTmux ? `\x1bPtmux;\x1b\x1b]${payload}\x07\x1b\\` : `\x1b]${payload}\x07`;
+  if (!emitOsc94 && !emitOsc7501) return;
 
-      try {
-        writeSync(fd, esc);
-      } catch {
-        // Ignore TTY write errors if the terminal closed
+  const writer = (deps.openTty ?? openTtyWriter)();
+
+  if (!writer) return;
+
+  const osc = createOscTransport(writer, { inTmux });
+  const isKitty = terminal === 'kitty';
+  const kittyKeepaliveMs = deps.kittyKeepaliveMs ?? 30_000;
+  const pane = createPaneState();
+  let stateTimer: ReturnType<typeof setInterval> | undefined;
+  let lastOsc7501: string | undefined;
+  let lastOsc94: string | undefined;
+  let disposed = false;
+  let pending = Promise.resolve();
+
+  const enqueue = (action: () => Promise<void>): Promise<void> => {
+    pending = pending.then(action);
+    return pending;
+  };
+
+  const clearStateTimer = (): void => {
+    if (stateTimer) {
+      clearInterval(stateTimer);
+      stateTimer = undefined;
+    }
+  };
+
+  const emitStatus = (status: PaneSessionState): void => {
+    if (disposed) return;
+
+    if (emitOsc7501) {
+      const pairs = formatOsc7501Pairs(status);
+
+      if (pairs !== lastOsc7501) {
+        lastOsc7501 = pairs;
+        osc.writeOsc7501(pairs);
       }
-    },
-    close() {
-      try {
-        closeSync(fd);
-      } catch {
-        // Ignore close errors if the descriptor is already closed
+    }
+
+    if (emitOsc94) {
+      const code = osc94Code(status.state);
+
+      if (code !== lastOsc94) {
+        lastOsc94 = code;
+        clearStateTimer();
+        osc.writeOsc94(code);
+        // kitty clears any progress ~60 s after the last OSC 9;4 report, so while a
+        // state is active we re-report it periodically to keep the indicator alive.
+        // Other terminals keep the progress state until told otherwise.
+        if (isKitty && code !== '0') {
+          stateTimer = setInterval(() => osc.writeOsc94(code), kittyKeepaliveMs);
+          stateTimer.unref();
+        }
       }
-    },
+    }
+  };
+
+  const updateSession = (sessionID: string, state: PaneSessionState): void => {
+    emitStatus(pane.set(sessionID, state));
+  };
+
+  const tracker = createAgentStateTracker({
+    onWaiting: (sessionID, detail) => updateSession(sessionID, blockedStatus(detail)),
+    onBusy: (sessionID) => updateSession(sessionID, { state: 'working' }),
+    onDone: (sessionID) => updateSession(sessionID, { state: 'done' }),
+    onIdle: (sessionID) => updateSession(sessionID, { state: 'idle' }),
+    onError: (sessionID) => updateSession(sessionID, { state: 'error' }),
+  });
+
+  const shows = createViewFilter(context, tracker.tracks);
+  const stop = context.data.listen(({ details }) => {
+    if (shows(details)) void enqueue(() => tracker.handle(details));
+  });
+
+  const waitSync = createWaitSync({
+    context,
+    runEffect: deps.runEffect ?? createEffect,
+    enqueue,
+    handle: (event) => tracker.handle(event),
+    baseDelayMs: deps.syncBaseDelayMs,
+    maxDelayMs: deps.syncMaxDelayMs,
+  });
+
+  return () => {
+    disposed = true;
+    stop();
+    waitSync.stop();
+    clearStateTimer();
+    if (emitOsc94) osc.writeOsc94('0');
+    if (emitOsc7501) osc.writeOsc7501(formatOsc7501Pairs({ state: 'clear' }));
+    osc.close();
   };
 }
 
 export default {
   id: 'opencode-terminal-progress',
-  async setup(context) {
-    const progressEnv = process.env['OPENCODE_TERMINAL_PROGRESS'];
-
-    if (progressEnv && /^(0|false|no)$/i.test(progressEnv)) return;
-
-    const terminal = await detectTerminal();
-
-    if (!terminal) return;
-
-    const osc = createOsc();
-
-    if (!osc) return;
-
-    const progress = (code: string): void => osc.write(`9;4;${code}`);
-    const isKitty = terminal === 'kitty';
-
-    let stateTimer: ReturnType<typeof setInterval> | undefined;
-    const clearStateTimer = (): void => {
-      if (stateTimer) {
-        clearInterval(stateTimer);
-        stateTimer = undefined;
-      }
-    };
-
-    const setState = (code: string): void => {
-      clearStateTimer();
-      progress(code);
-      // kitty clears any progress ~60 s after the last OSC 9;4 report, so while a
-      // state is active we re-report it periodically to keep the indicator alive.
-      // Other terminals keep the progress state until told otherwise.
-      if (isKitty) {
-        stateTimer = setInterval(() => progress(code), 30_000);
-      }
-    };
-
-    const tracker = createAgentStateTracker({
-      onWaiting: () => setState('4;50'),
-      onBusy: () => setState('3'),
-      onIdle: () => {
-        clearStateTimer();
-        progress('0');
-      },
-      onError: () => setState('2'),
-    });
-
-    const shows = createViewFilter(context, tracker.tracks);
-    const stop = context.data.listen(({ details }) => {
-      if (shows(details)) void tracker.handle(details);
-    });
-
-    return () => {
-      stop();
-      clearStateTimer();
-      progress('0');
-      osc.close();
-    };
-  },
+  setup: (context) => setupTerminalProgress(context),
 } satisfies Plugin.Definition;

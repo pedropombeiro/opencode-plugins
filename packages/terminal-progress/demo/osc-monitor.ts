@@ -1,5 +1,6 @@
-// Draws the OSC 9;4 progress reports found in a `script` log the way a terminal tab would, because
-// the xterm.js terminal that VHS records doesn't render them. Usage: bun osc-monitor.ts <log>
+// Draws the OSC 9;4 and OSC 7501 reports found in a `script` log the way a terminal tab would,
+// because the xterm.js terminal that VHS records doesn't render them.
+// Usage: bun osc-monitor.ts <log>
 import { openSync, readSync } from 'node:fs';
 
 const log = process.argv[2];
@@ -13,11 +14,47 @@ const STATES: Record<string, State> = {
   '3': { code: '3', label: 'busy: indeterminate', color: '36' },
   '4': { code: '4', label: 'waiting for input: paused at 50%', color: '33' },
 };
+const OSC7501_CODE: Record<string, string> = {
+  working: '3',
+  blocked: '4',
+  error: '2',
+  done: '0',
+  idle: '0',
+  clear: '0',
+};
 const WIDTH = 24;
 
 let state: State = STATES['0']!;
+let lastOsc7501 = '';
 let tick = 0;
 const history: string[] = [];
+
+function parseOsc7501(pairs: string): { state?: string; kind?: string; msg?: string } {
+  const result: { state?: string; kind?: string; msg?: string } = {};
+
+  for (const pair of pairs.split(':')) {
+    const eq = pair.indexOf('=');
+
+    if (eq === -1) continue;
+
+    const key = pair.slice(0, eq);
+    const value = pair.slice(eq + 1);
+
+    switch (key) {
+      case 'state':
+        result.state = value;
+        break;
+      case 'kind':
+        result.kind = value;
+        break;
+      case 'msg':
+        result.msg = Buffer.from(value, 'base64').toString('utf8');
+        break;
+    }
+  }
+
+  return result;
+}
 
 function bar(): string {
   switch (state.code) {
@@ -69,7 +106,24 @@ setInterval(() => {
     history.push(`${time}  ESC]9;4;${match[1]}${match[2] ? `;${match[2]}` : ''}  ${next.label}`);
   }
 
-  pending = pending.slice(-32);
+  for (const match of pending.matchAll(/\]7501;([A-Za-z0-9_.,+/=:-]+)/g)) {
+    const pairs = match[1]!;
+
+    if (pairs === lastOsc7501) continue;
+    lastOsc7501 = pairs;
+    const parsed = parseOsc7501(pairs);
+    const code = parsed.state ? OSC7501_CODE[parsed.state] : undefined;
+    const next = code ? STATES[code] : undefined;
+
+    if (!next) continue;
+    state = next;
+    const time = new Date().toTimeString().slice(0, 8);
+    const suffix = [parsed.kind, parsed.msg].filter(Boolean).join(': ');
+
+    history.push(`${time}  ESC]7501;state=${parsed.state}${suffix ? `  ${suffix}` : ''}`);
+  }
+
+  pending = pending.slice(-512);
   tick += 1;
   render();
 }, 80);

@@ -1,0 +1,445 @@
+import { describe, expect, test } from 'bun:test';
+import type { Plugin } from '@opencode/plugin/tui';
+import type { OpenCodeEvent } from '../../_shared/src/index.ts';
+import type { KittyDeps } from './kitty.ts';
+import type { TtyWriter } from './osc.ts';
+import plugin, { detectTerminal, setupTerminalProgress } from './tui.ts';
+
+type Listener = (input: { details: OpenCodeEvent }) => void;
+
+async function flush(): Promise<void> {
+  await Bun.sleep(5);
+}
+
+async function eventually(check: () => boolean): Promise<void> {
+  for (let attempt = 0; attempt < 50 && !check(); attempt += 1) {
+    await Bun.sleep(5);
+  }
+}
+
+interface MockContextOptions {
+  route?: { type: 'home' } | { type: 'session'; sessionID: string };
+  initialTabs?: string[];
+  permissions?: Record<string, Record<string, unknown>[]>;
+  forms?: Record<string, Record<string, unknown>[]>;
+}
+
+function createMockContext(options: MockContextOptions = {}) {
+  let route = options.route ?? { type: 'home' };
+  let tabList = [...(options.initialTabs ?? [])];
+  const listeners = new Set<Listener>();
+  const effects = new Set<() => void>();
+  const runEffects = () => {
+    for (const effect of effects) effect();
+  };
+
+  const registerEffect = (fn: () => void) => {
+    effects.add(fn);
+    fn();
+  };
+
+  const context = {
+    data: {
+      listen: (listener: Listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      session: {
+        root: (sessionID: string) => sessionID,
+        family: (rootID: string) => [rootID],
+        permission: {
+          list: (sessionID: string) => options.permissions?.[sessionID] ?? [],
+          sync: async () => {},
+        },
+        form: {
+          list: (sessionID: string) => options.forms?.[sessionID] ?? [],
+          sync: async () => {},
+        },
+      },
+    },
+    ui: {
+      tabs: {
+        enabled: () => true,
+        list: () => tabList.map((sessionID) => ({ sessionID })),
+      },
+      router: {
+        current: () => route,
+      },
+      slot: (claim: { render: () => unknown }) => {
+        claim.render();
+        return () => effects.clear();
+      },
+    },
+  } as unknown as Plugin.Context;
+
+  return {
+    context,
+    registerEffect,
+    emit(type: string, data: Record<string, unknown>) {
+      for (const listener of listeners) {
+        listener({ details: { type, data } as OpenCodeEvent });
+      }
+    },
+    addTab(sessionID: string) {
+      if (!tabList.includes(sessionID)) tabList = [...tabList, sessionID];
+      runEffects();
+    },
+    setRoute(next: { type: 'home' } | { type: 'session'; sessionID: string }) {
+      route = next;
+      runEffects();
+    },
+  };
+}
+
+function createMockTty() {
+  const writes: string[] = [];
+  let closed = false;
+  const writer: TtyWriter = {
+    write(data) {
+      writes.push(data);
+    },
+    close() {
+      closed = true;
+    },
+  };
+
+  return {
+    writer,
+    writes,
+    isClosed: () => closed,
+    openTty: () => writer,
+  };
+}
+
+const kittyOkDeps: KittyDeps = {
+  readlink: () => {
+    throw new Error('ENOENT');
+  },
+  version: async () => 'kitty 0.49.0 created by Kovid Goyal\n',
+};
+
+const kittyOldDeps: KittyDeps = {
+  readlink: () => {
+    throw new Error('ENOENT');
+  },
+  version: async () => 'kitty 0.45.0 created by Kovid Goyal\n',
+};
+
+describe('detectTerminal', () => {
+  test('detects supported OSC 9;4 terminals and skips herdr-core', async () => {
+    expect(await detectTerminal({ TERM_PROGRAM: 'ghostty' })).toBe('ghostty');
+    expect(await detectTerminal({ TERM_PROGRAM: 'ghostty', HC_TERMINAL_ID: 't1' })).toBeUndefined();
+    expect(await detectTerminal({ TERM_PROGRAM: 'iTerm.app' })).toBe('iterm2');
+    expect(await detectTerminal({ LC_TERMINAL: 'iTerm2' })).toBe('iterm2');
+    expect(await detectTerminal({ ITERM_SESSION_ID: 'w0t0p0:123' })).toBe('iterm2');
+    expect(await detectTerminal({ TERM_PROGRAM: 'WezTerm' })).toBe('wezterm');
+    expect(await detectTerminal({ WEZTERM_EXECUTABLE: '/usr/bin/wezterm' })).toBe('wezterm');
+    expect(await detectTerminal({ WT_SESSION: 'abc' })).toBe('windows-terminal');
+    expect(
+      await detectTerminal({ TERM_PROGRAM: 'kitty', TERM_PROGRAM_VERSION: '0.47.0' }, kittyOkDeps),
+    ).toBe('kitty');
+    expect(
+      await detectTerminal({ KITTY_WINDOW_ID: '1', KITTY_INSTALLATION_DIR: '/x' }, kittyOldDeps),
+    ).toBeUndefined();
+    expect(await detectTerminal({ TERM_PROGRAM: 'rex' })).toBeUndefined();
+  });
+});
+
+describe('setupTerminalProgress', () => {
+  test('emits OSC 7501 only in an unknown terminal outside tmux', async () => {
+    const mock = createMockContext({ initialTabs: ['ses_1'] });
+    const tty = createMockTty();
+    const cleanup = await setupTerminalProgress(mock.context, {
+      env: { TERM_PROGRAM: 'rex' },
+      openTty: tty.openTty,
+      runEffect: mock.registerEffect,
+    });
+
+    expect(cleanup).toBeDefined();
+
+    mock.emit('session.execution.started', { sessionID: 'ses_1' });
+    mock.emit('permission.asked', {
+      id: 'per_1',
+      sessionID: 'ses_1',
+      action: 'bash',
+      resources: ['git status'],
+    });
+    mock.emit('permission.replied', { sessionID: 'ses_1', requestID: 'per_1' });
+    mock.emit('session.execution.succeeded', { sessionID: 'ses_1' });
+    mock.emit('session.idle', { sessionID: 'ses_1' });
+    mock.emit('session.execution.started', { sessionID: 'ses_1' });
+    mock.emit('session.execution.failed', { sessionID: 'ses_1', error: {} });
+    mock.emit('session.execution.started', { sessionID: 'ses_1' });
+    mock.emit('session.execution.interrupted', { sessionID: 'ses_1' });
+    await flush();
+
+    const expectedMsg = Buffer.from('bash: git status', 'utf8').toString('base64');
+
+    expect(tty.writes).toEqual([
+      '\x1b]7501;state=working:app=opencode\x1b\\',
+      `\x1b]7501;state=blocked:kind=permission:app=opencode:msg=${expectedMsg}\x1b\\`,
+      '\x1b]7501;state=working:app=opencode\x1b\\',
+      '\x1b]7501;state=done:app=opencode\x1b\\',
+      '\x1b]7501;state=working:app=opencode\x1b\\',
+      '\x1b]7501;state=error:app=opencode\x1b\\',
+      '\x1b]7501;state=working:app=opencode\x1b\\',
+      '\x1b]7501;state=idle:app=opencode\x1b\\',
+    ]);
+
+    cleanup!();
+    expect(tty.writes.at(-1)).toBe('\x1b]7501;state=clear\x1b\\');
+    expect(tty.isClosed()).toBe(true);
+  });
+
+  test('skips OSC 9;4 in herdr-core when HC_TERMINAL_ID is set alongside TERM_PROGRAM=ghostty', async () => {
+    const mock = createMockContext({ initialTabs: ['ses_1'] });
+    const tty = createMockTty();
+    const cleanup = await setupTerminalProgress(mock.context, {
+      env: { TERM_PROGRAM: 'ghostty', HC_TERMINAL_ID: 't1' },
+      openTty: tty.openTty,
+      runEffect: mock.registerEffect,
+    });
+
+    mock.emit('session.execution.started', { sessionID: 'ses_1' });
+    mock.emit('session.execution.succeeded', { sessionID: 'ses_1' });
+    await flush();
+    cleanup!();
+
+    expect(tty.writes).toEqual([
+      '\x1b]7501;state=working:app=opencode\x1b\\',
+      '\x1b]7501;state=done:app=opencode\x1b\\',
+      '\x1b]7501;state=clear\x1b\\',
+    ]);
+  });
+
+  test.each([
+    ['iTerm2', { TERM_PROGRAM: 'iTerm.app' }],
+    ['Ghostty', { TERM_PROGRAM: 'ghostty' }],
+    ['kitty', { TERM_PROGRAM: 'kitty', TERM_PROGRAM_VERSION: '0.49.0' }],
+    ['WezTerm', { TERM_PROGRAM: 'WezTerm' }],
+    ['Windows Terminal', { WT_SESSION: 'win-1' }],
+  ])('emits both OSC 7501 and OSC 9;4 in %s outside tmux', async (_name, env) => {
+    const mock = createMockContext({ initialTabs: ['ses_1'] });
+    const tty = createMockTty();
+    const cleanup = await setupTerminalProgress(mock.context, {
+      env,
+      kittyDeps: kittyOkDeps,
+      openTty: tty.openTty,
+      runEffect: mock.registerEffect,
+    });
+
+    mock.emit('session.execution.started', { sessionID: 'ses_1' });
+    mock.emit('session.execution.succeeded', { sessionID: 'ses_1' });
+    await flush();
+    cleanup!();
+
+    expect(tty.writes).toEqual([
+      '\x1b]7501;state=working:app=opencode\x1b\\',
+      '\x1b]9;4;3\x07',
+      '\x1b]7501;state=done:app=opencode\x1b\\',
+      '\x1b]9;4;0\x07',
+      '\x1b]9;4;0\x07',
+      '\x1b]7501;state=clear\x1b\\',
+    ]);
+  });
+
+  test('emits only tmux-wrapped OSC 9;4 inside tmux and never emits OSC 7501', async () => {
+    const mock = createMockContext({ initialTabs: ['ses_1'] });
+    const tty = createMockTty();
+    const cleanup = await setupTerminalProgress(mock.context, {
+      env: { TMUX: '/tmp/tmux-1000/default,1,0', TERM_PROGRAM: 'iTerm.app' },
+      openTty: tty.openTty,
+      runEffect: mock.registerEffect,
+    });
+
+    mock.emit('session.execution.started', { sessionID: 'ses_1' });
+    mock.emit('permission.asked', {
+      id: 'per_1',
+      sessionID: 'ses_1',
+      action: 'bash',
+      resources: ['ls'],
+    });
+    mock.emit('session.execution.succeeded', { sessionID: 'ses_1' });
+    await flush();
+    cleanup!();
+
+    expect(tty.writes).toEqual([
+      '\x1bPtmux;\x1b\x1b]9;4;3\x07\x1b\\',
+      '\x1bPtmux;\x1b\x1b]9;4;4;50\x07\x1b\\',
+      '\x1bPtmux;\x1b\x1b]9;4;0\x07\x1b\\',
+      '\x1bPtmux;\x1b\x1b]9;4;0\x07\x1b\\',
+    ]);
+    expect(tty.writes.some((entry) => entry.includes('7501'))).toBe(false);
+  });
+
+  test('is a no-op inside tmux when the outer terminal does not support OSC 9;4', async () => {
+    const mock = createMockContext({ initialTabs: ['ses_1'] });
+    let opened = false;
+    const cleanup = await setupTerminalProgress(mock.context, {
+      env: { TMUX: '/tmp/tmux-1000/default,1,0', TERM_PROGRAM: 'Apple_Terminal' },
+      openTty: () => {
+        opened = true;
+        return undefined;
+      },
+      runEffect: mock.registerEffect,
+    });
+
+    expect(cleanup).toBeUndefined();
+    expect(opened).toBe(false);
+  });
+
+  test('aggregates multiple visible sessions by priority and deduplicates consecutive payloads', async () => {
+    const mock = createMockContext({ initialTabs: ['ses_a', 'ses_b'] });
+    const tty = createMockTty();
+    const cleanup = await setupTerminalProgress(mock.context, {
+      env: { TERM_PROGRAM: 'ghostty' },
+      openTty: tty.openTty,
+      runEffect: mock.registerEffect,
+    });
+
+    mock.emit('session.execution.started', { sessionID: 'ses_a' });
+    mock.emit('permission.asked', {
+      id: 'per_a',
+      sessionID: 'ses_a',
+      action: 'bash',
+      resources: ['rm -rf build'],
+    });
+
+    // Sibling session starting and finishing must not clobber ses_a's blocked state
+    mock.emit('session.execution.started', { sessionID: 'ses_b' });
+    mock.emit('session.execution.succeeded', { sessionID: 'ses_b' });
+    await flush();
+
+    const blockedMsg = Buffer.from('bash: rm -rf build', 'utf8').toString('base64');
+
+    expect(tty.writes).toEqual([
+      '\x1b]7501;state=working:app=opencode\x1b\\',
+      '\x1b]9;4;3\x07',
+      `\x1b]7501;state=blocked:kind=permission:app=opencode:msg=${blockedMsg}\x1b\\`,
+      '\x1b]9;4;4;50\x07',
+    ]);
+
+    // Resolving ses_a transitions back to working, then done
+    mock.emit('permission.replied', { sessionID: 'ses_a', requestID: 'per_a' });
+    mock.emit('session.execution.succeeded', { sessionID: 'ses_a' });
+    await flush();
+
+    expect(tty.writes.slice(4)).toEqual([
+      '\x1b]7501;state=working:app=opencode\x1b\\',
+      '\x1b]9;4;3\x07',
+      '\x1b]7501;state=done:app=opencode\x1b\\',
+      '\x1b]9;4;0\x07',
+    ]);
+
+    // Unrelated session not in tabs or route is ignored
+    mock.emit('session.execution.started', { sessionID: 'ses_hidden' });
+    await flush();
+    expect(tty.writes).toHaveLength(8);
+
+    cleanup!();
+  });
+
+  test('hydrates pre-existing permissions on attach and forms on tab switch', async () => {
+    const mock = createMockContext({
+      initialTabs: ['ses_1'],
+      permissions: {
+        ses_1: [{ id: 'per_1', sessionID: 'ses_1', action: 'bash', resources: ['git diff'] }],
+      },
+      forms: {
+        ses_2: [{ id: 'frm_2', sessionID: 'ses_2', title: 'Choose branch', fields: [] }],
+      },
+    });
+    const tty = createMockTty();
+    const cleanup = await setupTerminalProgress(mock.context, {
+      env: { TERM_PROGRAM: 'ghostty' },
+      openTty: tty.openTty,
+      runEffect: mock.registerEffect,
+    });
+
+    const permMsg = Buffer.from('bash: git diff', 'utf8').toString('base64');
+
+    await eventually(() => tty.writes.length >= 2);
+    expect(tty.writes).toEqual([
+      `\x1b]7501;state=blocked:kind=permission:app=opencode:msg=${permMsg}\x1b\\`,
+      '\x1b]9;4;4;50\x07',
+    ]);
+
+    // Opening a tab with a pending form emits the updated OSC 7501 message without duplicating OSC 9;4;4;50
+    mock.addTab('ses_2');
+    const formMsg = Buffer.from('Choose branch', 'utf8').toString('base64');
+
+    await eventually(() => tty.writes.length >= 3);
+    expect(tty.writes[2]).toBe(
+      `\x1b]7501;state=blocked:kind=question:app=opencode:msg=${formMsg}\x1b\\`,
+    );
+    expect(tty.writes).toHaveLength(3);
+
+    cleanup!();
+  });
+
+  test('re-reports OSC 9;4 periodically in kitty without re-sending OSC 7501 and stops on disposal', async () => {
+    const mock = createMockContext({ initialTabs: ['ses_1'] });
+    const tty = createMockTty();
+    const cleanup = await setupTerminalProgress(mock.context, {
+      env: { TERM_PROGRAM: 'kitty', TERM_PROGRAM_VERSION: '0.49.0' },
+      openTty: tty.openTty,
+      runEffect: mock.registerEffect,
+      kittyKeepaliveMs: 15,
+    });
+
+    mock.emit('session.execution.started', { sessionID: 'ses_1' });
+    await eventually(() => tty.writes.filter((entry) => entry === '\x1b]9;4;3\x07').length >= 3);
+
+    expect(tty.writes.filter((entry) => entry.includes('7501'))).toHaveLength(1);
+    cleanup!();
+
+    const countAfterCleanup = tty.writes.length;
+
+    await Bun.sleep(40);
+    expect(tty.writes).toHaveLength(countAfterCleanup);
+  });
+
+  test('disables everything when OPENCODE_TERMINAL_PROGRESS is 0, false, or no', async () => {
+    for (const value of ['0', 'false', 'NO']) {
+      const mock = createMockContext({ initialTabs: ['ses_1'] });
+      let opened = false;
+      const cleanup = await setupTerminalProgress(mock.context, {
+        env: { OPENCODE_TERMINAL_PROGRESS: value, TERM_PROGRAM: 'ghostty' },
+        openTty: () => {
+          opened = true;
+          return undefined;
+        },
+        runEffect: mock.registerEffect,
+      });
+
+      expect(cleanup).toBeUndefined();
+      expect(opened).toBe(false);
+    }
+  });
+
+  test('returns undefined when opening TTY fails', async () => {
+    const mock = createMockContext({ initialTabs: ['ses_1'] });
+    const cleanup = await setupTerminalProgress(mock.context, {
+      env: { TERM_PROGRAM: 'ghostty' },
+      openTty: () => undefined,
+      runEffect: mock.registerEffect,
+    });
+
+    expect(cleanup).toBeUndefined();
+  });
+
+  test('default export delegates to setupTerminalProgress', async () => {
+    const previous = process.env['OPENCODE_TERMINAL_PROGRESS'];
+
+    process.env['OPENCODE_TERMINAL_PROGRESS'] = '0';
+    try {
+      const mock = createMockContext();
+
+      expect(plugin.id).toBe('opencode-terminal-progress');
+      expect(await plugin.setup(mock.context)).toBeUndefined();
+    } finally {
+      if (previous === undefined) delete process.env['OPENCODE_TERMINAL_PROGRESS'];
+      else process.env['OPENCODE_TERMINAL_PROGRESS'] = previous;
+    }
+  });
+});

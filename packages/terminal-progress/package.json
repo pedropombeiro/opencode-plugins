@@ -1,7 +1,7 @@
 {
   "name": "opencode-terminal-progress",
   "version": "1.1.0",
-  "description": "OpenCode CLI plugin that shows agent progress in terminal tabs (Ghostty, iTerm2, kitty, WezTerm, Windows Terminal)",
+  "description": "OpenCode CLI plugin that reports agent progress and status via OSC 7501 and OSC 9;4 (Rex, Herdr, Ghostty, iTerm2, kitty, WezTerm, Windows Terminal)",
   "author": {
     "name": "Pedro Pombeiro",
     "email": "pedropombeiro@users.noreply.github.com"
@@ -32,10 +32,15 @@
     "kitty",
     "wezterm",
     "windows-terminal",
-    "osc"
+    "osc",
+    "osc-7501",
+    "program-status",
+    "rex",
+    "herdr"
   ],
   "license": "MIT",
   "peerDependencies": {
-    "@opencode/plugin": "^2.0.0"
+    "@opencode/plugin": "^2.0.0",
+    "solid-js": ">=1.9.0"
   }
 }

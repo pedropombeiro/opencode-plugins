@@ -1,7 +1,7 @@
 import type { OpenCodeEvent } from './opencode.ts';
 import { formDetail, permissionDetail, type WaitingDetail } from './waiting.ts';
 
-export type AgentState = 'busy' | 'idle' | 'waiting' | 'error';
+export type AgentState = 'busy' | 'idle' | 'done' | 'waiting' | 'error';
 
 export const TRACKED_EVENTS = [
   'session.status',
@@ -24,6 +24,7 @@ export interface AgentStateOptions {
   onWaiting?: Callback<[sessionID: string, detail: WaitingDetail]>;
   onResolved?: Callback<[sessionID: string, requestID: string]>;
   onBusy?: Callback<[sessionID: string]>;
+  onDone?: Callback<[sessionID: string]>;
   onIdle?: Callback<[sessionID: string]>;
   onError?: Callback<[sessionID: string]>;
   emitRepeatedBusy?: boolean;
@@ -47,7 +48,7 @@ export function createAgentStateTracker(options: AgentStateOptions) {
     });
   }
 
-  async function setState(sessionID: string, state: AgentState): Promise<void> {
+  async function setState(sessionID: string, state: Exclude<AgentState, 'waiting'>): Promise<void> {
     if (state === 'busy' && hasWait(sessionID)) return;
 
     if (states.get(sessionID) === state) {
@@ -56,12 +57,22 @@ export function createAgentStateTracker(options: AgentStateOptions) {
     }
 
     states.set(sessionID, state);
-    if (state === 'busy') await options.onBusy?.(sessionID);
-    if (state === 'idle') await options.onIdle?.(sessionID);
-    if (state === 'error') await options.onError?.(sessionID);
+    switch (state) {
+      case 'busy':
+        await options.onBusy?.(sessionID);
+        return;
+      case 'done':
+        await (options.onDone ? options.onDone(sessionID) : options.onIdle?.(sessionID));
+        return;
+      case 'idle':
+        await options.onIdle?.(sessionID);
+        return;
+      case 'error':
+        await options.onError?.(sessionID);
+    }
   }
 
-  async function finish(sessionID: string, state: 'idle' | 'error'): Promise<void> {
+  async function finish(sessionID: string, state: 'idle' | 'done' | 'error'): Promise<void> {
     clearWaits(sessionID);
     if (isActive(sessionID)) await setState(sessionID, state);
     states.delete(sessionID);
@@ -102,8 +113,10 @@ export function createAgentStateTracker(options: AgentStateOptions) {
         }
 
         return;
-      case 'session.idle':
       case 'session.execution.succeeded':
+        if (isActive(event.data.sessionID)) await finish(event.data.sessionID, 'done');
+        return;
+      case 'session.idle':
       case 'session.execution.interrupted':
         if (isActive(event.data.sessionID)) await finish(event.data.sessionID, 'idle');
         return;
