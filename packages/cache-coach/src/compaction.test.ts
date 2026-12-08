@@ -61,6 +61,32 @@ describe('compactionChoice', () => {
       compactionChoice({ ...base, price: undefined, candidates: [sol], tokens: 225_000 }),
     ).toBeUndefined();
   });
+
+  test('compares credit-priced candidates and skips mismatched units', () => {
+    const sonnetCr = {
+      ref: { providerID: 'gitlab', id: 'duo-chat-sonnet-5-5' },
+      name: 'Sonnet 5.5',
+      cost: 1.582,
+      unit: 'cr' as const,
+      limit: 1_000_000,
+    };
+
+    expect(
+      compactionChoice({
+        current: opus,
+        cost: 3.716,
+        unit: 'cr',
+        minCost: 0.1,
+        candidates: [sol, sonnetCr],
+        tokens: 225_000,
+      }),
+    ).toEqual({
+      ref: sonnetCr.ref,
+      name: 'Sonnet 5.5',
+      cost: 1.582,
+      unit: 'cr',
+    });
+  });
 });
 
 test('formatClock uses a 24-hour clock', () => {
@@ -99,6 +125,26 @@ describe('expiryNotice', () => {
   test('leaves the cost out without prices', () => {
     expect(expiryNotice({ ...notice, from: { name: 'A' } })).toStartWith(
       'Estimated prompt cache expiry: 14:32. If the cache expires, the next message writes ~225K tokens to the cache again. ',
+    );
+  });
+
+  test('formats credit-priced expiry notices and compaction suggestions', () => {
+    expect(
+      expiryNotice({
+        time: '14:32',
+        tokens: 225_000,
+        from: { name: 'Opus 5.5', cost: 3.716, unit: 'cr' },
+        choice: {
+          ref: { providerID: 'gitlab', id: 'duo-chat-sonnet-5-5' },
+          name: 'Sonnet 5.5',
+          cost: 1.582,
+          unit: 'cr',
+        },
+        minTokens: 50_000,
+        minCost: 0.1,
+      }),
+    ).toBe(
+      'Estimated prompt cache expiry: 14:32. If the cache expires, the next message writes ~225K tokens to the cache again (~3.72 cr on Opus 5.5). To compact, switch to Sonnet 5.5 first (~1.58 cr), run /compact, then switch back.',
     );
   });
 });

@@ -38,6 +38,21 @@ const duo = {
   ...opus,
   id: 'duo-chat-sonnet-5-5',
   modelID: 'duo-chat-sonnet-5-5',
+  name: 'Agentic Chat (Sonnet 5.5)',
+  providerID: 'gitlab',
+};
+const duoOpus = {
+  ...opus,
+  id: 'duo-chat-opus-5-5',
+  modelID: 'duo-chat-opus-5-5',
+  name: 'Agentic Chat (Opus 5.5)',
+  providerID: 'gitlab',
+};
+const duoUnknown = {
+  ...opus,
+  id: 'duo-chat-unknown',
+  modelID: 'duo-chat-unknown',
+  name: 'Agentic Chat (Unknown)',
   providerID: 'gitlab',
 };
 const tiered = {
@@ -96,7 +111,10 @@ function harness(
       },
     },
     location: {
-      model: { list: () => [opus, cheap, free, duo, tiered], sync: async () => {} },
+      model: {
+        list: () => [opus, cheap, free, duo, duoOpus, duoUnknown, tiered],
+        sync: async () => {},
+      },
       provider: { list: () => [], sync: async () => {} },
     },
   } as unknown as CoachData;
@@ -147,16 +165,20 @@ describe('createCoach', () => {
           tokens: usage,
           time: { created: i, completed: i + 1 },
         });
-        const tips =
-          coach.stepEnded({ sessionID: 'one', assistantMessageID: id, tokens: usage, finish }, true)
-            ?.tips ?? [];
+        const result = coach.stepEnded(
+          { sessionID: 'one', assistantMessageID: id, tokens: usage, finish },
+          true,
+        );
+        const tips = result?.tips ?? [];
         const delivered = tips.filter((tip) => gate.take('one', tip));
 
+        // Steps without cache telemetry never schedule a cache-expiry notice.
+        expect(result?.notice).toBeUndefined();
         expect(delivered).toHaveLength(i === 9 ? 1 : 0);
-        if (i === 9) expect(delivered[0]?.title).toBe('Duo this turn: 9 calls · ~2.81 cr');
+        if (i === 9) expect(delivered[0]?.title).toBe('Duo this turn: 9 calls · ~0.20 cr');
         if (i === 8) {
-          expect(coach.view('one', i).indicator).toEqual({ text: '~2.5 cr', tone: 'muted' });
-          expect(coach.describe('one', i)).toContain('Duo this turn: 8 calls · ~2.5 cr');
+          expect(coach.view('one', i).indicator).toEqual({ text: '~0.17 cr', tone: 'muted' });
+          expect(coach.describe('one', i)).toContain('Duo this turn: 8 calls · ~0.17 cr');
         }
       }
     }
@@ -175,7 +197,7 @@ describe('createCoach', () => {
       },
     );
     expect(coach.view('one', MINUTE).indicator).toEqual({
-      text: '● cache 4:00 · ~0.31 cr',
+      text: '● cache 4:00 · ~0.02 cr',
       tone: 'success',
     });
 
@@ -184,7 +206,7 @@ describe('createCoach', () => {
       {
         type: 'assistant',
         id: 'a2',
-        model: { ...duo, id: 'duo-chat-unknown' },
+        model: duoUnknown,
         tokens: { ...tokens(0), input: 50 },
         time: { created: 2 * MINUTE, completed: 2 * MINUTE + 1000 },
       },
@@ -195,7 +217,7 @@ describe('createCoach', () => {
     messages.push({
       type: 'assistant',
       id: 'a3',
-      model: { ...duo, id: 'duo-chat-unknown' },
+      model: duoUnknown,
       tokens: tokens(100_000),
       time: { created: 3 * MINUTE, completed: 3 * MINUTE + 1000 },
     });
@@ -205,8 +227,126 @@ describe('createCoach', () => {
     });
     expect(coach.describe('one', 4 * MINUTE)).toContain('Duo this turn: 2 calls');
   });
-  test('keeps Duo cache diagnostics separate from call-based billing', () => {
-    const { coach, messages } = harness({ settings: { contextCeiling: 100_000 } });
+  test('coaches banded Duo sessions in credits without leaking dollar amounts', () => {
+    const { coach, messages } = harness({
+      settings: {
+        contextCeiling: 225_000,
+        compactionModels: [
+          { providerID: 'openai', id: 'cheap' },
+          { providerID: 'gitlab', id: 'duo-chat-unknown' },
+          { providerID: 'gitlab', id: 'duo-chat-sonnet-5-5' },
+        ],
+      },
+    });
+    const event = { sessionID: 'one', assistantMessageID: 'a', tokens: tokens(225_000) };
+
+    messages.push(
+      { type: 'user', id: 'u', time: { created: 0 } },
+      {
+        type: 'assistant',
+        id: 'a',
+        model: duoOpus,
+        tokens: event.tokens,
+        time: { created: 0, completed: 1000 },
+      },
+    );
+    const result = coach.stepEnded(event, true, 0);
+
+    expect(result?.notice).toMatchObject({
+      stepID: 'a',
+      at: 4 * MINUTE,
+      expires: 5 * MINUTE,
+      description: expect.stringContaining(
+        '(~3.72 cr on Opus 5.5). To compact, switch to Sonnet 5.5 first (~1.58 cr)',
+      ),
+    });
+    expect(result?.tips[0]?.message).toBe(
+      "This session's context is at ~225K of 225K tokens. Compacting now, while the cache is warm, reads the context from the cache for ~0.05 cr. After the cache expires, the same compaction pays ~3.72 cr to write it again.",
+    );
+    expect(coach.switchTip('one', duo, MINUTE)?.message).toContain(
+      'writes ~225K tokens to a new cache (~1.58 cr). Staying on Agentic Chat (Opus 5.5) reads them from its cache (~0.05 cr)',
+    );
+    expect(coach.switchTip('one', duo, 10 * MINUTE)?.message).toContain(
+      '~1.58 cr on Agentic Chat (Sonnet 5.5), ~3.72 cr on Agentic Chat (Opus 5.5)',
+    );
+    expect(coach.switchTip('one', duoUnknown, MINUTE)?.message).toContain(
+      'Staying on Agentic Chat (Opus 5.5) reads them from its cache instead.',
+    );
+
+    const cold = coach.view('one', 10 * MINUTE);
+
+    expect(cold.indicator).toEqual({
+      text: '○ cache cold · rewrite ~225K (3.72 cr) · Sonnet 5.5 1.58 cr · ~0.05 cr',
+      tone: 'warning',
+    });
+    expect(cold.alternative).toMatchObject({ name: 'Agentic Chat (Sonnet 5.5)', unit: 'cr' });
+
+    const lines = coach.describe('one', MINUTE);
+
+    expect(lines).toContain('duo-chat-opus-5-5: 1 observed call · ~0.05 GitLab Credits');
+    expect(lines).toContain('Next message estimate: reads ~225K tokens from the cache (~0.05 cr)');
+    expect(lines.join(' ')).not.toContain('$');
+    expect(lines.join(' ')).toContain('100% read from the cache');
+  });
+
+  test('prices unexpected misses and failed warming in credits for banded Duo models', async () => {
+    const config = [{ type: 'document', info: { warming: { interval: '4m', duration: '15m' } } }];
+    const { coach, messages } = harness({ config });
+
+    coach.prepare('one');
+    await Promise.resolve();
+    messages.push(
+      {
+        type: 'assistant',
+        id: 'a',
+        model: duoOpus,
+        tokens: tokens(120_000),
+        time: { created: 0, completed: 1000 },
+      },
+      {
+        type: 'assistant',
+        id: 'b',
+        model: duoOpus,
+        tokens: tokens(0, 120_000),
+        time: { created: 2 * MINUTE, completed: 2 * MINUTE + 1000 },
+      },
+    );
+    const miss = coach.stepEnded(
+      { sessionID: 'one', assistantMessageID: 'b', tokens: tokens(0, 120_000) },
+      true,
+      2 * MINUTE,
+    )?.miss;
+
+    expect(miss).toMatchObject({ written: 120_000, unit: 'cr' });
+    expect(miss?.cost).toBeCloseTo(2.139488, 5);
+
+    messages.push({
+      type: 'assistant',
+      id: 'c',
+      model: duoOpus,
+      tokens: tokens(0, 120_000),
+      time: { created: 10 * MINUTE, completed: 10 * MINUTE + 1000 },
+    });
+    const warmTips = coach.stepEnded(
+      { sessionID: 'one', assistantMessageID: 'c', tokens: tokens(0, 120_000) },
+      true,
+      10 * MINUTE,
+    )?.tips;
+
+    expect(warmTips).toEqual([
+      expect.objectContaining({
+        key: 'warming',
+        message: expect.stringContaining(
+          'wrote ~120K tokens again (~2.14 cr) after 8 minutes away',
+        ),
+      }),
+    ]);
+  });
+
+  test('keeps legacy flat Duo behavior when duoPricing is flat', () => {
+    const { coach, messages } = harness({
+      settings: { contextCeiling: 100_000, duoPricing: 'flat' },
+    });
     const event = { sessionID: 'one', assistantMessageID: 'a', tokens: tokens(100_000) };
 
     messages.push({
@@ -223,13 +363,14 @@ describe('createCoach', () => {
     expect(coach.switchTip('one', cheap, MINUTE)).toBeUndefined();
     const lines = coach.describe('one', MINUTE);
 
-    expect(lines).toContain('duo-chat-sonnet-5-5: 1 observed call · ~0.31 GitLab Credits');
+    expect(lines).toContain('duo-chat-sonnet-5-5: 1 observed call · ~0.32 GitLab Credits');
     expect(lines.join(' ')).not.toContain('$');
     expect(lines.join(' ')).toContain('100% read from the cache');
   });
 
   test('uses the started step model when the assistant message is not synced yet', () => {
     const { coach } = harness({
+      settings: { duoPricing: 'flat' },
       startedModel: (_sessionID, id) =>
         id === 'duo-step' ? { providerID: 'gitlab', id: 'duo-chat-gpt-6-2-sol' } : undefined,
     });
@@ -242,25 +383,31 @@ describe('createCoach', () => {
     expect(result?.notice).toBeUndefined();
   });
 
-  test('estimates each Duo step at its prompt tier, including steps without cache reads', () => {
-    const { coach, messages } = harness();
+  test('estimates each Duo step at its prompt tier in flat mode and by bands in banded mode', () => {
+    const flat = harness({ settings: { duoPricing: 'flat' } });
+    const banded = harness();
     const call = {
       type: 'assistant',
       model: { ...duo, id: 'duo-chat-gpt-6-2-sol' },
       time: { created: 0, completed: 1 },
     };
-
-    messages.push(
+    const steps = [
       { ...call, tokens: { ...tokens(0), input: 272_000, output: 10 } },
       { ...call, tokens: { ...tokens(0), input: 272_001 } },
       { ...call, finish: 'error' },
       { ...call, time: { created: 2 } },
-      { ...call, model: { ...duo, id: 'duo-chat-unknown' } },
-    );
-    const lines = coach.describe('one', MINUTE);
+      { ...call, model: duoUnknown },
+    ];
 
-    expect(lines).toContain('duo-chat-gpt-6-2-sol: 2 observed calls · ~1 GitLab Credits');
-    expect(lines).toContain('duo-chat-unknown: 1 observed call');
+    flat.messages.push(...steps);
+    banded.messages.push(...steps);
+    expect(flat.coach.describe('one', MINUTE)).toContain(
+      'duo-chat-gpt-6-2-sol: 2 observed calls · ~1.00 GitLab Credits',
+    );
+    expect(flat.coach.describe('one', MINUTE)).toContain('duo-chat-unknown: 1 observed call');
+    expect(banded.coach.describe('one', MINUTE)).toContain(
+      'duo-chat-gpt-6-2-sol: 2 observed calls · ~3.51 GitLab Credits',
+    );
   });
   test('estimates remaining room from the effective config even without cached tokens', async () => {
     const config = [
