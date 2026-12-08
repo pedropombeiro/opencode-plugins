@@ -581,14 +581,15 @@ export function createLifecycleWatcher(options: LifecycleWatcherOptions) {
           await flush(sessionID);
         } finally {
           await checkIssues?.();
-          // The persisted baseline also catches merges that happened offline.
+          // A terminal record can outlive the lookup that first tried to
+          // retire it, for example after an inbox item blocked retirement.
           options.onClosed?.(
             sessionID,
             requests
               .filter(
                 (request) =>
                   !failed?.has(request.url) &&
-                  stored.get(request.url)?.state === 'opened' &&
+                  stored.has(request.url) &&
                   (request.state === 'merged' || request.state === 'closed'),
               )
               .map(({ url }) => url),

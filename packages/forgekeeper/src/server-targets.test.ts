@@ -1692,6 +1692,214 @@ describe('startup sweep', () => {
   });
 });
 
+describe('shared target observations', () => {
+  test('a first open observation clears stale cleanup readiness for an idle retired session', async () => {
+    const forge = new StatusForge();
+    const storage = new Map<string, unknown>([
+      ['sessions/one', { retired: [{ url: issue }], prefix: '[✓ #42]' }],
+      ['sessions/two', { retired: [{ url: issue }], prefix: '[✓ #42]' }],
+    ]);
+
+    forge.issues.set('group/project#42', {
+      forge: 'gitlab',
+      open: false,
+      assignees: [],
+      labels: [],
+    });
+    const app = await harness({ status: forge, storage, pluginOptions: quiet });
+
+    try {
+      await app.refresh('two');
+      await settle();
+      expect(app.lastStatus('two')?.snapshot.lookup?.cleanupReady?.kind).toBe('closed-issues');
+      for (const key of storage.keys()) {
+        if (key.startsWith('status/observed-targets/')) storage.delete(key);
+      }
+
+      forge.issues.set('group/project#42', {
+        forge: 'gitlab',
+        open: true,
+        assignees: [],
+        labels: [],
+      });
+      await app.refresh('one');
+      await settle();
+
+      expect(app.lastStatus('two')?.snapshot.lookup?.cleanupReady).toBeUndefined();
+      expect(storage.get('status/cleanup-watch/two')).toMatchObject({ ready: false });
+    } finally {
+      await app.cleanup();
+    }
+  });
+
+  test('startup retirement checks cleanup readiness even if the shared state did not change', async () => {
+    const forge = new StatusForge();
+    const key = JSON.stringify([false, 'gitlab', 'gitlab.com', 'group/project', '456']);
+    const storage = new Map<string, unknown>([
+      ['sessions/one', { targets: [{ url: mr }], prefix: '[○ !456]' }],
+      [
+        `status/observed-targets/directory%3A%2Frepo/${encodeURIComponent(key)}`,
+        { key, state: 'merged', at: 1 },
+      ],
+    ]);
+
+    forge.set('group/project', '456', { state: 'merged' });
+    const app = await harness({ status: forge, storage, pluginOptions: quiet });
+
+    try {
+      await settle();
+      expect(await app.target('one')).toEqual({});
+      expect(app.lastStatus('one')?.snapshot.lookup?.cleanupReady?.kind).toBe('merged-requests');
+      expect(storage.get('status/cleanup-watch/one')).toMatchObject({ ready: true });
+    } finally {
+      await app.cleanup();
+    }
+  });
+
+  test('retires an already recorded merge after its inbox update is read', async () => {
+    const forge = new StatusForge();
+    const sessions = defaultSessions();
+    const storage = new Map<string, unknown>();
+    const options = { status: forge, sessions, storage, pluginOptions: quiet };
+
+    forge.set('group/project', '456');
+    const first = await harness(options);
+
+    try {
+      await first.set({ target: mr });
+      await first.refresh('one');
+      await settle();
+      forge.set('group/project', '456', { state: 'merged' });
+      await first.refresh('one');
+      await settle();
+      expect(await first.target('one')).toMatchObject({ url: mr });
+    } finally {
+      await first.cleanup();
+    }
+
+    // Reproduce a session with only the old per-session lifecycle record.
+    for (const key of storage.keys()) {
+      if (key.startsWith('status/observed-targets/')) storage.delete(key);
+    }
+
+    const reloaded = await harness(options);
+
+    try {
+      await reloaded.refresh('one');
+      await settle();
+      const [item] = (await reloaded.feedback()).items;
+
+      expect(item?.kind).toBe('merged');
+      expect(await reloaded.target('one')).toMatchObject({ url: mr });
+      await reloaded.markFeedbackRead([item.id]);
+      await settle();
+      expect(await reloaded.target('one')).toEqual({});
+    } finally {
+      await reloaded.cleanup();
+    }
+  });
+
+  test.each(['same checkout', 'another worktree'] as const)(
+    'publishes issue closure to an idle session in the %s',
+    async (scope) => {
+      const forge = new StatusForge();
+      const sessions = defaultSessions();
+      const storage = new Map<string, unknown>();
+      const other = scope === 'another worktree';
+      const options = {
+        sessions,
+        storage,
+        status: forge,
+        projectID: 'shared',
+        pluginOptions: quiet,
+      };
+
+      if (other) sessions.get('two')!.location.directory = '/worktree';
+      forge.issues.set('group/project#42', {
+        forge: 'gitlab',
+        open: true,
+        assignees: [],
+        labels: [],
+      });
+      const observer = await harness(options);
+      const receiver = other ? await harness({ ...options, directory: '/worktree' }) : observer;
+
+      try {
+        await observer.set({ target: issue });
+        await receiver.set({ target: issue }, 'two');
+        await receiver.refresh('two');
+        await observer.refresh('one');
+        await settle();
+        expect(receiver.lastStatus('two')?.snapshot.lookup?.cleanupReady).toBeUndefined();
+
+        forge.issues.set('group/project#42', {
+          forge: 'gitlab',
+          open: false,
+          assignees: [],
+          labels: [],
+        });
+        await observer.refresh('one');
+        await settle();
+
+        expect(await receiver.target('two')).toEqual({});
+        expect(sessions.get('two')?.title).toBe('[✓ #42] Other session');
+        expect(receiver.lastStatus('two')?.snapshot.lookup?.cleanupReady?.kind).toBe(
+          'closed-issues',
+        );
+        expect(
+          receiver.notices().filter(
+            (notice) =>
+              JSON.stringify(notice) ===
+              JSON.stringify({
+                sessionID: 'two',
+                title: 'Tracked issue closed — ready to archive',
+                message: 'Run /forge-cleanup to archive this session and close its tab.',
+                variant: 'info',
+                openTab: false,
+              }),
+          ),
+        ).toHaveLength(1);
+      } finally {
+        if (other) await receiver.cleanup();
+        await observer.cleanup();
+      }
+    },
+  );
+
+  test('a merge seen by one session updates the other but waits for its own acknowledgement', async () => {
+    const forge = new StatusForge();
+
+    forge.set('group/project', '456');
+    const app = await harness({ status: forge, pluginOptions: quiet });
+
+    try {
+      await app.set({ target: mr });
+      await app.set({ target: mr }, 'two');
+      await app.refresh('one');
+      await app.refresh('two');
+      await settle();
+
+      forge.set('group/project', '456', { state: 'merged' });
+      await app.refresh('one');
+      await settle();
+
+      expect(app.lastStatus('two')?.snapshot.lookup?.cleanupReady?.kind).toBe('merged-requests');
+      expect(await app.target('two')).toMatchObject({ url: mr });
+      const item = (await app.feedback()).items.find(
+        ({ sessionID, kind }) => sessionID === 'two' && kind === 'merged',
+      );
+
+      expect(item).toBeDefined();
+      await app.markFeedbackRead([item!.id]);
+      await settle();
+      expect(await app.target('two')).toEqual({});
+      expect(await app.target('one')).toMatchObject({ url: mr });
+    } finally {
+      await app.cleanup();
+    }
+  });
+});
+
 describe('state shared across instances and reloads', () => {
   // Two sessions in two checkouts, whose instances share storage.
   function sharedSessions() {

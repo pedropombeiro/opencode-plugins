@@ -34,9 +34,16 @@ import { belongsToTargets, issueKeyOf, relatedTargets } from './issue-notificati
 import { investigatesJobs, isJobFailure } from './job-investigation';
 import { createKeyedQueue } from './keyed-queue';
 import { createLifecycleNotifications } from './lifecycle-notifications';
+import { CONCURRENCY, mapLimit } from './limit';
 import { linkedOwner, PRESENCE_INTERVAL, presenceKey, type Presence } from './linked-session';
 import { locate } from './locate';
 import type { MonitoringStatus } from './monitoring-status';
+import {
+  createObservedTargets,
+  targetState,
+  targetStateKey,
+  type TargetState,
+} from './observed-target-state';
 import type { StatusOptions } from './options';
 import { createRequestCache } from './request-cache';
 import {
@@ -81,7 +88,13 @@ import {
   sessionOwnership,
 } from './status-server-helpers';
 import { createStatusService, HOME } from './status-service';
-import { canonicalTargetKey, filterRetirableTargets, retirementInboxKeys } from './startup-sweep';
+import {
+  canonicalTargetKey,
+  filterRetirableTargets,
+  isOwnedLiveRoot,
+  retirementInboxKeys,
+  type StoredSessionRecord,
+} from './startup-sweep';
 import type { Lookup, Snapshot } from './store';
 import { commentIDsOf, createSummaryDelivery, type SummaryDependencies } from './summary-delivery';
 import {
@@ -138,6 +151,11 @@ export async function setupStatus(
 ) {
   const directory = ctx.location.directory;
   const projectID = (ctx.location as { project?: { id?: string } }).project?.id;
+  const now = deps.now ?? Date.now;
+  const observed = createObservedTargets(
+    ctx.storage,
+    projectID && projectID !== 'global' ? `project:${projectID}` : `directory:${directory}`,
+  );
   const statusCache = createRequestCache<ReviewRequest | undefined>({
     now: deps.now,
     classify: (request) => (request ? 'usable' : 'unavailable'),
@@ -186,7 +204,47 @@ export async function setupStatus(
   let invalidate: (sessionID: string) => void = () => {};
   let getLookup: (sessionID: string) => Snapshot | undefined = () => undefined;
 
-  const loadIssue = (ref: ReviewRef): Promise<IssueSnapshot | undefined> => {
+  function observeStates(states: readonly TargetState[], sessionID?: string, cached = false) {
+    if (closing || !states.length) return;
+
+    void tracked(
+      observed
+        .observe(states, { directory, sessionID, cached })
+        .catch((error) => reportOnce('observed-targets', 'Could not share target state', error)),
+    );
+  }
+
+  async function fetchIssue(
+    ref: ReviewRef,
+    load: () => Promise<IssueSnapshot | undefined>,
+    sessionID?: string,
+  ) {
+    const at = now();
+    const issue = await load();
+
+    if (issue)
+      observeStates(
+        [{ key: targetStateKey(true, ref), state: issue.open ? 'opened' : 'closed', at }],
+        sessionID,
+        true,
+      );
+    return issue;
+  }
+
+  async function fetchRequest(
+    ref: ReviewRef,
+    load: () => Promise<ReviewRequest | undefined>,
+    sessionID?: string,
+  ) {
+    const at = now();
+    const request = await load();
+    const state = request && targetState(request.state);
+
+    if (state) observeStates([{ key: targetStateKey(false, ref), state, at }], sessionID, true);
+    return request;
+  }
+
+  const loadIssue = (ref: ReviewRef, sessionID?: string): Promise<IssueSnapshot | undefined> => {
     const forge =
       deps.forges.kind(ref.host) === ref.forge
         ? deps.forges.forHost(ref.host, directory)
@@ -194,7 +252,9 @@ export async function setupStatus(
 
     if (!forge?.issue) return Promise.resolve(undefined);
 
-    return issueCache.get(requestKey(ref), () => forge.issue!(ref));
+    return issueCache.get(requestKey(ref), () =>
+      fetchIssue(ref, () => forge.issue!(ref), sessionID),
+    );
   };
 
   const loadRequest = (ref: ReviewRef): Promise<ReviewRequest | undefined> => {
@@ -206,7 +266,7 @@ export async function setupStatus(
     if (!forge) return Promise.resolve(undefined);
 
     return statusCache.get(requestKey(ref), () =>
-      forge.findByNumber([{ host: ref.host, path: ref.project }], ref.iid),
+      fetchRequest(ref, () => forge.findByNumber([{ host: ref.host, path: ref.project }], ref.iid)),
     );
   };
 
@@ -458,6 +518,9 @@ export async function setupStatus(
   // Session ID -> canonical target key -> whether retirement was deferred and
   // needs a live forge check before retiring.
   const pendingRetire = new Map<string, Map<string, boolean>>();
+  // Targets attached in this instance need a live transition, not a terminal
+  // lifecycle baseline left over from an earlier attachment.
+  const attached = new Map<string, Map<string, number>>();
   const settledLookups = new Map<string, Lookup>();
   const retirementQueue = createKeyedQueue();
 
@@ -605,7 +668,10 @@ export async function setupStatus(
         const confirmedOpen: Target[] = [];
 
         if (toRecheck.length) {
-          const { closed, unchecked } = await closedTargetUrls(toRecheck, deps.forges, directory);
+          const { closed, unchecked } = await closedTargetUrls(toRecheck, deps.forges, directory, {
+            now,
+            observe: (states) => observeStates(states, sessionID),
+          });
 
           if (!current()) return;
 
@@ -654,8 +720,8 @@ export async function setupStatus(
             )) ?? 0;
         }
 
-        if (confirmedOpen.length && retiredCount === 0 && !closing && !foreign.has(sessionID)) {
-          service.invalidate(sessionID);
+        if ((retiredCount > 0 || confirmedOpen.length) && !closing && !foreign.has(sessionID)) {
+          await service.recheck(sessionID);
         }
       })
       .catch((error) => reportOnce('retirement', 'Could not retire closed targets', error));
@@ -950,7 +1016,11 @@ export async function setupStatus(
       await record(item, supersedes);
     },
     loadIssue,
-    onClosed: rememberClosed,
+    onClosed: (sessionID, urls) =>
+      rememberClosed(
+        sessionID,
+        urls.filter((url) => !attached.get(sessionID)?.has(canonicalTargetKey(url))),
+      ),
     issueItems: async (sessionID, issueKey) =>
       (await inbox.list()).items.filter(
         (item) =>
@@ -1198,6 +1268,7 @@ export async function setupStatus(
   const observedIssues = new Map<string, Map<string, boolean>>();
 
   function forgetRetirement(sessionID: string) {
+    attached.delete(sessionID);
     pendingRetire.delete(sessionID);
     settledLookups.delete(sessionID);
     observedIssues.delete(sessionID);
@@ -1256,7 +1327,8 @@ export async function setupStatus(
         directory,
         targets: classifyTargets(targetOutput(state.targets)),
         previous,
-        request: (ref, load) => statusCache.get(requestKey(ref), load),
+        request: (ref, load) =>
+          statusCache.get(requestKey(ref), () => fetchRequest(ref, load, key)),
       });
 
       if (previous?.kind === 'found' && located.kind === 'found') {
@@ -1277,10 +1349,15 @@ export async function setupStatus(
         }
       }
 
-      const resolved = await resolveLookupCleanupReady(located, state.targets, loadIssue, {
-        retired: state.retired,
-        loadRequest,
-      });
+      const resolved = await resolveLookupCleanupReady(
+        located,
+        state.targets,
+        (ref) => loadIssue(ref, key),
+        {
+          retired: state.retired,
+          loadRequest,
+        },
+      );
 
       pendingCleanupMeta.set(resolved.lookup, {
         targetKey: resolved.targetKey,
@@ -1322,6 +1399,36 @@ export async function setupStatus(
               .map(({ url }) => canonicalTargetKey(url))
           : [],
       );
+
+      const terminal = [
+        ...freshRequests(lookup)
+          .filter(({ state }) => state === 'merged' || state === 'closed')
+          .map(({ url }) => url),
+        ...[...(pendingCleanupMeta.get(lookup)?.issueStates ?? [])]
+          .filter(([, open]) => !open)
+          .map(([url]) => url),
+      ];
+
+      // A moved or reloaded session can miss the in-process signal. Only a
+      // matching live result may act on the stored transition.
+      await Promise.all(
+        terminal.map(async (url) => {
+          const key = canonicalTargetKey(url);
+          const record = await observed.read(key).catch(() => undefined);
+          const since = attached.get(sessionID)?.get(key);
+
+          if (getLookup(sessionID)?.lookup !== lookup) return;
+
+          if (
+            record?.changedAt !== undefined &&
+            record.state !== 'opened' &&
+            (since === undefined || record.changedAt > since)
+          )
+            rememberClosed(sessionID, [url]);
+        }),
+      );
+
+      if (getLookup(sessionID)?.lookup !== lookup) return;
 
       rememberClosed(
         sessionID,
@@ -1368,6 +1475,122 @@ export async function setupStatus(
 
   invalidate = (sessionID) => service.invalidate(sessionID);
   getLookup = (sessionID) => service.get(sessionID);
+
+  // Scan on first observations and transitions, not on every poll. An
+  // issue-only session may never have been opened in this server instance.
+  const fanoutQueue = createKeyedQueue();
+  const unsubscribeTargets = observed.subscribe((changes, source) => {
+    if (closing) return;
+
+    void tracked(
+      fanoutQueue
+        .run(directory, async () => {
+          const byKey = new Map(changes.map((change) => [change.key, change]));
+          const records = await scanStorage('sessions/');
+          const invalidated = new Set<string>();
+          const invalidateTarget = (issue: boolean, ref: ReviewRef) => {
+            const key = targetStateKey(issue, ref);
+
+            if (!byKey.has(key) || invalidated.has(key)) return;
+
+            invalidated.add(key);
+            (issue ? issueCache : statusCache).invalidate(requestKey(ref));
+          };
+
+          await mapLimit(records, CONCURRENCY, async ({ key, value }) => {
+            const sessionID = key.slice('sessions/'.length);
+
+            if (closing || (source.sessionID === sessionID && source.directory === directory))
+              return;
+
+            const record = value as StoredSessionRecord | undefined;
+            const active = Array.isArray(record?.targets) ? record.targets : [];
+            const retired = Array.isArray(record?.retired) ? record.retired : [];
+            const retiredKeys = new Set(retired.map(({ url }) => canonicalTargetKey(url)));
+            const lookup = service.get(sessionID).lookup;
+            const staleTerminal = new Set<string>();
+
+            if (lookup) {
+              for (const { url, state } of freshRequests(lookup)) {
+                if (state === 'closed' || state === 'merged')
+                  staleTerminal.add(canonicalTargetKey(url));
+              }
+
+              for (const [url, open] of pendingCleanupMeta.get(lookup)?.issueStates ?? []) {
+                if (!open) staleTerminal.add(canonicalTargetKey(url));
+              }
+            }
+
+            const needsCheck = (key: string) => {
+              const change = byKey.get(key);
+
+              // The first open result can correct state from before the shared
+              // store existed, but it need not wake sessions already known open.
+              return (
+                change &&
+                (change.state !== 'opened' ||
+                  change.changedAt !== undefined ||
+                  retiredKeys.has(key) ||
+                  staleTerminal.has(key))
+              );
+            };
+            const matches = (active.length ? active : retired).filter((target) => {
+              const related = parseReference(target.url) && relatedIssueRef(target);
+
+              return (
+                needsCheck(canonicalTargetKey(target.url)) ||
+                (!!related && needsCheck(targetStateKey(true, related)))
+              );
+            });
+
+            if (!matches.length) return;
+
+            const session = await ctx.session.get({ sessionID }).catch(() => undefined);
+
+            if (closing || !isOwnedLiveRoot(session, directory)) return;
+
+            for (const target of matches) {
+              const { url } = target;
+              const parsed = parseReference(url);
+              const related = parsed && relatedIssueRef(target);
+
+              if (source.directory !== directory || !source.cached) {
+                if (parsed) invalidateTarget(parsed.issue, parsed.ref);
+                if (related) invalidateTarget(true, related);
+              }
+            }
+
+            if (active.length) {
+              rememberClosed(
+                sessionID,
+                matches
+                  .filter(({ url }) => {
+                    const key = canonicalTargetKey(url);
+                    const change = byKey.get(key);
+                    const since = attached.get(sessionID)?.get(key);
+
+                    return (
+                      change &&
+                      change.state !== 'opened' &&
+                      (since === undefined || change.at > since)
+                    );
+                  })
+                  .map(({ url }) => url),
+              );
+            }
+
+            await service.recheck(sessionID);
+          });
+        })
+        .catch((error) =>
+          reportOnce(
+            'observed-targets',
+            'Could not update sessions with shared target state',
+            error,
+          ),
+        ),
+    );
+  });
   const hasTarget = (targets: Target[]) =>
     !!classifyTargets(targetOutput(targets))?.some((target) => target.kind === 'merge-request');
   const discovery = createFeedbackDiscovery({
@@ -1509,6 +1732,7 @@ export async function setupStatus(
 
   return {
     service,
+    observeStates,
     inbox,
     decorateInbox,
     feedbackState: async () => decorateInbox(await inbox.list()),
@@ -1838,10 +2062,21 @@ export async function setupStatus(
     // Discards lookups of the old targets and looks the session up again.
     // Whether the new targets include a PR/MR is known now, so the footer
     // doesn't depend on that lookup succeeding.
-    targetsChanged(sessionID: string, targets: readonly Target[], retired: readonly Target[] = []) {
+    targetsChanged(
+      sessionID: string,
+      targets: readonly Target[],
+      retired: readonly Target[] = [],
+      added: readonly Target[] = [],
+    ) {
       settledLookups.delete(sessionID);
       const current = new Set(targets.map(({ url }) => canonicalTargetKey(url)));
       const pending = pendingRetire.get(sessionID);
+      const attachments = attached.get(sessionID) ?? new Map<string, number>();
+
+      for (const key of attachments.keys()) if (!current.has(key)) attachments.delete(key);
+      for (const { url } of added) attachments.set(canonicalTargetKey(url), now());
+      if (attachments.size) attached.set(sessionID, attachments);
+      else attached.delete(sessionID);
 
       for (const key of pending?.keys() ?? []) if (!current.has(key)) pending?.delete(key);
       if (!pending?.size) pendingRetire.delete(sessionID);
@@ -1937,6 +2172,7 @@ export async function setupStatus(
     // so the replacement instance may send it again.
     async dispose() {
       closing = true;
+      unsubscribeTargets();
       automationController.abort();
       clearInterval(presenceTimer);
       // The replacement instance may have announced itself already.

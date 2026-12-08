@@ -16,6 +16,7 @@ import {
   type ForgeCatalog,
 } from './forges';
 import { CONCURRENCY, mapLimit } from './limit';
+import { targetState, targetStateKey, type TargetState } from './observed-target-state';
 import {
   freshPresence,
   isBusy,
@@ -139,9 +140,16 @@ export async function closedTargetUrls(
   targets: readonly Target[],
   forges: ForgeCatalog,
   directory: string,
-  options?: { signal?: AbortSignal },
+  options?: { signal?: AbortSignal; now?: () => number; observe?: (states: TargetState[]) => void },
 ): Promise<{ closed: string[]; unchecked: string[] }> {
   const signal = options?.signal;
+  const at = (options?.now ?? Date.now)();
+  const observed: TargetState[] = [];
+  const observe = (ref: ReviewRef, issue: boolean, value: string) => {
+    const state = targetState(value);
+
+    if (state && options?.observe) observed.push({ key: targetStateKey(issue, ref), state, at });
+  };
   const entries: { url: string; ref: ReviewRef; issue: boolean }[] = [];
   const unchecked = new Set<string>();
 
@@ -206,6 +214,7 @@ export async function closedTargetUrls(
             for (const item of chunk) {
               const state = states.get(item.ref.iid);
 
+              if (state) observe(item.ref, true, state.open ? 'opened' : 'closed');
               if (state?.open === false) closed.add(item.url);
               else if (!state) unchecked.add(item.url);
             }
@@ -228,6 +237,7 @@ export async function closedTargetUrls(
         try {
           const snapshot = await forge.issue(item.ref);
 
+          if (snapshot) observe(item.ref, true, snapshot.open ? 'opened' : 'closed');
           if (snapshot && !snapshot.open) closed.add(item.url);
           else if (!snapshot) unchecked.add(item.url);
         } catch {
@@ -251,6 +261,7 @@ export async function closedTargetUrls(
           for (const item of chunk) {
             const state = states.get(item.ref.iid);
 
+            if (state) observe(item.ref, false, state.state);
             if (state && mergedOrClosed(state.state)) closed.add(item.url);
             else if (!state) unchecked.add(item.url);
           }
@@ -271,6 +282,7 @@ export async function closedTargetUrls(
           item.ref.iid,
         );
 
+        if (request) observe(item.ref, false, request.state);
         if (request && mergedOrClosed(request.state)) closed.add(item.url);
         else if (!request) unchecked.add(item.url);
       } catch {
@@ -278,6 +290,7 @@ export async function closedTargetUrls(
       }
     }
   });
+  if (!signal?.aborted && observed.length) options?.observe?.(observed);
   // Report in the targets' own order, whichever group's lookup finished first.
   const order = new Map(entries.map((entry, index) => [entry.url, index]));
   const byTarget = (x: string, y: string) => (order.get(x) ?? 0) - (order.get(y) ?? 0);
