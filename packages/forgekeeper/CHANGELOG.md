@@ -1,5 +1,17 @@
 # Changelog
 
+## [6.11.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.10.1...opencode-forgekeeper-6.11.0) (2026-12-08)
+
+
+### Features
+
+* **forgekeeper:** share observed target state across sessions ([#338](https://github.com/pedropombeiro/opencode-plugins/issues/338)) ([f32a5b9](https://github.com/pedropombeiro/opencode-plugins/commit/f32a5b9e228477cb5a326fd7c76801b25c637221))
+
+
+### Bug Fixes
+
+* **forgekeeper:** refresh issue targets in forge status ([#337](https://github.com/pedropombeiro/opencode-plugins/issues/337)) ([2e29350](https://github.com/pedropombeiro/opencode-plugins/commit/2e29350ab28a126e280b194ad964a6fd84c99bc8))
+
 ## [6.10.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.10.0...opencode-forgekeeper-6.10.1) (2026-12-07)
 
 
