@@ -1,6 +1,6 @@
 {
   "name": "opencode-terminal-progress",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "OpenCode CLI plugin that reports agent progress and status via OSC 7501 and OSC 9;4 (Rex, Herdr, Ghostty, iTerm2, kitty, WezTerm, Windows Terminal)",
   "author": {
     "name": "Pedro Pombeiro",
