@@ -60,7 +60,7 @@ export function createObservedTargets(storage: Plugin.Context['storage'], scope:
             const record = { ...state, ...(previous ? { changedAt: state.at } : {}) };
 
             await storage.set(storageKey(state.key), record);
-            if (previous || state.state !== 'opened') return record;
+            return record;
           }),
         ),
       );

@@ -1619,6 +1619,69 @@ describe('startup sweep', () => {
 });
 
 describe('shared target observations', () => {
+  test('a first open observation clears stale cleanup readiness for an idle retired session', async () => {
+    const forge = new StatusForge();
+    const storage = new Map<string, unknown>([
+      ['sessions/one', { retired: [{ url: issue }], prefix: '[✓ #42]' }],
+      ['sessions/two', { retired: [{ url: issue }], prefix: '[✓ #42]' }],
+    ]);
+
+    forge.issues.set('group/project#42', {
+      forge: 'gitlab',
+      open: false,
+      assignees: [],
+      labels: [],
+    });
+    const app = await harness({ status: forge, storage, pluginOptions: quiet });
+
+    try {
+      await app.refresh('two');
+      await settle();
+      expect(app.lastStatus('two')?.snapshot.lookup?.cleanupReady?.kind).toBe('closed-issues');
+      for (const key of storage.keys()) {
+        if (key.startsWith('status/observed-targets/')) storage.delete(key);
+      }
+
+      forge.issues.set('group/project#42', {
+        forge: 'gitlab',
+        open: true,
+        assignees: [],
+        labels: [],
+      });
+      await app.refresh('one');
+      await settle();
+
+      expect(app.lastStatus('two')?.snapshot.lookup?.cleanupReady).toBeUndefined();
+      expect(storage.get('status/cleanup-watch/two')).toMatchObject({ ready: false });
+    } finally {
+      await app.cleanup();
+    }
+  });
+
+  test('startup retirement checks cleanup readiness even if the shared state did not change', async () => {
+    const forge = new StatusForge();
+    const key = JSON.stringify([false, 'gitlab', 'gitlab.com', 'group/project', '456']);
+    const storage = new Map<string, unknown>([
+      ['sessions/one', { targets: [{ url: mr }], prefix: '[○ !456]' }],
+      [
+        `status/observed-targets/directory%3A%2Frepo/${encodeURIComponent(key)}`,
+        { key, state: 'merged', at: 1 },
+      ],
+    ]);
+
+    forge.set('group/project', '456', { state: 'merged' });
+    const app = await harness({ status: forge, storage, pluginOptions: quiet });
+
+    try {
+      await settle();
+      expect(await app.target('one')).toEqual({});
+      expect(app.lastStatus('one')?.snapshot.lookup?.cleanupReady?.kind).toBe('merged-requests');
+      expect(storage.get('status/cleanup-watch/one')).toMatchObject({ ready: true });
+    } finally {
+      await app.cleanup();
+    }
+  });
+
   test('retires an already recorded merge after its inbox update is read', async () => {
     const forge = new StatusForge();
     const sessions = defaultSessions();

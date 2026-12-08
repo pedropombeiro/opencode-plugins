@@ -1125,7 +1125,17 @@ export async function setupServer(
     inboxItems: watcher ? async () => (await watcher.feedbackState()).items : undefined,
     watchLifecycle: settings.watch.lifecycle,
     updateTitle: (sessionID) => schedule(sessionID),
-    retireTargets,
+    retireTargets: async (sessionID, urls) => {
+      const count = await retireTargets(sessionID, urls);
+
+      // Refresh the retired-only cleanup status even if publication sees no
+      // state change. Leave remaining active targets on their normal schedule.
+      if (count > 0 && !closing && (await readState(sessionID)).targets.length === 0) {
+        await watcher?.service.recheck(sessionID);
+      }
+
+      return count;
+    },
     observe: (states) => watcher?.observeStates(states),
     onRetired: async ({ targets, sessions }) => {
       const targetWord = targets === 1 ? 'target' : 'targets';

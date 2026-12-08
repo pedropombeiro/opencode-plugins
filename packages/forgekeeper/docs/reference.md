@@ -309,7 +309,8 @@ closure, merge, or reopen, it checks other sessions that reference the target, e
 tabs are closed. This also works across worktrees of the same OpenCode project on the same
 server. Each checkout uses its own forge access. Each session keeps its own cleanup status,
 lifecycle updates, and retirement guards. Forgekeeper records transitions so a later check
-can also reconcile a session that moved or missed the update during a reload.
+can also reconcile a session that moved or missed the update during a reload. Automatic
+rechecks include forks only after Forgekeeper saves their own target records.
 
 ### Which sessions the server watches
 

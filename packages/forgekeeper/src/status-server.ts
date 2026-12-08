@@ -1453,8 +1453,8 @@ export async function setupStatus(
   invalidate = (sessionID) => service.invalidate(sessionID);
   getLookup = (sessionID) => service.get(sessionID);
 
-  // Scan stored references on transitions, not on every poll. An issue-only
-  // session may never have been opened in this server instance.
+  // Scan on first observations and transitions, not on every poll. An
+  // issue-only session may never have been opened in this server instance.
   const fanoutQueue = createKeyedQueue();
   const unsubscribeTargets = observed.subscribe((changes, source) => {
     if (closing) return;
@@ -1483,12 +1483,40 @@ export async function setupStatus(
             const record = value as StoredSessionRecord | undefined;
             const active = Array.isArray(record?.targets) ? record.targets : [];
             const retired = Array.isArray(record?.retired) ? record.retired : [];
+            const retiredKeys = new Set(retired.map(({ url }) => canonicalTargetKey(url)));
+            const lookup = service.get(sessionID).lookup;
+            const staleTerminal = new Set<string>();
+
+            if (lookup) {
+              for (const { url, state } of freshRequests(lookup)) {
+                if (state === 'closed' || state === 'merged')
+                  staleTerminal.add(canonicalTargetKey(url));
+              }
+
+              for (const [url, open] of pendingCleanupMeta.get(lookup)?.issueStates ?? []) {
+                if (!open) staleTerminal.add(canonicalTargetKey(url));
+              }
+            }
+
+            const needsCheck = (key: string) => {
+              const change = byKey.get(key);
+
+              // The first open result can correct state from before the shared
+              // store existed, but it need not wake sessions already known open.
+              return (
+                change &&
+                (change.state !== 'opened' ||
+                  change.changedAt !== undefined ||
+                  retiredKeys.has(key) ||
+                  staleTerminal.has(key))
+              );
+            };
             const matches = (active.length ? active : retired).filter((target) => {
               const related = parseReference(target.url) && relatedIssueRef(target);
 
               return (
-                byKey.has(canonicalTargetKey(target.url)) ||
-                (!!related && byKey.has(targetStateKey(true, related)))
+                needsCheck(canonicalTargetKey(target.url)) ||
+                (!!related && needsCheck(targetStateKey(true, related)))
               );
             });
 
