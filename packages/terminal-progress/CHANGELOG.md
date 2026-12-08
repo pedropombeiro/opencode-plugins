@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-terminal-progress-1.2.0...opencode-terminal-progress-1.2.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **terminal-progress:** fix pane state lifecycle, wait tracking, and sync race ([69d8ec4](https://github.com/pedropombeiro/opencode-plugins/commit/69d8ec4ff5a26f67c1b0bf84a09012541b5dacf6))
+
 ## [1.2.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-terminal-progress-1.1.0...opencode-terminal-progress-1.2.0) (2026-12-08)
 
 
