@@ -96,11 +96,17 @@ interface Hit {
 
 interface Filters {
   titles: boolean;
+  parts: boolean;
   sessionFilter: boolean;
   since?: number;
   until?: number;
   excerpts: number;
   context: number;
+}
+
+interface Schema {
+  sessions: string;
+  parts: boolean;
 }
 
 type Row = Record<string, unknown>;
@@ -125,16 +131,17 @@ export function searchSessions(options: SearchOptions): Result {
   const db = connect(options.database ?? defaultDatabase());
 
   try {
-    const table = sessionTable(db);
+    const schema = detectSchema(db);
     const filters: Filters = {
       titles: options.titles ?? false,
+      parts: schema.parts,
       sessionFilter: Boolean(options.sessionID || options.directory || options.currentProject),
       since: options.since ? parseDate(options.since) : undefined,
       until: options.until ? parseDate(options.until) : undefined,
       excerpts: options.excerpts ?? 3,
       context: options.context ?? 100,
     };
-    const sessions = loadSessions(db, table, options);
+    const sessions = loadSessions(db, schema.sessions, options);
 
     const searches: Attempt[] = [];
     let results: Session[] = [];
@@ -205,7 +212,7 @@ function connect(path: string): Database {
   return db;
 }
 
-function sessionTable(db: Database): string {
+function detectSchema(db: Database): Schema {
   const tables = new Set(
     db
       .query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'table'")
@@ -217,7 +224,10 @@ function sessionTable(db: Database): string {
     throw new SearchError('Unsupported database schema: no session_message table');
   }
 
-  for (const name of ['session_v2', 'session']) if (tables.has(name)) return name;
+  for (const sessions of ['session_v2', 'session']) {
+    if (tables.has(sessions)) return { sessions, parts: tables.has('session_part') };
+  }
+
   throw new SearchError('Unsupported database schema: no session table');
 }
 
@@ -362,6 +372,7 @@ function search(
   filters: Filters,
 ): Session[] {
   const terms = words ? splitWords(query) : [query];
+  const patterns = terms.map((term) => [term, new RegExp(escapeRegExp(term), 'gi')] as const);
   const hits = new Map<string, Hit[]>();
   const add = (sessionID: string, hit: Hit) => {
     const list = hits.get(sessionID);
@@ -369,13 +380,10 @@ function search(
     if (list) list.push(hit);
     else hits.set(sessionID, [hit]);
   };
-
-  const messages = filters.titles ? [] : candidateMessages(db, sessions, terms, include, filters);
-
-  for (const row of messages) {
-    for (const [source, text] of extract(row.type, row.data, include)) {
-      for (const term of terms) {
-        for (const match of text.matchAll(new RegExp(escapeRegExp(term), 'gi'))) {
+  const record = (row: Message, sources: Iterable<[string, string]>) => {
+    for (const [source, text] of sources) {
+      for (const [term, pattern] of patterns) {
+        for (const match of text.matchAll(pattern)) {
           add(row.session_id, {
             time: row.time_created,
             messageID: row.id,
@@ -386,6 +394,18 @@ function search(
             end: match.index + match[0].length,
           });
         }
+      }
+    }
+  };
+
+  if (!filters.titles) {
+    for (const row of candidateMessages(db, sessions, terms, include, filters)) {
+      record(row, extract(row.type, row.data, include));
+    }
+
+    if (filters.parts) {
+      for (const row of candidateParts(db, sessions, terms, include, filters)) {
+        record(row, extractPart(row.data, include, row.type));
       }
     }
   }
@@ -464,37 +484,31 @@ interface Message {
   data: Json;
 }
 
-function* candidateMessages(
+interface CandidateQuery {
+  table: string;
+  idColumn: string;
+  dataExpr: string;
+  dataParams: SQLQueryBindings[];
+  types: string[];
+}
+
+function* candidateRows(
   db: Database,
+  query: CandidateQuery,
   sessions: Map<string, Candidate>,
   terms: string[],
-  include: Set<Source>,
   filters: Filters,
 ): Generator<Message> {
-  const types = ['user', 'assistant', 'compaction'];
-
-  if (include.has('tools')) types.push('shell', 'synthetic');
-  if (include.has('system')) types.push('system');
-  const params: SQLQueryBindings[] = [];
-  let data = 'data';
-
-  if (!include.has('tools')) {
-    const parts = ['text', ...(include.has('reasoning') ? ['reasoning'] : [])];
-
-    data =
-      "CASE WHEN type = 'assistant' THEN json_object('content', json((" +
-      "SELECT json_group_array(json(j.value)) FROM json_each(data, '$.content') AS j " +
-      `WHERE j.value ->> 'type' IN (${placeholders(parts.length)})))) ELSE data END`;
-    params.push(...parts);
-  }
-
+  const params: SQLQueryBindings[] = [...query.dataParams];
   const clauses = terms.map(() => "data LIKE ? ESCAPE '\\'").join(' OR ');
   let sql =
-    `SELECT id, session_id, type, time_created, ${data} AS data FROM session_message ` +
-    `WHERE type IN (${placeholders(types.length)}) AND (${clauses})`;
+    `SELECT ${query.idColumn} AS id, session_id, type, time_created, ${query.dataExpr} AS data ` +
+    `FROM ${query.table} ` +
+    `WHERE type IN (${placeholders(query.types.length)}) AND (${clauses})`;
 
-  params.push(...types);
+  params.push(...query.types);
   params.push(...terms.map((term) => `%${likeEscape(JSON.stringify(term).slice(1, -1))}%`));
+
   if (filters.sessionFilter) {
     sql += ' AND session_id IN (SELECT value FROM json_each(?))';
     params.push(JSON.stringify([...sessions.keys()]));
@@ -533,57 +547,146 @@ function* candidateMessages(
   }
 }
 
+function candidateMessages(
+  db: Database,
+  sessions: Map<string, Candidate>,
+  terms: string[],
+  include: Set<Source>,
+  filters: Filters,
+): Generator<Message> {
+  const types = ['user', 'assistant', 'compaction'];
+
+  if (include.has('tools')) types.push('shell', 'synthetic');
+  if (include.has('system')) types.push('system');
+
+  let dataExpr = 'data';
+  const dataParams: SQLQueryBindings[] = [];
+
+  if (!include.has('tools')) {
+    const parts = ['text', ...(include.has('reasoning') ? ['reasoning'] : [])];
+
+    dataExpr =
+      "CASE WHEN type = 'assistant' THEN json_object('content', json((" +
+      "SELECT json_group_array(json(j.value)) FROM json_each(data, '$.content') AS j " +
+      `WHERE j.value ->> 'type' IN (${placeholders(parts.length)})))) ELSE data END`;
+    dataParams.push(...parts);
+  }
+
+  return candidateRows(
+    db,
+    { table: 'session_message', idColumn: 'id', dataExpr, dataParams, types },
+    sessions,
+    terms,
+    filters,
+  );
+}
+
+function candidateParts(
+  db: Database,
+  sessions: Map<string, Candidate>,
+  terms: string[],
+  include: Set<Source>,
+  filters: Filters,
+): Generator<Message> {
+  const types = ['text'];
+
+  if (include.has('reasoning')) types.push('reasoning');
+  if (include.has('tools')) types.push('tool');
+
+  return candidateRows(
+    db,
+    { table: 'session_part', idColumn: 'message_id', dataExpr: 'data', dataParams: [], types },
+    sessions,
+    terms,
+    filters,
+  );
+}
+
+export function* extractPart(
+  part: Json,
+  include: Set<Source>,
+  fallbackType?: string,
+): Generator<[string, string]> {
+  const type = typeof part['type'] === 'string' ? part['type'] : fallbackType;
+
+  switch (type) {
+    case 'text':
+      yield ['assistant', text(part['text'])];
+      break;
+
+    case 'reasoning':
+      if (include.has('reasoning')) yield ['reasoning', text(part['text'])];
+      break;
+
+    case 'tool': {
+      if (!include.has('tools')) break;
+
+      const source = `tool:${String(part['name'])}`;
+      const state = isObject(part['state']) ? part['state'] : {};
+
+      if (state['input'] !== undefined && state['input'] !== null) {
+        yield [`${source}:input`, JSON.stringify(state['input'])];
+      }
+
+      const outputs = Array.isArray(state['content']) ? state['content'] : [];
+
+      for (const output of outputs) {
+        if (isObject(output) && output['type'] === 'text') {
+          yield [`${source}:output`, text(output['text'])];
+        }
+      }
+
+      const error = state['error'];
+
+      if (isObject(error)) yield [`${source}:error`, text(error['message'])];
+      else if (typeof error === 'string') yield [`${source}:error`, error];
+      break;
+    }
+  }
+}
+
 export function* extract(
   kind: string,
   data: Json,
   include: Set<Source>,
 ): Generator<[string, string]> {
-  if (kind === 'user') {
-    yield ['user', text(data['text'])];
-  } else if (kind === 'assistant') {
-    const content = Array.isArray(data['content']) ? data['content'] : [];
+  switch (kind) {
+    case 'user':
+      yield ['user', text(data['text'])];
+      break;
 
-    for (const part of content) {
-      if (!isObject(part)) continue;
-      const type = part['type'];
+    case 'assistant': {
+      const content = Array.isArray(data['content']) ? data['content'] : [];
 
-      if (type === 'text') {
-        yield ['assistant', text(part['text'])];
-      } else if (type === 'reasoning' && include.has('reasoning')) {
-        yield ['reasoning', text(part['text'])];
-      } else if (type === 'tool' && include.has('tools')) {
-        const source = `tool:${String(part['name'])}`;
-        const state = isObject(part['state']) ? part['state'] : {};
-
-        if (state['input'] !== undefined && state['input'] !== null) {
-          yield [`${source}:input`, JSON.stringify(state['input'])];
-        }
-
-        const outputs = Array.isArray(state['content']) ? state['content'] : [];
-
-        for (const output of outputs) {
-          if (isObject(output) && output['type'] === 'text') {
-            yield [`${source}:output`, text(output['text'])];
-          }
-        }
-
-        const error = state['error'];
-
-        if (isObject(error)) yield [`${source}:error`, text(error['message'])];
-        else if (typeof error === 'string') yield [`${source}:error`, error];
+      for (const part of content) {
+        if (!isObject(part)) continue;
+        yield* extractPart(part, include);
       }
-    }
-  } else if (kind === 'compaction') {
-    yield ['compaction', text(data['summary'])];
-  } else if (kind === 'shell' && include.has('tools')) {
-    yield ['shell:command', text(data['command'])];
-    const output = isObject(data['output']) ? data['output'] : {};
 
-    yield ['shell:output', text(output['output'])];
-  } else if (kind === 'synthetic' && include.has('tools')) {
-    yield ['synthetic', text(data['text'])];
-  } else if (kind === 'system' && include.has('system')) {
-    yield ['system', text(data['text'])];
+      break;
+    }
+
+    case 'compaction':
+      yield ['compaction', text(data['summary'])];
+      break;
+
+    case 'shell':
+      if (include.has('tools')) {
+        const output = isObject(data['output']) ? data['output'] : {};
+
+        yield ['shell:command', text(data['command'])];
+        yield ['shell:output', text(output['output'])];
+      }
+
+      break;
+
+    case 'synthetic':
+      if (include.has('tools')) yield ['synthetic', text(data['text'])];
+      break;
+
+    case 'system':
+      if (include.has('system')) yield ['system', text(data['text'])];
+      break;
   }
 }
 

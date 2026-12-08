@@ -95,9 +95,9 @@ A session is part of the current project when it has the same project ID. Direct
 repository share the `global` project, so those sessions must also share a directory. Without a
 current session, such as on the home screen, the project comes from the directory.
 
-The search depends on OpenCode's internal database schema: the `session_message` table and
-`session_v2`, or `session` on older versions. ASCII letters match in any case; other letters
-must match the case of the query.
+The search depends on OpenCode's internal database schema: `session_message`, `session_part`
+when present, and `session_v2` (or `session` on older versions). ASCII letters match in any case;
+other letters must match the case of the query.
 
 ## Installation
 
