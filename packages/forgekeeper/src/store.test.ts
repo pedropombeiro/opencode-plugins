@@ -18,7 +18,7 @@ const found = (count = 1): Lookup => ({
 });
 
 function harness(
-  load: (directory: string) => Promise<Lookup>,
+  load: (directory: string, manual: boolean) => Promise<Lookup>,
   extra: Partial<Parameters<typeof createStatusStore>[0]> = {},
 ) {
   let clock = 0;
@@ -176,6 +176,33 @@ describe('createStatusStore', () => {
     await store.refresh('/a');
     expect(store.get('/a').error).toBeUndefined();
     expect(store.get('/a').lookup).toEqual(found());
+    store.dispose();
+  });
+
+  test('manual refresh replaces an in-flight background lookup', async () => {
+    const resolvers: ((lookup: Lookup) => void)[] = [];
+    const modes: boolean[] = [];
+    const loaded: Lookup[] = [];
+    const { store } = harness(
+      (_key, manual) => {
+        modes.push(manual);
+        return new Promise((done) => resolvers.push(done));
+      },
+      { onLoad: (_key, _previous, next) => void loaded.push(next) },
+    );
+
+    store.acquire('/a');
+    const refresh = store.refresh('/a', true);
+
+    resolvers[0](found(2));
+    await flush();
+    expect(modes).toEqual([false, true]);
+    expect(loaded).toEqual([]);
+    expect(store.refresh('/a', true)).not.toBe(refresh);
+    resolvers[1](found());
+    expect((await refresh).lookup).toEqual(found());
+    expect(loaded).toEqual([found()]);
+    expect(modes).toEqual([false, true]);
     store.dispose();
   });
 

@@ -1192,6 +1192,7 @@ export async function setupStatus(
       targetKey?: string;
       complete: boolean;
       issueStates?: Map<string, boolean>;
+      manual: boolean;
     }
   >();
   const observedIssues = new Map<string, Map<string, boolean>>();
@@ -1211,7 +1212,7 @@ export async function setupStatus(
   }
 
   const service = createStatusService({
-    async load(key, previous) {
+    async load(key, previous, manual) {
       if (key === HOME) return { kind: 'none', reason: 'No session is open' };
 
       const session = await ctx.session.get({ sessionID: key });
@@ -1231,6 +1232,26 @@ export async function setupStatus(
 
       foreign.delete(key);
       const state = await host.state(key);
+
+      if (manual) {
+        for (const target of state.targets.length ? state.targets : (state.retired ?? [])) {
+          const issueRef = relatedIssueRef(target);
+
+          if (issueRef) issueCache.invalidate(requestKey(issueRef));
+          const parsed = parseReference(target.url);
+
+          if (!parsed) continue;
+          if (parsed.issue) {
+            issueCache.invalidate(requestKey(parsed.ref));
+            continue;
+          }
+
+          statusCache.invalidate(requestKey(parsed.ref));
+          feedbackCache.invalidate(requestKey(parsed.ref));
+          requestCache.invalidate(requestKey(parsed.ref));
+        }
+      }
+
       const located = await locate(deps.forges, {
         directory,
         targets: classifyTargets(targetOutput(state.targets)),
@@ -1265,6 +1286,7 @@ export async function setupStatus(
         targetKey: resolved.targetKey,
         complete: resolved.complete,
         issueStates: resolved.issueStates,
+        manual,
       });
       return resolved.lookup;
     },
@@ -1311,13 +1333,14 @@ export async function setupStatus(
           )
           .map(({ url }) => url),
       );
-      const issues = pendingCleanupMeta.get(lookup)?.issueStates;
+      const meta = pendingCleanupMeta.get(lookup);
+      const issues = meta?.issueStates;
 
-      if (issues) {
+      if (meta && issues) {
         const prior = observedIssues.get(sessionID) ?? new Map<string, boolean>();
 
         for (const [url, open] of issues) {
-          if (!open && prior.get(url) === true) rememberClosed(sessionID, [url]);
+          if (!open && (meta.manual || prior.get(url) === true)) rememberClosed(sessionID, [url]);
           prior.set(url, open);
         }
 
@@ -1692,32 +1715,12 @@ export async function setupStatus(
         }),
       };
     },
-    async refresh(sessionID: string) {
+    refresh(sessionID: string) {
       const lookup = service.get(sessionID).lookup;
 
       if (lookup?.kind === 'found')
         for (const request of lookup.requests) reviews.invalidate(sessionID, request);
-      const state = await host.state(sessionID);
-      const refreshTargets = state.targets.length ? state.targets : (state.retired ?? []);
-
-      for (const target of refreshTargets) {
-        const issueRef = relatedIssueRef(target);
-
-        if (issueRef) issueCache.invalidate(requestKey(issueRef));
-        const parsed = parseReference(target.url);
-
-        if (!parsed) continue;
-        if (parsed.issue) {
-          issueCache.invalidate(requestKey(parsed.ref));
-          continue;
-        }
-
-        statusCache.invalidate(requestKey(parsed.ref));
-        feedbackCache.invalidate(requestKey(parsed.ref));
-        requestCache.invalidate(requestKey(parsed.ref));
-      }
-
-      return service.refresh(sessionID);
+      return service.refresh(sessionID, true);
     },
     cleanupCandidates: (options?: {
       scanID?: string;

@@ -7,12 +7,19 @@ export interface CleanupReady {
   reason: string;
 }
 
+export interface IssueTargetStatus {
+  url: string;
+  open?: boolean;
+  retired?: boolean;
+}
+
 // `explicitTarget` on `none` marks explicit PR/MR targets that couldn't be
 // resolved, unlike targets that aren't PRs/MRs, such as issues.
 export type Lookup =
   | {
       kind: 'none';
       reason: string;
+      issues?: IssueTargetStatus[];
       explicitTarget?: boolean;
       cleanupReady?: CleanupReady;
       forge?: ForgeScope;
@@ -89,7 +96,7 @@ export function snapshotForge(
 }
 
 export interface StoreOptions {
-  load: (key: string) => Promise<Lookup>;
+  load: (key: string, manual: boolean) => Promise<Lookup>;
   // Receives the key whose snapshot changed.
   onChange: (key: string) => void;
   // Called after each successful load with the lookup it replaced.
@@ -113,6 +120,7 @@ interface Entry {
   refs: number;
   failures: number;
   inflight?: Promise<Snapshot>;
+  manual?: boolean;
   // The running load started before a change, so its result is discarded.
   invalidated?: boolean;
   // A change happened while nothing polled, so the next acquire loads at once.
@@ -193,17 +201,26 @@ export function createStatusStore(options: StoreOptions) {
     }, delay);
   };
 
-  function refresh(key: string): Promise<Snapshot> {
+  function refresh(key: string, manual = false): Promise<Snapshot> {
     if (disposed) return Promise.resolve({ loading: false });
 
     const value = entry(key);
 
-    if (value.inflight) return value.inflight;
+    if (value.inflight) {
+      // A manual refresh must not reuse a background load that may have used cached data.
+      if (manual && !value.manual) {
+        value.manual = true;
+        value.invalidated = true;
+      }
 
+      return value.inflight;
+    }
+
+    value.manual = manual;
     value.stale = false;
     update(key, value, { loading: true });
     value.inflight = options
-      .load(key)
+      .load(key, manual)
       .then(
         (lookup) => {
           // A load that started before a change, such as new session targets,
@@ -255,7 +272,7 @@ export function createStatusStore(options: StoreOptions) {
         value.inflight = undefined;
         if (value.invalidated && !disposed) {
           value.invalidated = false;
-          return refresh(key);
+          return refresh(key, value.manual);
         }
 
         schedule(key, value);

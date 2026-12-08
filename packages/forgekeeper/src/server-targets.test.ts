@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import type { ReviewComment, ReviewRequest } from './forge';
+import { detailsMessage } from './format';
 import { FETCH_INTERVAL, SETTLE_TIME } from './human-review-watch';
 import { SUMMARY_MAX_TOKENS } from './review-summary';
+import { cleanupWatchKey } from './session-cleanup';
 import {
   defaultSessions,
   duoComment,
@@ -1286,6 +1288,71 @@ describe('startup sweep', () => {
       await app.refresh('one');
       await settle();
       expect(app.sessions.get('one')?.title).toBe('[○ !456] Review changes');
+    } finally {
+      await app.cleanup();
+    }
+  });
+
+  test('manual status refresh retires an issue first seen closed and preserves cleanup eligibility', async () => {
+    const url = 'https://github.com/owner/repo/issues/103';
+    const forge = new StatusForge('github');
+
+    forge.issues.set('owner/repo#103', { forge: 'github', open: false, url });
+    const app = await harness({ status: forge });
+
+    try {
+      await app.set({ target: url });
+      await app.watch(['one'], 'one');
+      await settle();
+      expect(await app.target('one')).toMatchObject({ url });
+      expect(app.storage.get(cleanupWatchKey('one'))).toMatchObject({ ready: true });
+      forge.issueReadTargets.length = 0;
+
+      const { snapshot } = await app.refresh('one');
+
+      expect(detailsMessage(snapshot)).toContain(`Issue closed: ${url}`);
+      await settle();
+      expect(forge.issueReadTargets).toContain('owner/repo#103');
+      expect(await app.target('one')).toEqual({});
+      expect(app.sessions.get('one')?.title).toBe('[✓ #103] Review changes');
+      expect(app.lastStatus('one')?.snapshot.lookup).toMatchObject({
+        issues: [{ url, open: false, retired: true }],
+        cleanupReady: { kind: 'closed-issues' },
+      });
+      expect(app.storage.get(cleanupWatchKey('one'))).toMatchObject({ ready: true });
+    } finally {
+      await app.cleanup();
+    }
+  });
+
+  test('manual status refresh reports unavailable issues without retiring them', async () => {
+    const forge = new StatusForge();
+
+    forge.issues.set('group/project#42', {
+      forge: 'gitlab',
+      open: true,
+      assignees: [],
+      labels: [],
+    });
+    const app = await harness({ status: forge });
+
+    try {
+      await app.set({ target: issue });
+      const initial = await app.refresh('one');
+
+      expect(detailsMessage(initial.snapshot)).toContain(`Issue open: ${issue}`);
+      await settle();
+      const watch = app.storage.get(cleanupWatchKey('one'));
+
+      expect(watch).toMatchObject({ ready: false, notified: false });
+      forge.issues.clear();
+      const missing = await app.refresh('one');
+
+      expect(detailsMessage(missing.snapshot)).toContain(`Issue unavailable: ${issue}`);
+      expect(missing.snapshot.lookup?.cleanupReady).toBeUndefined();
+      await settle();
+      expect(await app.target('one')).toMatchObject({ url: issue });
+      expect(app.storage.get(cleanupWatchKey('one'))).toEqual(watch);
     } finally {
       await app.cleanup();
     }
