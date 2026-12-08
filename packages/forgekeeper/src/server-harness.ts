@@ -101,6 +101,7 @@ export interface Options {
   >;
   // The instance's checkout. Defaults to /repo.
   directory?: string;
+  projectID?: string;
   activity?: number;
   ignoreServerArchive?: boolean;
   permissionDecision?: (input: {
@@ -505,7 +506,7 @@ export async function harness(options: Options = {}) {
         };
       },
     },
-    location: { directory },
+    location: { directory, ...(options.projectID ? { project: { id: options.projectID } } : {}) },
     options: { inbox: true, delivery: { reviews: 'summary' }, ...options.pluginOptions },
     storage: {
       // Copies like durable storage, so later changes in memory don't count as stored.

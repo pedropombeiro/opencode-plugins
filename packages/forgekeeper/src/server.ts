@@ -581,7 +581,10 @@ export async function setupServer(
 
         if (!catalog)
           throw new Error('Pruning needs forge access, which this checkout does not have.');
-        pruned = await closedTargetUrls(state.targets, catalog, ctx.location.directory);
+        pruned = await closedTargetUrls(state.targets, catalog, ctx.location.directory, {
+          now: status?.now,
+          observe: (states) => watcher?.observeStates(states, sessionID),
+        });
         result = applyTargetChange(
           state.targets,
           { operation: 'remove', targets: pruned.closed.map((url) => ({ url })) },
@@ -611,7 +614,12 @@ export async function setupServer(
       };
 
       await save(sessionID, next);
-      watcher?.targetsChanged(sessionID, result.targets, result.retired);
+      watcher?.targetsChanged(
+        sessionID,
+        result.targets,
+        result.retired,
+        result.targets.filter(({ url }) => !state.targets.some((target) => target.url === url)),
+      );
       await instruct(sessionID).catch(() => {});
       await rpc.events.emit('targetChanged', { sessionID, ...targetOutput(result.targets) });
       await update(sessionID, {
@@ -1118,6 +1126,7 @@ export async function setupServer(
     watchLifecycle: settings.watch.lifecycle,
     updateTitle: (sessionID) => schedule(sessionID),
     retireTargets,
+    observe: (states) => watcher?.observeStates(states),
     onRetired: async ({ targets, sessions }) => {
       const targetWord = targets === 1 ? 'target' : 'targets';
       const scope = sessions === 1 ? 'in 1 session' : `across ${sessions} sessions`;

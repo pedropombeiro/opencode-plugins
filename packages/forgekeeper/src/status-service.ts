@@ -317,6 +317,10 @@ export function createStatusService(options: StatusServiceOptions) {
       };
     },
     refresh: (key: string) => store.refresh(key),
+    recheck(key: string) {
+      store.invalidate(key);
+      return store.refresh(key);
+    },
     checkFeedback(url: string, invalidate: (sessionID: string, request: ReviewRequest) => void) {
       if (disposed || feedbackPaused) return;
 

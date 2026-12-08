@@ -3,6 +3,7 @@ import type { FeedbackItem } from './feedback-inbox';
 import { parseReference, type ForgeCatalog } from './forges';
 import { CONCURRENCY, mapLimit } from './limit';
 import { linkedOwner, type DirectorySession } from './linked-session';
+import { targetStateKey, type TargetState } from './observed-target-state';
 import { closedTargetUrls } from './session-cleanup';
 import { scanAll } from './status-server-helpers';
 import { targetsPrefix, type Target, type TitleMarks } from './target';
@@ -53,6 +54,7 @@ export interface StartupSweepDependencies {
   retireTargets: (sessionID: string, closedUrls: ReadonlySet<string>) => Promise<number>;
   onRetired?: (summary: { targets: number; sessions: number }) => Promise<void> | void;
   onPreviousMarks?: (marks: TitleMarks) => void;
+  observe?: (states: TargetState[]) => void;
   isClosing: () => boolean;
   signal?: AbortSignal;
   now?: () => number;
@@ -121,13 +123,7 @@ export function canonicalTargetKey(url: string): string {
 
   if (!parsed) return url;
 
-  return JSON.stringify([
-    parsed.issue,
-    parsed.ref.forge,
-    parsed.ref.host.toLowerCase(),
-    parsed.ref.project.toLowerCase(),
-    parsed.ref.iid,
-  ]);
+  return targetStateKey(parsed.issue, parsed.ref);
 }
 
 type RetirementInboxItem = Pick<
@@ -447,12 +443,17 @@ export async function runStartupSweep(deps: StartupSweepDependencies): Promise<v
     }
 
     if (selected.length > 0 && !deps.isClosing()) {
+      let observations: TargetState[] = [];
       const { closed, unchecked } = await closedTargetUrls(
         batchTargets,
         deps.forges,
         deps.directory,
         {
           signal: deps.signal,
+          now: deps.now,
+          observe: (states) => {
+            observations = states;
+          },
         },
       );
 
@@ -518,6 +519,8 @@ export async function runStartupSweep(deps: StartupSweepDependencies): Promise<v
           nextChecked[candidate.sessionID] = now;
         }
       });
+
+      if (!deps.isClosing()) deps.observe?.(observations);
     }
   }
 

@@ -249,7 +249,8 @@ opens the status dialog. These commands are also available from the command pale
 When a session becomes eligible for cleanup, Forgekeeper shows a reminder banner above the
 composer, emits a one-time notice toast, and offers **Clean up session** (`ctrl+d`) in the
 status dialog. Issue-only sessions check their issue status when opened, after a turn ends,
-when targets change, or on manual refresh rather than on the background PR/MR polling timer.
+when targets change, on manual refresh, or when another session observes a state change.
+They don't use the background PR/MR polling timer.
 
 ### Desktop app
 
@@ -302,6 +303,13 @@ invalidates the selected session's target caches and feedback fetch timestamps. 
 invalidate the checkout's caches before notifying watched sessions, so changes such as pushes
 can be observed. Caches are not shared between checkouts, whose CLI credentials and repository
 context may differ.
+
+Target state is shared separately from the forge response cache. When Forgekeeper observes a
+closure, merge, or reopen, it checks other sessions that reference the target, even if their
+tabs are closed. This also works across worktrees of the same OpenCode project on the same
+server. Each checkout uses its own forge access. Each session keeps its own cleanup status,
+lifecycle updates, and retirement guards. Forgekeeper records transitions so a later check
+can also reconcile a session that moved or missed the update during a reload.
 
 ### Which sessions the server watches
 
