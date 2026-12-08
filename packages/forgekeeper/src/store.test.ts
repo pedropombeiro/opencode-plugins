@@ -206,6 +206,34 @@ describe('createStatusStore', () => {
     store.dispose();
   });
 
+  test.each([false, true])(
+    'uses manual mode after invalidation only if requested again (%s)',
+    async (manual) => {
+      const resolvers: ((lookup: Lookup) => void)[] = [];
+      const modes: boolean[] = [];
+      const loaded: Lookup[] = [];
+      const { store } = harness(
+        (_key, mode) => {
+          modes.push(mode);
+          return new Promise((done) => resolvers.push(done));
+        },
+        { onLoad: (_key, _previous, next) => void loaded.push(next) },
+      );
+      const refresh = store.refresh('/a', true);
+
+      store.invalidate('/a');
+      if (manual) expect(store.refresh('/a', true)).toBe(refresh);
+      resolvers[0](found(2));
+      await flush();
+      expect(modes).toEqual([true, manual]);
+      expect(loaded).toEqual([]);
+      resolvers[1](found());
+      expect((await refresh).lookup).toEqual(found());
+      expect(loaded).toEqual([found()]);
+      store.dispose();
+    },
+  );
+
   test('marks failed lookups of explicit targets, keeping the cause', async () => {
     let attempt = 0;
     const { store } = harness(async () => {

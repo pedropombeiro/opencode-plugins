@@ -332,8 +332,11 @@ export function createStatusStore(options: StoreOptions) {
 
       if (!value) return;
 
-      if (value.inflight) value.invalidated = true;
-      else if (value.refs > 0) void refresh(key);
+      if (value.inflight) {
+        value.invalidated = true;
+        // A manual refresh of the old state does not apply to the new state.
+        value.manual = false;
+      } else if (value.refs > 0) void refresh(key);
       else value.stale = true;
     },
     // Records whether the key has explicit PR/MR targets, such as after a
