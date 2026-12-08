@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-terminal-progress-1.1.0...opencode-terminal-progress-1.2.0) (2026-12-08)
+
+
+### Features
+
+* **terminal-progress:** add OSC 7501 program status reporting ([dfaeec4](https://github.com/pedropombeiro/opencode-plugins/commit/dfaeec47bf6ac0caf8dcb54c37e97134c965d06a))
+
 ## [1.1.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-terminal-progress-1.0.2...opencode-terminal-progress-1.1.0) (2026-10-10)
 
 
