@@ -21,6 +21,7 @@ Requires OpenCode 2.2 or later. For OpenCode 1, install the `opencode-v1` dist-t
 - Multiple webhook targets -- send the same state to several Home Assistant instances
 - Includes question choices in `waiting` payloads -- HA can render actionable notifications with the available options
 - Remote permission response -- approve or deny agent permissions from HA (via entity polling)
+- Clears answered prompts from the phone notification center, so notifications never linger after the agent resumes
 - JSON payload, compatible with Home Assistant's webhook trigger out of the box
 
 ## States
@@ -375,7 +376,27 @@ template:
         device_class: enum
         state: >
           {%- if trigger.platform == 'event' -%}
-            idle
+            {#- Drop the terminal states the timer just highlighted, keep
+                sessions that still wait or run, so a prompt waiting on
+                input survives an unrelated session's auto-revert. -#}
+            {%- set ns = namespace(states=[]) -%}
+            {%- for v in this.attributes.get('sessions', {}).values()
+                  if v.state not in ['error', 'completed', 'idle'] -%}
+              {%- set ns.states = ns.states + [v.state] -%}
+            {%- endfor -%}
+            {%- if ns.states | length == 0 -%}
+              idle
+            {%- else -%}
+              {%- set prio = {'waiting': 1, 'busy': 2} -%}
+              {%- set ns2 = namespace(best='idle', best_prio=99) -%}
+              {%- for s in ns.states -%}
+                {%- if prio.get(s, 50) < ns2.best_prio -%}
+                  {%- set ns2.best = s -%}
+                  {%- set ns2.best_prio = prio.get(s, 50) -%}
+                {%- endif -%}
+              {%- endfor -%}
+              {{ ns2.best }}
+            {%- endif -%}
           {%- else -%}
             {%- set prev = this.attributes.get('sessions', {}) -%}
             {%- set sid = trigger.json.sessionId | default('unknown') -%}
@@ -416,7 +437,13 @@ template:
         attributes:
           sessions: >
             {%- if trigger.platform == 'event' -%}
-              {}
+              {#- Keep in sync with the state branch above. -#}
+              {%- set ns = namespace(sessions={}) -%}
+              {%- for k, v in this.attributes.get('sessions', {}).items()
+                    if v.state not in ['error', 'completed', 'idle'] -%}
+                {%- set ns.sessions = dict(ns.sessions, **{k: v}) -%}
+              {%- endfor -%}
+              {{ ns.sessions }}
             {%- else -%}
               {%- set prev = this.attributes.get('sessions', {}) -%}
               {%- set sid = trigger.json.sessionId | default('unknown') -%}
@@ -527,7 +554,7 @@ automation:
 
 The aggregate state reflects the highest-priority active session (`error` > `waiting` > `busy` > `completed` > `idle`). The `sessions` attribute stores a dict of active sessions keyed by `sessionId`, each with `state`, `hostname`, and `project`.
 
-The `completed` state is synthesized when the agent goes from `busy` → `idle` after at least 10 seconds -- a signal that a real task finished. The timer ensures transient states (`error`, `completed`) auto-revert to `idle` after 5 seconds. The `waiting_*` and `permission_id` attributes are cleared when a non-waiting webhook arrives, preventing stale values.
+The `completed` state is synthesized when the agent goes from `busy` → `idle` after at least 10 seconds -- a signal that a real task finished. The timer ensures transient states (`error`, `completed`) auto-revert to `idle` after 5 seconds, keeping sessions that are still active (`waiting`, `busy`) so a prompt waiting on input survives an unrelated session's auto-revert. The `waiting_*` and `permission_id` attributes are cleared when a non-waiting webhook arrives, preventing stale values.
 
 ### Actionable mobile notification when waiting for input
 
@@ -591,6 +618,10 @@ automation:
           action_approve: "{{ 'APPROVE_' ~ context.id }}"
           action_deny: "{{ 'DENY_' ~ context.id }}"
           action_always: "{{ 'ALWAYS_' ~ context.id }}"
+          # Tag for a later clear_notification. Matches the key the sensor
+          # above stores in its sessions attribute (the session ID).
+          notify_tag: >-
+            {{ trigger.json.sessionId | default('') }}
       - variables:
           notification_message: >
             {{ trigger.json.project | default('unknown') }}
@@ -614,6 +645,7 @@ automation:
                   title: opencode is waiting for input
                   message: '{{ notification_message }}'
                   data:
+                    tag: '{{ notify_tag }}'
                     push:
                       interruption-level: time-sensitive
                     actions:
@@ -639,9 +671,31 @@ automation:
                       action: '{{ action_always }}'
                 timeout: '00:02:00'
                 continue_on_timeout: true
+              # On timeout wait.trigger is None; resolve the notification
+              # ourselves instead of erroring in the choose conditions.
+              - if:
+                  - condition: template
+                    alias: Wait timed out
+                    value_template: '{{ wait.trigger is none }}'
+                then:
+                  - if:
+                      - condition: template
+                        alias: Prompt no longer pending
+                        value_template: >-
+                          {{ (state_attr('sensor.opencode_agent_status', 'sessions')
+                              | default({}, true))
+                             .get(trigger.json.sessionId | default(''), {})
+                             .get('state', '') != 'waiting' }}
+                    then:
+                      - action: notify.mobile_app_your_phone
+                        data:
+                          message: clear_notification
+                          data:
+                            tag: '{{ notify_tag }}'
+                      - stop: Notification cleared; prompt resolved elsewhere
               - choose:
                   - alias: Approve
-                    conditions: '{{ wait.trigger is defined and wait.trigger.event.data.action == action_approve }}'
+                    conditions: '{{ wait.trigger is not none and wait.trigger.event.data.action == action_approve }}'
                     sequence:
                       - action: input_text.set_value
                         target:
@@ -649,7 +703,7 @@ automation:
                         data:
                           value: '{{ permission_id }}:allow'
                   - alias: Always Allow
-                    conditions: '{{ wait.trigger is defined and wait.trigger.event.data.action == action_always }}'
+                    conditions: '{{ wait.trigger is not none and wait.trigger.event.data.action == action_always }}'
                     sequence:
                       - action: input_text.set_value
                         target:
@@ -657,7 +711,7 @@ automation:
                         data:
                           value: '{{ permission_id }}:always'
                   - alias: Deny
-                    conditions: '{{ wait.trigger is defined and wait.trigger.event.data.action == action_deny }}'
+                    conditions: '{{ wait.trigger is not none and wait.trigger.event.data.action == action_deny }}'
                     sequence:
                       - action: input_text.set_value
                         target:
@@ -672,15 +726,57 @@ automation:
                   title: opencode is waiting for input
                   message: '{{ notification_message }}'
                   data:
+                    tag: '{{ notify_tag }}'
                     push:
                       interruption-level: time-sensitive
                     actions: '{{ question_actions }}'
+              - variables:
+                  option_action_ids: "{{ question_actions | map(attribute='action') | list }}"
+              - wait_for_trigger:
+                  - trigger: event
+                    event_type: mobile_app_notification_action
+                timeout: '00:02:00'
+                continue_on_timeout: true
+              # On timeout wait.trigger is None; resolve the notification
+              # ourselves instead of erroring in the condition below.
+              - if:
+                  - condition: template
+                    alias: Wait timed out
+                    value_template: '{{ wait.trigger is none }}'
+                then:
+                  - if:
+                      - condition: template
+                        alias: Prompt no longer pending
+                        value_template: >-
+                          {{ (state_attr('sensor.opencode_agent_status', 'sessions')
+                              | default({}, true))
+                             .get(trigger.json.sessionId | default(''), {})
+                             .get('state', '') != 'waiting' }}
+                    then:
+                      - action: notify.mobile_app_your_phone
+                        data:
+                          message: clear_notification
+                          data:
+                            tag: '{{ notify_tag }}'
+                      - stop: Notification cleared; prompt resolved elsewhere
+              - condition: template
+                value_template: >-
+                  {{ wait.trigger is not none and
+                     wait.trigger.event.data.action in option_action_ids }}
+              - variables:
+                  chosen_index: "{{ wait.trigger.event.data.action.split('_')[1] | int }}"
+              - action: input_text.set_value
+                target:
+                  entity_id: input_text.opencode_permission_response
+                data:
+                  value: 'question:{{ permission_id }}:{{ chosen_index }}'
         default:
           - action: notify.mobile_app_your_phone
             data:
               title: opencode is waiting for input
               message: '{{ notification_message }}'
               data:
+                tag: '{{ notify_tag }}'
                 push:
                   interruption-level: time-sensitive
 ```
@@ -692,6 +788,60 @@ Key design choices:
 - **`durationMs >= 30000`** -- uses the plugin's per-session busy timer instead of HA's `last_changed`, which can be inaccurate when sessions overlap.
 - **Permission reply** -- tapping Approve/Deny writes to `input_text.opencode_permission_response` using the format `<permissionId>:<response>`, which the plugin polls for.
 - **Question actions** -- dynamically builds notification buttons from the question's options (up to 10, the iOS limit). Tapping one writes `question:<requestId>:<optionIndex>` to the same entity; the plugin resolves the index back to the option label and replies to OpenCode.
+- **Notification tag** -- every notification carries `notify_tag` (the session ID, the same key the sensor stores in `sessions`), so the clear automation below can target it later.
+- **Timeout fallback** -- on wait timeout, `wait.trigger` is `None`. The automation then clears the notification when the sensor no longer shows the prompt as pending, which also keeps the `wait.trigger.event` templates from erroring on `None`. A prompt that is somehow still pending keeps its notification as the standing reminder.
+- **Clear when answered elsewhere** -- the companion automation in the next section removes the notification as soon as the session resumes, without waiting for the timeout.
+
+### Clear the notification when answered elsewhere
+
+Answering at the keyboard resumes the session and leaves the phone notification behind. The
+automation below watches the sensor's `sessions` attribute and sends Home Assistant's
+`clear_notification` command for every session that stopped waiting, which removes the
+notification, buttons included, from the notification center. It pairs with the `notify_tag`
+that the notify automation above puts on every notification.
+
+The Companion app needs version 2021.5 or later for `clear_notification`. iOS delivers the
+clear as a push, so it can arrive late or never when the app has not been used recently. The
+notify automation's timeout fallback covers that case.
+
+```yaml
+automation:
+  - alias: Clear answered OpenCode prompt notification
+    mode: queued
+    max: 20
+    triggers:
+      - trigger: state
+        entity_id: sensor.opencode_agent_status
+        attribute: sessions
+    actions:
+      - variables:
+          from_sessions: >-
+            {{ (trigger.from_state.attributes.get('sessions')
+                if trigger.from_state else none) | default({}, true) }}
+          to_sessions: >-
+            {{ (trigger.to_state.attributes.get('sessions')
+                if trigger.to_state else none) | default({}, true) }}
+          resolved_keys: >
+            {%- set resolved = [] -%}
+            {%- for key, entry in from_sessions.items() -%}
+              {%- if entry.get('state', '') == 'waiting'
+                    and to_sessions.get(key, {}).get('state', '') != 'waiting' -%}
+                {%- set resolved = resolved + [key] -%}
+              {%- endif -%}
+            {%- endfor -%}
+            {{ resolved }}
+      - repeat:
+          for_each: '{{ resolved_keys }}'
+          sequence:
+            - action: notify.mobile_app_your_phone
+              data:
+                message: clear_notification
+                data:
+                  tag: '{{ repeat.item }}'
+```
+
+Clearing a tag with no matching notification is a no-op, so prompts that never produced a
+notification (resolved before the notify automation sent one) cost nothing.
 
 ### Session duration tracking
 
