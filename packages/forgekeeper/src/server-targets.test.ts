@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import type { ReviewComment, ReviewRequest } from './forge';
 import { detailsMessage } from './format';
 import { FETCH_INTERVAL, SETTLE_TIME } from './human-review-watch';
@@ -1325,38 +1325,45 @@ describe('startup sweep', () => {
     }
   });
 
-  test('manual status refresh reports unavailable issues without retiring them', async () => {
-    const forge = new StatusForge();
+  test.each(['missing', 'failed'])(
+    'manual status refresh keeps an issue active when its lookup is %s',
+    async (outcome) => {
+      const forge = new StatusForge();
 
-    forge.issues.set('group/project#42', {
-      forge: 'gitlab',
-      open: true,
-      assignees: [],
-      labels: [],
-    });
-    const app = await harness({ status: forge });
+      forge.issues.set('group/project#42', {
+        forge: 'gitlab',
+        open: true,
+        assignees: [],
+        labels: [],
+      });
+      const app = await harness({ status: forge });
 
-    try {
-      await app.set({ target: issue });
-      const initial = await app.refresh('one');
+      try {
+        await app.set({ target: issue });
+        const initial = await app.refresh('one');
 
-      expect(detailsMessage(initial.snapshot)).toContain(`Issue open: ${issue}`);
-      await settle();
-      const watch = app.storage.get(cleanupWatchKey('one'));
+        expect(detailsMessage(initial.snapshot)).toContain(`Issue open: ${issue}`);
+        await settle();
+        const watch = app.storage.get(cleanupWatchKey('one'));
 
-      expect(watch).toMatchObject({ ready: false, notified: false });
-      forge.issues.clear();
-      const missing = await app.refresh('one');
+        expect(watch).toMatchObject({ ready: false, notified: false });
+        const lookup = spyOn(forge, 'issue');
 
-      expect(detailsMessage(missing.snapshot)).toContain(`Issue unavailable: ${issue}`);
-      expect(missing.snapshot.lookup?.cleanupReady).toBeUndefined();
-      await settle();
-      expect(await app.target('one')).toMatchObject({ url: issue });
-      expect(app.storage.get(cleanupWatchKey('one'))).toEqual(watch);
-    } finally {
-      await app.cleanup();
-    }
-  });
+        if (outcome === 'failed') lookup.mockRejectedValue(new Error('Forge unavailable'));
+        else lookup.mockResolvedValue(undefined);
+        const unavailable = await app.refresh('one');
+
+        expect(lookup).toHaveBeenCalledTimes(1);
+        expect(detailsMessage(unavailable.snapshot)).toContain(`Issue unavailable: ${issue}`);
+        expect(unavailable.snapshot.lookup?.cleanupReady).toBeUndefined();
+        await settle();
+        expect(await app.target('one')).toMatchObject({ url: issue });
+        expect(app.storage.get(cleanupWatchKey('one'))).toEqual(watch);
+      } finally {
+        await app.cleanup();
+      }
+    },
+  );
 
   test('defers retiring a GitHub PR whose lifecycle record or unread inbox item uses different repo casing', async () => {
     const ghLower = 'https://github.com/owner/repo/pull/42';
