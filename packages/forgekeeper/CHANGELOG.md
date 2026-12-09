@@ -1,5 +1,17 @@
 # Changelog
 
+## [6.12.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.11.2...opencode-forgekeeper-6.12.0) (2026-12-09)
+
+
+### Features
+
+* **forgekeeper:** allow related issues from another forge ([#358](https://github.com/pedropombeiro/opencode-plugins/issues/358)) ([e7c198a](https://github.com/pedropombeiro/opencode-plugins/commit/e7c198ace0b982143ecda917552f5d64742a1f6c))
+
+
+### Bug Fixes
+
+* **forgekeeper:** clarify GitLab merge readiness scope ([#357](https://github.com/pedropombeiro/opencode-plugins/issues/357)) ([6c54071](https://github.com/pedropombeiro/opencode-plugins/commit/6c54071e48f3652fd4bd90d07e40c14f03295c81))
+
 ## [6.11.2](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.11.1...opencode-forgekeeper-6.11.2) (2026-12-09)
 
 
