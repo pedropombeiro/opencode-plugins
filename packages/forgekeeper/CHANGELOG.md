@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.11.2](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.11.1...opencode-forgekeeper-6.11.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* **forgekeeper:** keep fixture commits unsigned ([#352](https://github.com/pedropombeiro/opencode-plugins/issues/352)) ([5e49aeb](https://github.com/pedropombeiro/opencode-plugins/commit/5e49aebc9a9db47ed7a98b7a8bf76f3d985602ce))
+
 ## [6.11.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.11.0...opencode-forgekeeper-6.11.1) (2026-12-09)
 
 
