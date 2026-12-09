@@ -423,6 +423,20 @@ describe('session targets', () => {
     await app.cleanup();
   });
 
+  test('adds a GitHub PR with a GitLab work item as its related issue', async () => {
+    const app = await harness();
+    const workItem = 'https://gitlab.com/group/project/-/work_items/42';
+    const pr = 'https://github.com/owner/repo/pull/456';
+
+    await app.set({ target: workItem });
+    await app.set({ operation: 'add', target: pr, issue_url: workItem });
+    expect(await app.target()).toMatchObject({
+      targets: [{ url: workItem }, { url: pr, issueUrl: workItem }],
+    });
+    expect(app.sourceLookups).toEqual([]);
+    await app.cleanup();
+  });
+
   test('guides the agent to target existing work it reviews', async () => {
     const app = await harness();
 

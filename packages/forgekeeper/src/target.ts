@@ -80,16 +80,15 @@ export function parseTarget(input: unknown): Target | undefined {
   return relate(parseTargetUrl(input.target), issueUrl);
 }
 
-// A target with its related issue, if `issueUrl` is given. Only a PR/MR can
-// have one, and only from its own forge.
+// Only a PR/MR can have a related issue.
 function relate(target: Reference, issueUrl: unknown): Target {
   if (issueUrl === undefined) return { url: target.url };
 
   if (typeof issueUrl !== 'string') throw new Error('issue_url must be a full issue URL.');
   const issue = parseTargetUrl(issueUrl);
 
-  if (target.issue || !issue.issue || target.ref.forge !== issue.ref.forge) {
-    throw new Error('Only a pull or merge request can have a related issue from the same forge.');
+  if (target.issue || !issue.issue) {
+    throw new Error('Only a pull or merge request can have a related issue.');
   }
 
   return { url: target.url, issueUrl: issue.url };
