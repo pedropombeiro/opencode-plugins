@@ -145,14 +145,16 @@ function mergeBlockedDetails(event: LifecycleEvent): string[] {
   return details;
 }
 
-function readyToMergeTitle(reference: string, event: LifecycleEvent): string {
+function readyToMergeTitle(reference: string, event: LifecycleEvent, gitlab: boolean): string {
+  const scope = gitlab ? ' in GitLab' : '';
+
   switch (event.readyMode ?? 'auto-merge') {
     case 'merge':
-      return `${reference} is ready to merge`;
+      return `${reference} is ready to merge${scope}`;
     case 'maintainer-merge':
-      return `${reference} is ready to merge (maintainer required)`;
+      return `${reference} is ready to merge${scope} (maintainer required)`;
     case 'auto-merge':
-      return `${reference} is ready to set to auto-merge`;
+      return `${reference} is ready to set to auto-merge${scope}`;
   }
 }
 
@@ -374,6 +376,8 @@ export function createLifecycleNotifications(
 
     const ci = event.kind === 'ci-failed' ? record.ci : undefined;
     const failures = ci && splitFailures(ci, event.jobs ?? []);
+    const forge = feedbackTarget(record.url);
+    const gitlab = forge?.forge === 'gitlab';
     let details: string[] = proposals;
 
     if (ci && failures) {
@@ -381,10 +385,17 @@ export function createLifecycleNotifications(
     } else if (event.kind === 'merge-blocked') {
       details = mergeBlockedDetails(event);
     } else if (event.kind === 'ready-to-merge') {
-      details = readyToMergeDetails(event);
+      details = gitlab
+        ? [
+            'Forgekeeper checks GitLab merge status only. It does not check release automation or its checklists.',
+            'For a coordinated release, follow the release workflow before merging or enabling auto-merge.',
+            ...(event.readyMode === 'maintainer-merge'
+              ? ['Your account does not have permission to merge this request.']
+              : []),
+          ]
+        : readyToMergeDetails(event);
     }
 
-    const forge = feedbackTarget(record.url);
     const resolveTitle = (): string => {
       if (ci && failures) {
         return failureTitle(
@@ -403,7 +414,7 @@ export function createLifecycleNotifications(
         case 'merge-blocked':
           return mergeBlockedTitle(record.reference, event);
         case 'ready-to-merge':
-          return readyToMergeTitle(record.reference, event);
+          return readyToMergeTitle(record.reference, event, gitlab);
         default:
           return `${record.reference} merged into ${record.targetBranch}`;
       }

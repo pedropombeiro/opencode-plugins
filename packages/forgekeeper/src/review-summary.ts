@@ -138,7 +138,7 @@ export const LIFECYCLE_SYSTEM = [
   'whether the pipeline is still running; for requested changes, who asked for changes',
   '(or that a reviewer asked for changes if unnamed); for a merge-blocked request, what is preventing the approved request from merging;',
   'if its details offer Review blocking threads, explicitly tell the user to select the merge-blocked item in /forge-feedback and choose Review blocking threads;',
-  'for a ready-to-merge request, whether the user can merge it, select Set to auto-merge, or needs a maintainer to merge it, as stated in the event;',
+  'for a ready-to-merge request, preserve the scope in the event title and any limits stated in the details;',
   'for a merge, that it merged; for an approval, who',
   'approved it; for an outdated issue, which of its fields look wrong. Then list each',
   '<mr-detail> line, keeping what it says Forgekeeper did or proposes. Do not claim anything',
