@@ -1290,6 +1290,24 @@ these rules apply in the worktree even where its configuration of the agent diff
 configuration. The owning session needs an agent of its own: without one, the attempt ends
 before anything runs, with the reason.
 
+Linked sessions cannot ask for interactive approval. If a command requires approval,
+Forgekeeper denies it. For a shell command that starts with a relative path, the denial can
+show `(unrecognized command)`. This text describes the command summary in the denial.
+
+For example, use this Git command from the root of a GitLab review worktree if the linked
+session cannot run `tooling/bin/lefthook_changed_files`:
+
+```sh
+git diff --name-only origin/master...HEAD --
+```
+
+This lists committed paths from the merge base with the local `origin/master` ref to `HEAD`,
+like the helper with no arguments. It does not include staged or unstaged edits, run hooks,
+or write the helper's cache. To check a specific hook's path list, use the same
+`--diff-filter` before the `--` and the same pathspecs after it, if the hook passes them.
+The linked session still needs permission to run the Git command. If it cannot, report the
+command to the owning session.
+
 Forgekeeper must be enabled, with PR/MR status on, in both checkouts. The worktree's instance
 checks the turn's first model request as the owning checkout would, under the owning
 checkout's current rules, and refuses the turn while Forgekeeper isn't running there. Right
