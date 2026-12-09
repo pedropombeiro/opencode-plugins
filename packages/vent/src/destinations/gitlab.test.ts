@@ -2,7 +2,117 @@ import { describe, expect, test } from 'bun:test';
 import type { Exec, ExecOptions, ExecResult } from '../exec.ts';
 import { formatVentResult } from '../index.ts';
 import { sampleInput, sampleMetadata } from '../testing.ts';
-import { parseGitLabEpicRef, ventToGitLab } from './gitlab.ts';
+import { closeGitLabVent, parseGitLabEpicRef, ventToGitLab } from './gitlab.ts';
+
+describe('closeGitLabVent', () => {
+  const destinations = {
+    gitlab: {
+      type: 'gitlab',
+      project: 'group/project',
+      host: 'gitlab.com',
+      confidential: false,
+      labels: ['agent-friction'],
+    },
+  } as const;
+  const configured = {
+    gitlab: { ...destinations.gitlab, labels: ['agent-friction'] },
+  };
+  const issueUrl = 'https://gitlab.com/group/project/-/work_items/73';
+  const resolutionLabel = 'resolution::mitigated';
+
+  function mockGitLab(update: { state: string; labels: string[] }) {
+    const writes: { args: string[]; body: unknown }[] = [];
+    const exec: Exec = async (_file, args, options) => {
+      if (args.includes('PUT')) writes.push({ args, body: JSON.parse(options?.stdin ?? '') });
+
+      const issue = args.includes('PUT') ? update : { labels: ['agent-friction'] };
+
+      return { code: 0, stderr: '', stdout: JSON.stringify({ ...issue, web_url: issueUrl }) };
+    };
+
+    return { deps: { exec, cwd: '/repo' }, writes };
+  }
+
+  test('closes and adds the approved label with one REST update', async () => {
+    const { deps, writes } = mockGitLab({
+      state: 'closed',
+      labels: ['agent-friction', resolutionLabel],
+    });
+
+    expect(await closeGitLabVent({ issueUrl, resolutionLabel }, configured, deps)).toBe(issueUrl);
+    expect(writes).toEqual([
+      {
+        args: [
+          'api',
+          '--hostname',
+          'gitlab.com',
+          '--method',
+          'PUT',
+          '--header',
+          'Content-Type: application/json',
+          '--input',
+          '-',
+          'projects/group%2Fproject/issues/73',
+        ],
+        body: { state_event: 'close', add_labels: resolutionLabel },
+      },
+    ]);
+  });
+
+  test('reports when the issue closes without the requested label', async () => {
+    const { deps } = mockGitLab({ state: 'closed', labels: ['agent-friction'] });
+
+    await expect(closeGitLabVent({ issueUrl, resolutionLabel }, configured, deps)).rejects.toThrow(
+      'GitLab closed issue #73 but did not apply the label "resolution::mitigated".',
+    );
+  });
+
+  test('reports when GitLab does not confirm closure', async () => {
+    const { deps } = mockGitLab({ state: 'opened', labels: [resolutionLabel] });
+
+    await expect(closeGitLabVent({ issueUrl, resolutionLabel }, configured, deps)).rejects.toThrow(
+      'GitLab did not confirm closure of issue #73.',
+    );
+  });
+
+  test('closes a duplicate without adding a label', async () => {
+    const { deps, writes } = mockGitLab({ state: 'closed', labels: ['agent-friction'] });
+
+    await closeGitLabVent(
+      { issueUrl: issueUrl.replace('/work_items/', '/issues/') },
+      configured,
+      deps,
+    );
+    expect(writes[0]?.body).toEqual({ state_event: 'close' });
+  });
+
+  test('does not update an issue outside the configured destination', async () => {
+    const { deps, writes } = mockGitLab({ state: 'closed', labels: [] });
+
+    await expect(closeGitLabVent({ issueUrl }, {}, deps)).rejects.toThrow(
+      'configured vent destination',
+    );
+    await expect(
+      closeGitLabVent(
+        { issueUrl },
+        {
+          gitlab: { ...configured.gitlab, confidential: true },
+        },
+        deps,
+      ),
+    ).rejects.toThrow('does not match the configured vent destination');
+    expect(writes).toHaveLength(0);
+  });
+
+  test('rejects a comma-separated label list', async () => {
+    const { deps, writes } = mockGitLab({ state: 'closed', labels: [] });
+
+    await expect(
+      closeGitLabVent({ issueUrl, resolutionLabel: 'one,two' }, configured, deps),
+    ).rejects.toThrow('Pass one resolution label');
+    expect(writes).toHaveLength(0);
+  });
+});
 
 describe('GitLab destination', () => {
   test('parses epic URLs, work item URLs, and shorthand refs', () => {

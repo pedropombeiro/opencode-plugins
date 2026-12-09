@@ -8,7 +8,7 @@ import type { Exec } from '../exec.ts';
 import { formatCommentBody, formatIssueBody } from '../format.ts';
 import { buildCreationLabels } from './labels.ts';
 import { buildMatchQuery, findBestMatch } from '../match.ts';
-import type { GitLabDestination } from '../options.ts';
+import type { DestinationConfig, GitLabDestination } from '../options.ts';
 import type { VentInput, VentMetadata, VentResult } from './types.ts';
 
 export interface GitLabEpicRef {
@@ -140,6 +140,72 @@ async function glabApi<T>(
   }
 
   return parseConcatenatedJson<T>(result.stdout);
+}
+
+export async function closeGitLabVent(
+  input: { issueUrl: string; resolutionLabel?: string },
+  destinations: Record<string, DestinationConfig>,
+  deps: { exec: Exec; cwd: string; signal?: AbortSignal },
+): Promise<string> {
+  const url = URL.parse(input.issueUrl);
+
+  if (!url) throw new Error('Use a GitLab project issue URL from a configured vent destination.');
+
+  const match = /^\/(.+)\/-\/(?:issues|work_items)\/([1-9]\d*)\/?$/.exec(url.pathname);
+  const project = match?.[1];
+  const iid = match?.[2];
+  const destinationsForProject = Object.values(destinations).filter(
+    (config): config is GitLabDestination =>
+      config.type === 'gitlab' && config.host === url.host && config.project === project,
+  );
+
+  if (
+    url.protocol !== 'https:' ||
+    url.username ||
+    url.password ||
+    !project ||
+    !iid ||
+    !destinationsForProject.length
+  ) {
+    throw new Error('Use a GitLab project issue URL from a configured vent destination.');
+  }
+
+  const label = input.resolutionLabel;
+
+  if (label !== undefined && (!label.trim() || label !== label.trim() || label.includes(','))) {
+    throw new Error('Pass one resolution label with no leading or trailing whitespace or commas.');
+  }
+
+  const endpoint = `projects/${encodeURIComponent(project)}/issues/${iid}`;
+  const current = await glabApi<GitLabIssue>(deps.exec, url.host, endpoint, deps);
+
+  if (
+    !destinationsForProject.some(
+      (config) =>
+        (!config.confidential || current.confidential === true) &&
+        config.labels.every((name) => current.labels?.includes(name)),
+    )
+  ) {
+    throw new Error(`Issue #${iid} does not match the configured vent destination.`);
+  }
+
+  const issue = await glabApi<GitLabIssue>(deps.exec, url.host, endpoint, {
+    ...deps,
+    method: 'PUT',
+    body: { state_event: 'close', ...(label === undefined ? {} : { add_labels: label }) },
+  });
+
+  if (issue.state !== 'closed') {
+    throw new Error(`GitLab did not confirm closure of issue #${iid}.`);
+  }
+
+  if (label !== undefined && !issue.labels?.includes(label)) {
+    throw new Error(
+      `GitLab closed issue #${iid} but did not apply the label ${JSON.stringify(label)}.`,
+    );
+  }
+
+  return issue.web_url;
 }
 
 export async function ventToGitLab(

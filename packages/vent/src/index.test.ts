@@ -1070,6 +1070,7 @@ describe('resolve-vent skill registration', () => {
     expect(skill.content).toContain('investigation findings there');
     expect(skill.content).toContain('glab api --hostname <host>');
     expect(skill.content).toContain('gh issue close <issue-url> --comment <text>');
+    expect(skill.content).toContain('Then call `close_gitlab_vent`');
     expect(skill.content).toContain('--reason duplicate --duplicate-of <primary>');
 
     const fileOnlySkill = buildResolveVentSkill(
