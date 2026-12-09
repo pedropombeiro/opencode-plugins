@@ -158,16 +158,25 @@ function readyToMergeTitle(reference: string, event: LifecycleEvent, gitlab: boo
   }
 }
 
-function readyToMergeDetails(event: LifecycleEvent): string[] {
+const gitlabReleaseCaveat = [
+  'Forgekeeper checks GitLab merge status only. It does not check release automation or its checklists.',
+  'For a coordinated release, follow the release workflow before merging or enabling auto-merge.',
+];
+
+function readyToMergeDetails(event: LifecycleEvent, gitlab: boolean): string[] {
   switch (event.readyMode ?? 'auto-merge') {
     case 'merge':
-      return ['Open the merge request and select Merge.'];
+      return gitlab ? gitlabReleaseCaveat : ['Open the merge request and select Merge.'];
     case 'maintainer-merge':
-      return [
-        'All merge requirements are met, but your account does not have permission to merge. Ask a maintainer to merge it.',
-      ];
+      return gitlab
+        ? [...gitlabReleaseCaveat, 'Your account does not have permission to merge this request.']
+        : [
+            'All merge requirements are met, but your account does not have permission to merge. Ask a maintainer to merge it.',
+          ];
     case 'auto-merge':
-      return ['Open the merge request and select Set to auto-merge.'];
+      return gitlab
+        ? gitlabReleaseCaveat
+        : ['Open the merge request and select Set to auto-merge.'];
   }
 }
 
@@ -385,15 +394,7 @@ export function createLifecycleNotifications(
     } else if (event.kind === 'merge-blocked') {
       details = mergeBlockedDetails(event);
     } else if (event.kind === 'ready-to-merge') {
-      details = gitlab
-        ? [
-            'Forgekeeper checks GitLab merge status only. It does not check release automation or its checklists.',
-            'For a coordinated release, follow the release workflow before merging or enabling auto-merge.',
-            ...(event.readyMode === 'maintainer-merge'
-              ? ['Your account does not have permission to merge this request.']
-              : []),
-          ]
-        : readyToMergeDetails(event);
+      details = readyToMergeDetails(event, gitlab);
     }
 
     const resolveTitle = (): string => {
