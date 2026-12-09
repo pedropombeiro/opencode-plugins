@@ -259,6 +259,7 @@ export function glabGraphQL(run: Exec, cwd: string): GraphQL {
 
 export const gitlabTraits: ForgeTraits<GitLabMergeRequest, GitLabForge> = {
   kind: 'gitlab',
+  name: 'GitLab',
   noun: 'MR',
   fullNoun: 'merge request',
   ci: 'pipeline',

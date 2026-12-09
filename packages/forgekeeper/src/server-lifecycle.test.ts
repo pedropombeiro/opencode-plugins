@@ -52,7 +52,7 @@ describe('PR/MR status lifecycle', () => {
 
       expect(nudge).toMatchObject({
         kind: 'ready-to-merge',
-        title: '!1 is ready to set to auto-merge',
+        title: '!1 is ready to set to auto-merge in GitLab',
         url: projectA,
         links: [projectA],
         canAct: false,
@@ -106,8 +106,11 @@ describe('PR/MR status lifecycle', () => {
       expect((await mergeApp.feedback()).items).toMatchObject([
         {
           kind: 'ready-to-merge',
-          title: '!1 is ready to merge',
-          details: ['Open the merge request and select Merge.'],
+          title: '!1 is ready to merge in GitLab',
+          details: [
+            'Forgekeeper checks GitLab merge status only. It does not check release automation or its checklists.',
+            'For a coordinated release, follow the release workflow before merging or enabling auto-merge.',
+          ],
           url: projectA,
           canAct: false,
         },
@@ -160,9 +163,11 @@ describe('PR/MR status lifecycle', () => {
         {
           kind: 'ready-to-merge',
           readyMode: 'maintainer-merge',
-          title: '!1 is ready to merge (maintainer required)',
+          title: '!1 is ready to merge in GitLab (maintainer required)',
           details: [
-            'All merge requirements are met, but your account does not have permission to merge. Ask a maintainer to merge it.',
+            'Forgekeeper checks GitLab merge status only. It does not check release automation or its checklists.',
+            'For a coordinated release, follow the release workflow before merging or enabling auto-merge.',
+            'Your account does not have permission to merge this request.',
           ],
           url: projectA,
           canAct: false,
@@ -203,8 +208,11 @@ describe('PR/MR status lifecycle', () => {
       expect(first).toMatchObject({
         kind: 'ready-to-merge',
         readyMode: 'auto-merge',
-        title: '!1 is ready to set to auto-merge',
-        details: ['Open the merge request and select Set to auto-merge.'],
+        title: '!1 is ready to set to auto-merge in GitLab',
+        details: [
+          'Forgekeeper checks GitLab merge status only. It does not check release automation or its checklists.',
+          'For a coordinated release, follow the release workflow before merging or enabling auto-merge.',
+        ],
       });
 
       // CI passes and GitLab now offers only immediate Merge.
@@ -223,8 +231,7 @@ describe('PR/MR status lifecycle', () => {
       expect(afterCi[0]).toMatchObject({
         kind: 'ready-to-merge',
         readyMode: 'merge',
-        title: '!1 is ready to merge',
-        details: ['Open the merge request and select Merge.'],
+        title: '!1 is ready to merge in GitLab',
       });
       expect(afterCi[0].id).not.toBe(first.id);
 

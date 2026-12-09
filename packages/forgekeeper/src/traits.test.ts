@@ -78,6 +78,8 @@ describe('forge traits', () => {
   test("resolve the traits of a request's own forge", () => {
     expect(traitsOf(merge)).toBe(traits('gitlab'));
     expect(traitsOf(pull)).toBe(traits('github'));
+    expect(traitsOf(merge).name).toBe('GitLab');
+    expect(traitsOf(pull).name).toBe('GitHub');
     expect(traitsOf(merge).details(merge)).toEqual([
       'Human approvals: no · Approval requirements satisfied: unknown',
       'Merge status: ci must pass',
