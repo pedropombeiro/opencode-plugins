@@ -209,6 +209,10 @@ describe('PR/MR status lifecycle', () => {
         kind: 'ready-to-merge',
         readyMode: 'auto-merge',
         title: '!1 is ready to set to auto-merge in GitLab',
+        details: [
+          'Forgekeeper checks GitLab merge status only. It does not check release automation or its checklists.',
+          'For a coordinated release, follow the release workflow before merging or enabling auto-merge.',
+        ],
       });
 
       // CI passes and GitLab now offers only immediate Merge.

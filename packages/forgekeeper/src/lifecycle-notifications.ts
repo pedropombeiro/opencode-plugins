@@ -163,21 +163,23 @@ const gitlabReleaseCaveat = [
   'For a coordinated release, follow the release workflow before merging or enabling auto-merge.',
 ];
 
+const readyToMergeInstructions = {
+  merge: 'Open the merge request and select Merge.',
+  'maintainer-merge':
+    'All merge requirements are met, but your account does not have permission to merge. Ask a maintainer to merge it.',
+  'auto-merge': 'Open the merge request and select Set to auto-merge.',
+};
+
 function readyToMergeDetails(event: LifecycleEvent, gitlab: boolean): string[] {
-  switch (event.readyMode ?? 'auto-merge') {
-    case 'merge':
-      return gitlab ? gitlabReleaseCaveat : ['Open the merge request and select Merge.'];
-    case 'maintainer-merge':
-      return gitlab
-        ? [...gitlabReleaseCaveat, 'Your account does not have permission to merge this request.']
-        : [
-            'All merge requirements are met, but your account does not have permission to merge. Ask a maintainer to merge it.',
-          ];
-    case 'auto-merge':
-      return gitlab
-        ? gitlabReleaseCaveat
-        : ['Open the merge request and select Set to auto-merge.'];
+  const mode = event.readyMode ?? 'auto-merge';
+
+  if (gitlab) {
+    return mode === 'maintainer-merge'
+      ? [...gitlabReleaseCaveat, 'Your account does not have permission to merge this request.']
+      : gitlabReleaseCaveat;
   }
+
+  return [readyToMergeInstructions[mode]];
 }
 
 function changeRequestedTitle(
