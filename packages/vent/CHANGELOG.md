@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.2](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-vent-0.10.1...opencode-vent-0.10.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* **vent:** verify GitLab issue closure and resolution labels ([#354](https://github.com/pedropombeiro/opencode-plugins/issues/354)) ([9de9bc3](https://github.com/pedropombeiro/opencode-plugins/commit/9de9bc3a7f419a9b175f1c7b976dbb2ba60db662))
+
 ## [0.10.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-vent-0.10.0...opencode-vent-0.10.1) (2026-12-07)
 
 
