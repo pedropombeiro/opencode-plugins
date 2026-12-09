@@ -184,10 +184,11 @@ export default {
     );
 
     // The displayed session can live in a different worktree than the one the
-    // TUI started in, so resolve the directory from the session first.
+    // TUI started in, so prefer the latest directory from session.moved before
+    // falling back to session metadata or the TUI's default location.
     const directoryFor = (sessionID?: string) =>
       (sessionID
-        ? (context.data.session.get(sessionID)?.location.directory ?? movedDirectories()[sessionID])
+        ? (movedDirectories()[sessionID] ?? context.data.session.get(sessionID)?.location.directory)
         : undefined) ??
       context.location?.directory ??
       context.data.location.default().directory;

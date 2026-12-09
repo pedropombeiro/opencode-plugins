@@ -425,6 +425,44 @@ describe('createStatusService', () => {
     expect(app.subscribed.get('ses_1')).toEqual([]);
   });
 
+  test('drops unwanted holds and skips extra loads when a session is invalidated after losing ownership', async () => {
+    let owned = true;
+    const app = harness({ human: true, owns: () => owned });
+
+    // Polling via discovery + hidden lease: losing ownership releases the hold without refreshing
+    // and keeps the previous found lookup intact.
+    app.lookups.set('ses_1', targets(mr()));
+    app.service.discover(['ses_1']);
+    app.service.watch('cli', ['ses_1']);
+    await app.advance(0);
+    expect(app.loads).toEqual(['ses_1']);
+    expect(app.service.polling('ses_1')).toBe(true);
+
+    app.loads.length = 0;
+    app.lookups.set('ses_1', { kind: 'none', reason: 'The session moved to another checkout' });
+    owned = false;
+    app.service.invalidate('ses_1');
+    await app.advance(0);
+    expect(app.service.polling('ses_1')).toBe(false);
+    expect(app.loads).toEqual([]);
+    expect(app.service.get('ses_1').lookup?.kind).toBe('found');
+    expect(app.subscribed.get('ses_1')).toEqual([]);
+
+    // Non-polling hidden lease also skips refresh when not owned.
+    app.service.invalidate('ses_1');
+    await app.advance(0);
+    expect(app.loads).toEqual([]);
+
+    // A visible lease still refreshes so the displayed footer reflects the move.
+    app.service.watch('cli', ['ses_1'], 'ses_1');
+    await app.advance(0);
+    expect(app.service.polling('ses_1')).toBe(true);
+    expect(app.service.get('ses_1').lookup).toEqual({
+      kind: 'none',
+      reason: 'The session moved to another checkout',
+    });
+  });
+
   test('only shows a session that another checkout owns', async () => {
     const app = harness({ human: true, owns: () => false });
 

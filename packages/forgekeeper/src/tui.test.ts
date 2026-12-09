@@ -79,6 +79,9 @@ test('updates resolved session directory on session.moved and clears it on sessi
   const listeners = new Map<string, ((event: unknown) => void)[]>();
   const feedbackDirs: string[] = [];
   let openFeedback: (() => Promise<void>) | undefined;
+  let sessionInfo: { location: { directory: string } } | undefined = {
+    location: { directory: '/repo' },
+  };
   const context = {
     location: { directory: '/repo' },
     data: {
@@ -93,7 +96,7 @@ test('updates resolved session directory on session.moved and clears it on sessi
           if (index >= 0) list.splice(index, 1);
         };
       },
-      session: { get: () => undefined },
+      session: { get: () => sessionInfo },
       location: { default: () => ({ directory: '/repo' }) },
     },
     client: {
@@ -131,7 +134,8 @@ test('updates resolved session directory on session.moved and clears it on sessi
     await openFeedback?.();
     expect(feedbackDirs).toEqual(['/repo']);
 
-    // Moving ses_1 to a worktree updates directoryFor even when session.get() has not synced yet.
+    // Moving ses_1 to a worktree takes precedence even when session.get() still holds the
+    // pre-move SessionInfo object.
     feedbackDirs.length = 0;
     for (const handler of listeners.get('session.moved') ?? []) {
       handler({
@@ -143,7 +147,8 @@ test('updates resolved session directory on session.moved and clears it on sessi
     await openFeedback?.();
     expect(feedbackDirs).toEqual(['/worktree']);
 
-    // Repeating the same directory move is a no-op; deleting the session clears the fallback entry.
+    // Repeating the same directory move is a no-op; deleting the session clears the entry
+    // and falls back to the TUI location when session.get() is empty.
     feedbackDirs.length = 0;
     for (const handler of listeners.get('session.moved') ?? []) {
       handler({
@@ -152,6 +157,7 @@ test('updates resolved session directory on session.moved and clears it on sessi
       });
     }
 
+    sessionInfo = undefined;
     for (const handler of listeners.get('session.deleted') ?? []) {
       handler({ type: 'session.deleted', data: { sessionID: 'ses_1' } });
       handler({ type: 'session.deleted', data: { sessionID: 'ses_1' } });

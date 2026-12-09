@@ -341,11 +341,12 @@ export function createStatusService(options: StatusServiceOptions) {
     // leased session that doesn't poll is looked up once, because its new
     // targets may have reviews to watch.
     invalidate(key: string) {
+      if (holds.has(key)) sync(key);
       options.feedbackTargets?.(key, []);
       store.invalidate(key);
       if (disposed || holds.has(key)) return;
 
-      if (liveLeases(key).length > 0 || (discovered.has(key) && owns(key))) {
+      if ((liveLeases(key).length > 0 || discovered.has(key)) && owns(key)) {
         void store.refresh(key);
       }
     },
