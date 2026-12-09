@@ -72,6 +72,11 @@ export const SESSION_TITLE_DESCRIPTION = [
   're-adds its prefix after the rename.',
 ].join(' ');
 
+export const CLOSE_GITLAB_VENT_TOOL_NAME = 'close_gitlab_vent';
+
+export const CLOSE_GITLAB_VENT_DESCRIPTION =
+  'Close an approved GitLab vent. Use only after the user approves closure in the resolve-vent workflow and after posting the approved closing comment.';
+
 function summarizeDestinationOption(name: string, config: DestinationConfig): string {
   switch (config.type) {
     case 'gitlab':
@@ -196,6 +201,40 @@ export function buildSessionTitleInputSchema() {
     required: ['title'],
     additionalProperties: false,
   } as const;
+}
+
+export function buildCloseGitLabVentInputSchema() {
+  return {
+    type: 'object',
+    properties: {
+      issueUrl: {
+        type: 'string',
+        description: 'Full GitLab project issue or work item URL.',
+      },
+      resolutionLabel: {
+        type: 'string',
+        description: 'Exact resolution label to add. Omit for duplicates.',
+      },
+    },
+    required: ['issueUrl'],
+    additionalProperties: false,
+  } as const;
+}
+
+export function parseCloseGitLabVentInput(raw: unknown): {
+  issueUrl: string;
+  resolutionLabel?: string;
+} {
+  const { issueUrl, resolutionLabel } = (raw ?? {}) as Record<string, unknown>;
+
+  if (
+    typeof issueUrl !== 'string' ||
+    (resolutionLabel !== undefined && typeof resolutionLabel !== 'string')
+  ) {
+    throw new Error('Pass an issue URL and, if applicable, a resolution label.');
+  }
+
+  return resolutionLabel === undefined ? { issueUrl } : { issueUrl, resolutionLabel };
 }
 
 function requiredString(value: unknown, field: string): string {

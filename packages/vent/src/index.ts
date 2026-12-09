@@ -1,13 +1,18 @@
 import type { Plugin } from '@opencode/plugin';
 import { hostname, release } from 'node:os';
+import { closeGitLabVent } from './destinations/gitlab.ts';
 import { exec } from './exec.ts';
 import { resolveOptions } from './options.ts';
 import { buildResolveVentSkill, RESOLVE_VENT_SKILL_ID } from './skill.ts';
 import {
+  buildCloseGitLabVentInputSchema,
   buildSessionTitleInputSchema,
   buildVentInputSchema,
+  CLOSE_GITLAB_VENT_DESCRIPTION,
+  CLOSE_GITLAB_VENT_TOOL_NAME,
   executeVent,
   formatVentResult,
+  parseCloseGitLabVentInput,
   SESSION_TITLE_DESCRIPTION,
   SESSION_TITLE_TOOL_NAME,
   VENT_DESCRIPTION,
@@ -54,6 +59,26 @@ export default {
     });
 
     const tools = await ctx.tool.transform((editor) => {
+      if (Object.values(options.destinations).some((config) => config.type === 'gitlab')) {
+        editor.add({
+          name: CLOSE_GITLAB_VENT_TOOL_NAME,
+          options: { codemode: false },
+          description: CLOSE_GITLAB_VENT_DESCRIPTION,
+          input: buildCloseGitLabVentInputSchema(),
+          execute: async (input, { sessionID, signal }) => {
+            const parsed = parseCloseGitLabVentInput(input);
+            const session = await ctx.session.get({ sessionID });
+            const url = await closeGitLabVent(parsed, options.destinations, {
+              exec,
+              cwd: session.location.directory,
+              signal,
+            });
+
+            return { content: `GitLab confirmed closure of ${url}.` };
+          },
+        });
+      }
+
       editor.add({
         name: VENT_TOOL_NAME,
         options: { codemode: false },

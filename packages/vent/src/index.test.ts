@@ -1070,6 +1070,7 @@ describe('resolve-vent skill registration', () => {
     expect(skill.content).toContain('investigation findings there');
     expect(skill.content).toContain('glab api --hostname <host>');
     expect(skill.content).toContain('gh issue close <issue-url> --comment <text>');
+    expect(skill.content).toContain('Then call `close_gitlab_vent`');
     expect(skill.content).toContain('--reason duplicate --duplicate-of <primary>');
 
     const fileOnlySkill = buildResolveVentSkill(
@@ -1313,6 +1314,7 @@ describe('resolve-vent skill registration', () => {
       '`owner/agent-friction` GitHub issues',
     );
     expect(registeredTools.has('set_session_title')).toBe(true);
+    expect(registeredTools.has('close_gitlab_vent')).toBe(false);
     expect(
       (registeredTools.get('vent') as { input: ReturnType<typeof buildVentInputSchema> })?.input
         .properties.destination,
@@ -1394,5 +1396,65 @@ describe('resolve-vent skill registration', () => {
 
     await expect(tool.execute({ title: '   ' }, { sessionID: 'ses_1' })).rejects.toThrow('`title`');
     expect(sessionUpdates).toHaveLength(1);
+  });
+
+  test('registers close_gitlab_vent when a GitLab destination is configured', async () => {
+    const registeredTools = new Map<string, unknown>();
+
+    const ctx = {
+      options: {
+        destinations: {
+          gitlab: { type: 'gitlab', project: 'group/project' },
+        },
+      },
+      location: { directory: '/workspace' },
+      session: {
+        get: async () => ({ location: { directory: '/workspace' } }),
+        hook: async () => ({ dispose: async () => {} }),
+      },
+      skill: { transform: async () => ({ dispose: async () => {} }) },
+      tool: {
+        transform: async (cb: (editor: { add: (t: unknown) => void }) => void) => {
+          cb({
+            add: (tool) => registeredTools.set((tool as { name: string }).name, tool),
+          });
+          return { dispose: async () => {} };
+        },
+      },
+    } as unknown as Plugin.Context;
+
+    await plugin.setup(ctx);
+    const tool = registeredTools.get('close_gitlab_vent') as {
+      input: { required: readonly string[] };
+      execute: (
+        input: unknown,
+        context: { sessionID: string; signal?: AbortSignal },
+      ) => Promise<{ content: string }>;
+    };
+
+    expect(tool).toBeDefined();
+    expect(tool.input.required).toEqual(['issueUrl']);
+    await expect(tool.execute({}, { sessionID: 'ses_1' })).rejects.toThrow('Pass an issue URL');
+    await expect(
+      tool.execute(
+        { issueUrl: 'https://gitlab.com/group/project/-/issues/1', resolutionLabel: 123 },
+        { sessionID: 'ses_1' },
+      ),
+    ).rejects.toThrow('Pass an issue URL');
+    await expect(
+      tool.execute(
+        { issueUrl: 'https://gitlab.com/other/project/-/issues/1' },
+        { sessionID: 'ses_1' },
+      ),
+    ).rejects.toThrow('configured vent destination');
+    await expect(
+      tool.execute(
+        {
+          issueUrl: 'https://gitlab.com/other/project/-/issues/1',
+          resolutionLabel: 'resolution::fixed',
+        },
+        { sessionID: 'ses_1' },
+      ),
+    ).rejects.toThrow('configured vent destination');
   });
 });
