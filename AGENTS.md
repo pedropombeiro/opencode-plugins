@@ -100,7 +100,8 @@ Plugins target the OpenCode 2 plugin API (`@opencode/plugin`). See
 
 1. Copy `packages/_template/` to `packages/<name>/` and replace all `PLUGIN-NAME` placeholders
 2. Add the package to `release-please-config.json` and `.release-please-manifest.json` (`"0.0.0"`)
-3. Add a publish job in `.github/workflows/release.yml`
+3. Add the package to `.github/workflows/release.yml` (`workflow_dispatch` options, `release-please`
+   outputs, and `publish` matrix)
 4. On the first release, npm Trusted Publishing (OIDC) cannot authenticate until the package exists
    on npmjs.com. Stage the initial version locally (`npm stage publish --access public --tag latest`),
    approve it with `npm stage approve <stage-id>`, and configure `pedropombeiro/opencode-plugins`
