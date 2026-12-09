@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.11.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.11.0...opencode-forgekeeper-6.11.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **forgekeeper:** keep watching sessions after they move to a worktree ([#349](https://github.com/pedropombeiro/opencode-plugins/issues/349)) ([b9e3abc](https://github.com/pedropombeiro/opencode-plugins/commit/b9e3abc5ec303c3c79dde1d50cbb8c525d9ded69))
+
 ## [6.11.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.10.1...opencode-forgekeeper-6.11.0) (2026-12-08)
 
 
