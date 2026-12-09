@@ -20,12 +20,19 @@ describe('closeGitLabVent', () => {
   const issueUrl = 'https://gitlab.com/group/project/-/work_items/73';
   const resolutionLabel = 'resolution::mitigated';
 
-  function mockGitLab(update: { state: string; labels: string[] }) {
+  function mockGitLab(
+    update: { state: string; labels: string[] },
+    current: {
+      confidential?: boolean;
+      labels?: string[];
+      epic?: { id?: number; iid?: number; url?: string } | null;
+    } = { labels: ['agent-friction'] },
+  ) {
     const writes: { args: string[]; body: unknown }[] = [];
     const exec: Exec = async (_file, args, options) => {
       if (args.includes('PUT')) writes.push({ args, body: JSON.parse(options?.stdin ?? '') });
 
-      const issue = args.includes('PUT') ? update : { labels: ['agent-friction'] };
+      const issue = args.includes('PUT') ? update : current;
 
       return { code: 0, stderr: '', stdout: JSON.stringify({ ...issue, web_url: issueUrl }) };
     };
@@ -111,6 +118,108 @@ describe('closeGitLabVent', () => {
       closeGitLabVent({ issueUrl, resolutionLabel: 'one,two' }, configured, deps),
     ).rejects.toThrow('Pass one resolution label');
     expect(writes).toHaveLength(0);
+  });
+
+  test('matches host and project path case-insensitively', async () => {
+    const { deps, writes } = mockGitLab({
+      state: 'closed',
+      labels: ['agent-friction', resolutionLabel],
+    });
+
+    await expect(
+      closeGitLabVent(
+        {
+          issueUrl: 'https://GitLab.com/Group/Project/-/work_items/73',
+          resolutionLabel,
+        },
+        {
+          gitlab: { ...configured.gitlab, host: 'GitLab.com' },
+        },
+        deps,
+      ),
+    ).resolves.toBe(issueUrl);
+    expect(writes[0]?.args.at(-1)).toBe('projects/group%2Fproject/issues/73');
+  });
+
+  test('verifies epic membership when the destination configures an epic', async () => {
+    const epicDestination = {
+      gitlab: {
+        ...configured.gitlab,
+        labels: [],
+        epic: 'https://gitlab.com/groups/org/sub/-/epics/42',
+      },
+    };
+
+    const noEpic = mockGitLab({ state: 'closed', labels: [] }, { labels: [] });
+
+    await expect(closeGitLabVent({ issueUrl }, epicDestination, noEpic.deps)).rejects.toThrow(
+      'does not match the configured vent destination',
+    );
+    expect(noEpic.writes).toHaveLength(0);
+
+    const wrongGroup = mockGitLab(
+      { state: 'closed', labels: [] },
+      { labels: [], epic: { iid: 42, url: '/groups/other/-/epics/42' } },
+    );
+
+    await expect(closeGitLabVent({ issueUrl }, epicDestination, wrongGroup.deps)).rejects.toThrow(
+      'does not match the configured vent destination',
+    );
+    expect(wrongGroup.writes).toHaveLength(0);
+
+    const wrongUrl = mockGitLab(
+      { state: 'closed', labels: [] },
+      { labels: [], epic: { iid: 42, url: '/invalid-epic-url' } },
+    );
+
+    await expect(closeGitLabVent({ issueUrl }, epicDestination, wrongUrl.deps)).rejects.toThrow(
+      'does not match the configured vent destination',
+    );
+    expect(wrongUrl.writes).toHaveLength(0);
+
+    const matchingEpic = mockGitLab(
+      { state: 'closed', labels: [resolutionLabel] },
+      { labels: [], epic: { iid: 42, url: '/groups/Org/Sub/-/epics/42' } },
+    );
+
+    await expect(
+      closeGitLabVent({ issueUrl, resolutionLabel }, epicDestination, matchingEpic.deps),
+    ).resolves.toBe(issueUrl);
+    expect(matchingEpic.writes).toHaveLength(1);
+
+    const matchingIidOnly = mockGitLab(
+      { state: 'closed', labels: [resolutionLabel] },
+      { labels: [], epic: { iid: 42 } },
+    );
+
+    await expect(
+      closeGitLabVent({ issueUrl, resolutionLabel }, epicDestination, matchingIidOnly.deps),
+    ).resolves.toBe(issueUrl);
+    expect(matchingIidOnly.writes).toHaveLength(1);
+  });
+
+  test('validates resolutionLabelPrefix before closing when configured', async () => {
+    const prefixed = {
+      gitlab: { ...configured.gitlab, resolutionLabelPrefix: 'resolution::' },
+    };
+    const { deps, writes } = mockGitLab({
+      state: 'closed',
+      labels: ['agent-friction', resolutionLabel],
+    });
+
+    await expect(
+      closeGitLabVent({ issueUrl, resolutionLabel: 'mitigated' }, prefixed, deps),
+    ).rejects.toThrow('Resolution label "mitigated" must start with "resolution::".');
+    await expect(
+      closeGitLabVent({ issueUrl, resolutionLabel: 'resolution::' }, prefixed, deps),
+    ).rejects.toThrow('Resolution label "resolution::" must start with "resolution::".');
+    expect(writes).toHaveLength(0);
+
+    await expect(closeGitLabVent({ issueUrl, resolutionLabel }, prefixed, deps)).resolves.toBe(
+      issueUrl,
+    );
+    await expect(closeGitLabVent({ issueUrl }, prefixed, deps)).resolves.toBe(issueUrl);
+    expect(writes).toHaveLength(2);
   });
 });
 

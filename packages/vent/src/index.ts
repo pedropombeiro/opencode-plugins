@@ -5,10 +5,14 @@ import { exec } from './exec.ts';
 import { resolveOptions } from './options.ts';
 import { buildResolveVentSkill, RESOLVE_VENT_SKILL_ID } from './skill.ts';
 import {
+  buildCloseGitLabVentInputSchema,
   buildSessionTitleInputSchema,
   buildVentInputSchema,
+  CLOSE_GITLAB_VENT_DESCRIPTION,
+  CLOSE_GITLAB_VENT_TOOL_NAME,
   executeVent,
   formatVentResult,
+  parseCloseGitLabVentInput,
   SESSION_TITLE_DESCRIPTION,
   SESSION_TITLE_TOOL_NAME,
   VENT_DESCRIPTION,
@@ -57,37 +61,14 @@ export default {
     const tools = await ctx.tool.transform((editor) => {
       if (Object.values(options.destinations).some((config) => config.type === 'gitlab')) {
         editor.add({
-          name: 'close_gitlab_vent',
+          name: CLOSE_GITLAB_VENT_TOOL_NAME,
           options: { codemode: false },
-          description:
-            'Close an approved GitLab vent. Use only after the user approves closure in the resolve-vent workflow and after posting the approved closing comment.',
-          input: {
-            type: 'object',
-            properties: {
-              issueUrl: {
-                type: 'string',
-                description: 'Full GitLab project issue or work item URL.',
-              },
-              resolutionLabel: {
-                type: 'string',
-                description: 'Exact resolution label to add. Omit for duplicates.',
-              },
-            },
-            required: ['issueUrl'],
-            additionalProperties: false,
-          } as const,
+          description: CLOSE_GITLAB_VENT_DESCRIPTION,
+          input: buildCloseGitLabVentInputSchema(),
           execute: async (input, { sessionID, signal }) => {
-            const { issueUrl, resolutionLabel } = (input ?? {}) as Record<string, unknown>;
-
-            if (
-              typeof issueUrl !== 'string' ||
-              (resolutionLabel !== undefined && typeof resolutionLabel !== 'string')
-            ) {
-              throw new Error('Pass an issue URL and, if applicable, a resolution label.');
-            }
-
+            const parsed = parseCloseGitLabVentInput(input);
             const session = await ctx.session.get({ sessionID });
-            const url = await closeGitLabVent({ issueUrl, resolutionLabel }, options.destinations, {
+            const url = await closeGitLabVent(parsed, options.destinations, {
               exec,
               cwd: session.location.directory,
               signal,
