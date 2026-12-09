@@ -179,10 +179,16 @@ export default {
     });
     const client = connection.client;
 
+    const [movedDirectories, setMovedDirectories] = createSignal<Readonly<Record<string, string>>>(
+      {},
+    );
+
     // The displayed session can live in a different worktree than the one the
     // TUI started in, so resolve the directory from the session first.
     const directoryFor = (sessionID?: string) =>
-      (sessionID ? context.data.session.get(sessionID)?.location.directory : undefined) ??
+      (sessionID
+        ? (context.data.session.get(sessionID)?.location.directory ?? movedDirectories()[sessionID])
+        : undefined) ??
       context.location?.directory ??
       context.data.location.default().directory;
 
@@ -1698,6 +1704,27 @@ export default {
     });
 
     const stops = [
+      context.data.on('session.moved', (event) => {
+        const sessionID = event.data.sessionID;
+        const directory = event.data.location.directory;
+
+        setMovedDirectories((current) =>
+          current[sessionID] === directory ? current : { ...current, [sessionID]: directory },
+        );
+        client.move(sessionID, directory);
+      }),
+      context.data.on('session.deleted', (event) => {
+        const sessionID = event.data.sessionID;
+
+        setMovedDirectories((current) => {
+          if (!(sessionID in current)) return current;
+
+          const next = { ...current };
+
+          delete next[sessionID];
+          return next;
+        });
+      }),
       rpc.events.on('sessionsCleanedUp', (event) => {
         const { sessionIDs, archive } = event.data as EventData<'sessionsCleanedUp'>;
 

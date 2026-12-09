@@ -426,7 +426,7 @@ export async function setupServer(
       };
 
       await save(sessionID, next);
-      watcher?.targetsChanged(sessionID, nextTargets, next.retired);
+      void watcher?.targetsChanged(sessionID, nextTargets, next.retired);
       await instruct(sessionID).catch(() => {});
       await rpc.events
         .emit('targetChanged', { sessionID, ...targetOutput(nextTargets) })
@@ -562,6 +562,7 @@ export async function setupServer(
       missing: [],
     };
     let pruned: { closed: string[]; unchecked: string[] } | undefined;
+    let recheck: Promise<unknown> | undefined;
 
     await schedule(sessionID, async () => {
       const session = await ctx.session.get({ sessionID });
@@ -614,11 +615,17 @@ export async function setupServer(
       };
 
       await save(sessionID, next);
-      watcher?.targetsChanged(
+      const shouldRecheck =
+        change.operation === 'prune' &&
+        (pruned?.closed.length ?? 0) > 0 &&
+        result.targets.length === 0;
+
+      recheck = watcher?.targetsChanged(
         sessionID,
         result.targets,
         result.retired,
         result.targets.filter(({ url }) => !state.targets.some((target) => target.url === url)),
+        shouldRecheck ? { recheck: true } : undefined,
       );
       await instruct(sessionID).catch(() => {});
       await rpc.events.emit('targetChanged', { sessionID, ...targetOutput(result.targets) });
@@ -627,6 +634,7 @@ export async function setupServer(
         ...(state.own ? {} : { inherited: state }),
       });
     });
+    await recheck?.catch(() => {});
     return toolResult(result.targets, result.missing, pruned);
   }
 
@@ -1050,7 +1058,13 @@ export async function setupServer(
         }
       }
 
-      if (type === 'session.moved' && sessionID) watcher?.sessionMoved(sessionID);
+      if (type === 'session.moved' && sessionID) {
+        const movedDirectory = (event.data as { location?: { directory?: string } } | undefined)
+          ?.location?.directory;
+
+        watcher?.sessionMoved(sessionID, movedDirectory);
+      }
+
       if (type === 'session.deleted' && sessionID) watcher?.sessionDeleted(sessionID);
       if (type === 'session.archived' && sessionID) watcher?.sessionArchived(sessionID);
       if (
