@@ -87,6 +87,7 @@ function parseGitHubIssueUrl(url: string) {
 
 export const githubTraits: ForgeTraits<GitHubPullRequest, GitHubForge> = {
   kind: 'github',
+  name: 'GitHub',
   noun: 'PR',
   fullNoun: 'pull request',
   ci: 'checks',

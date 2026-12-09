@@ -71,6 +71,8 @@ export interface ForgeTraits<
   Adapter extends Forge = Forge,
 > {
   readonly kind: Request['forge'];
+  // "GitLab" or "GitHub".
+  readonly name: string;
   // "MR" or "PR".
   readonly noun: string;
   // "merge request" or "pull request".

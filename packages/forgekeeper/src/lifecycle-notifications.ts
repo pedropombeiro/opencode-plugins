@@ -145,8 +145,12 @@ function mergeBlockedDetails(event: LifecycleEvent): string[] {
   return details;
 }
 
-function readyToMergeTitle(reference: string, event: LifecycleEvent, gitlab: boolean): string {
-  const scope = gitlab ? ' in GitLab' : '';
+function readyToMergeTitle(
+  reference: string,
+  event: LifecycleEvent,
+  forge: FeedbackTarget | undefined,
+): string {
+  const scope = forge ? ` in ${traitsOf(forge).name}` : '';
 
   switch (event.readyMode ?? 'auto-merge') {
     case 'merge':
@@ -170,10 +174,10 @@ const readyToMergeInstructions = {
   'auto-merge': 'Open the merge request and select Set to auto-merge.',
 };
 
-function readyToMergeDetails(event: LifecycleEvent, gitlab: boolean): string[] {
+function readyToMergeDetails(event: LifecycleEvent, forge: FeedbackTarget | undefined): string[] {
   const mode = event.readyMode ?? 'auto-merge';
 
-  if (gitlab) {
+  if (forge?.forge === 'gitlab') {
     return mode === 'maintainer-merge'
       ? [...gitlabReleaseCaveat, 'Your account does not have permission to merge this request.']
       : gitlabReleaseCaveat;
@@ -388,7 +392,6 @@ export function createLifecycleNotifications(
     const ci = event.kind === 'ci-failed' ? record.ci : undefined;
     const failures = ci && splitFailures(ci, event.jobs ?? []);
     const forge = feedbackTarget(record.url);
-    const gitlab = forge?.forge === 'gitlab';
     let details: string[] = proposals;
 
     if (ci && failures) {
@@ -396,7 +399,7 @@ export function createLifecycleNotifications(
     } else if (event.kind === 'merge-blocked') {
       details = mergeBlockedDetails(event);
     } else if (event.kind === 'ready-to-merge') {
-      details = readyToMergeDetails(event, gitlab);
+      details = readyToMergeDetails(event, forge);
     }
 
     const resolveTitle = (): string => {
@@ -417,7 +420,7 @@ export function createLifecycleNotifications(
         case 'merge-blocked':
           return mergeBlockedTitle(record.reference, event);
         case 'ready-to-merge':
-          return readyToMergeTitle(record.reference, event, gitlab);
+          return readyToMergeTitle(record.reference, event, forge);
         default:
           return `${record.reference} merged into ${record.targetBranch}`;
       }
