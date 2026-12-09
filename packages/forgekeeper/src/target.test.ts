@@ -62,10 +62,6 @@ describe('parseTarget', () => {
       target: 'https://gitlab.com/group/project/-/merge_requests/456',
       issue_url: 'https://gitlab.com/group/project/-/merge_requests/789',
     },
-    {
-      target: 'https://gitlab.com/group/project/-/merge_requests/456',
-      issue_url: 'https://github.com/owner/repo/issues/1',
-    },
   ])('rejects invalid input %j', (input) => {
     expect(() => parseTarget(input)).toThrow();
   });
@@ -244,14 +240,17 @@ describe('parseTargetChange', () => {
     });
   });
 
-  test('relates every PR/MR in targets to a shared issue_url', () => {
+  test('relates PRs and MRs from multiple forges to a shared issue_url', () => {
+    const pr = 'https://github.com/o/r/pull/2';
+
     expect(
-      parseTargetChange({ targets: [a, c], issue_url: `${issue}#note_1`, operation: 'add' }),
+      parseTargetChange({ targets: [a, c, pr], issue_url: `${issue}#note_1`, operation: 'add' }),
     ).toEqual({
       operation: 'add',
       targets: [
         { url: a, issueUrl: issue },
         { url: c, issueUrl: issue },
+        { url: pr, issueUrl: issue },
       ],
     });
   });
@@ -263,7 +262,6 @@ describe('parseTargetChange', () => {
     { targets: [a, 'none'] },
     { targets: [a], target: b },
     { targets: [a, issue], issue_url: issue },
-    { targets: [a, 'https://github.com/o/r/pull/2'], issue_url: issue },
     { targets: [a, b], issue_url: b },
     { targets: [a], operation: 'remove', issue_url: issue },
     { targets: Array.from({ length: 51 }, (_, index) => `${a.slice(0, -1)}${index + 1}`) },

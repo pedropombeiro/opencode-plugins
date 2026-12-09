@@ -155,8 +155,9 @@ The tool's error then names the fields that arrived, asks for one fresh call wit
 only rename the session and show PR/MR status.
 
 With `targets`, `issue_url` relates every listed target to the same issue, such as a set of
-MRs for one issue. Every target must then be a PR/MR from the issue's forge. With
-`operation: "add"`, only the added targets get the issue.
+MRs for one issue. Each target must be a PR/MR, and the issue can be on another forge.
+Forgekeeper records the link in session metadata without editing the issue or PR/MR.
+With `operation: "add"`, only the added targets get the issue.
 
 The agent guidance is generic. When you ask the agent to work on several issues or PRs/MRs,
 it sets all of them as targets. If you describe them instead of linking them, the agent

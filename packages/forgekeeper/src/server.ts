@@ -667,7 +667,7 @@ export async function setupServer(
           issue_url: {
             type: 'string',
             description:
-              'Optional full URL of an established related issue for target, or for every PR/MR in targets. Omit when unknown.',
+              'Full URL of an established related issue for every PR/MR in this call. The issue can be on another forge. Omit when unknown.',
           },
         },
         additionalProperties: false,
