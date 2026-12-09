@@ -193,7 +193,7 @@ describe('workingTreeDigest and dirtyFileCount', () => {
     await git(repo, 'config', 'user.email', 'test@example.com');
     writeFileSync(join(repo, 'tracked.txt'), 'base\n');
     await git(repo, 'add', 'tracked.txt');
-    await git(repo, 'commit', '--quiet', '-m', 'init');
+    await git(repo, 'commit', '--quiet', '--no-gpg-sign', '-m', 'init');
 
     expect(await dirtyFileCount(realExec, repo)).toBe(0);
     expect(await workingTreeDigest(realExec, repo)).toBe('');
