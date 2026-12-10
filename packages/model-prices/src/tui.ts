@@ -8,49 +8,9 @@
 import type { Plugin } from '@opencode/plugin/tui';
 import { createEffect, createRoot } from 'solid-js';
 import { createDuoCreditsStore, formatDuoCreditsToast } from './duo-credits.ts';
+import { findModel, formatCostToast, formatPrice } from './pricing.ts';
 
-type ModelEntry = NonNullable<
-  ReturnType<Plugin.Context['data']['location']['model']['list']>
->[number];
-type ModelCostEntry = NonNullable<ModelEntry['cost']>[number];
-
-export function formatPrice(value: number | undefined | null): string {
-  if (value === undefined || value === null) return '$0';
-  if (value >= 10) return `$${value.toFixed(0)}`;
-
-  return `$${value.toFixed(2).replace(/\.?0+$/, '')}`;
-}
-
-function findModel(
-  models: readonly ModelEntry[] | undefined,
-  providerID: string,
-  modelID: string,
-): ModelEntry | undefined {
-  if (!models) return undefined;
-
-  return (
-    models.find((m) => m.providerID === providerID && m.id === modelID) ??
-    models.find((m) => m.providerID === providerID && m.modelID === modelID)
-  );
-}
-
-function formatCostToast(name: string, cost: ModelCostEntry): { title: string; message: string } {
-  const rows: [string, number | undefined | null][] = [
-    ['input', cost.input],
-    ['output', cost.output],
-    ['cache read', cost.cache?.read],
-    ['cache write', cost.cache?.write],
-  ];
-  // One line per item; the toast text node renders "\n" as a line break.
-  const lines = rows
-    .filter(([label, value]) => !label.startsWith('cache') || Boolean(value))
-    .map(([label, value]) => `${label.padEnd(12)}${formatPrice(value)}`);
-
-  return {
-    title: `${name} · $/1M tokens`,
-    message: lines.join('\n'),
-  };
-}
+export { formatPrice };
 
 export interface ModelPricesDependencies {
   readonly createStore?: typeof createDuoCreditsStore;
@@ -85,7 +45,6 @@ export function createModelPricesPlugin(deps: ModelPricesDependencies = {}): Plu
           if (!providerID || !modelID) return;
 
           const key = `${providerID}/${modelID}`;
-
           const location = context.location ?? context.data.location.default();
           const model = findModel(context.data.location.model.list(location), providerID, modelID);
 
