@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.5](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-vent-0.10.4...opencode-vent-0.10.5) (2026-12-10)
+
+
+### Bug Fixes
+
+* **forgekeeper,vent:** bound dropped-target retries and remove auto-linking ([#370](https://github.com/pedropombeiro/opencode-plugins/issues/370)) ([547dc6e](https://github.com/pedropombeiro/opencode-plugins/commit/547dc6ecbba85b13e442b0d2c673026f1df6e279))
+
 ## [0.10.4](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-vent-0.10.3...opencode-vent-0.10.4) (2026-12-10)
 
 
