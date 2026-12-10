@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.4](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-vent-0.10.3...opencode-vent-0.10.4) (2026-12-10)
+
+
+### Bug Fixes
+
+* **forgekeeper,vent:** link added PRs to session issue and save dropped target fields ([#361](https://github.com/pedropombeiro/opencode-plugins/issues/361)) ([0dc2824](https://github.com/pedropombeiro/opencode-plugins/commit/0dc2824264eb3b3c8daee6160be4d4b91a1a4114))
+
 ## [0.10.3](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-vent-0.10.2...opencode-vent-0.10.3) (2026-12-10)
 
 
