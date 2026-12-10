@@ -1,6 +1,6 @@
 {
   "name": "opencode-model-prices",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "OpenCode plugin that toasts the current model's token pricing or GitLab Duo credit rate on switch",
   "author": {
     "name": "Pedro Pombeiro",
