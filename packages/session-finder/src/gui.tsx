@@ -1,8 +1,9 @@
 /** @jsxImportSource solid-js */
-import { Command, Plugin, Style } from '@opencode/plugin/gui';
+import { Command, Plugin, Style, type ServerRef } from '@opencode/plugin/gui';
 import { createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
+import { errorMessage } from '../../_shared/src/error.ts';
 import type { Result } from './db.ts';
-import { createDesktopSearch, type DesktopSearchState } from './gui-search.ts';
+import { createDesktopSearch, isRpcUnavailable, type DesktopSearchState } from './gui-search.ts';
 import { stateTitle, toOptions } from './present.ts';
 import { SessionSearchRpc } from './rpc.ts';
 
@@ -20,7 +21,7 @@ export default Plugin.define({
     ctx.add(Style, CSS);
 
     function SearchDialog(props: {
-      server: string;
+      server: ServerRef;
       directory?: string;
       sessionID?: string;
       input?: string;
@@ -29,18 +30,29 @@ export default Plugin.define({
       const ui = ctx.ui;
       const [query, setQuery] = createSignal(props.input ?? '');
       const [state, setState] = createSignal<DesktopSearchState>();
-      const search = createDesktopSearch((request, signal) => {
-        const { directory, sessionID } = props;
+      const search = createDesktopSearch(
+        (request, signal) => {
+          const { directory, sessionID } = props;
+          const client = ctx.servers.get(props.server.id)?.client ?? props.server.client;
 
-        return ctx.client.rpc(SessionSearchRpc).search(
-          {
-            ...request,
-            ...(directory ? { directory } : {}),
-            ...(sessionID ? { sessionID } : {}),
-          },
-          { signal, ...(directory ? { location: { directory } } : {}) },
-        ) as Promise<Result>;
-      }, setState);
+          return client.rpc(SessionSearchRpc).search(
+            {
+              ...request,
+              ...(directory ? { directory } : {}),
+              ...(sessionID ? { sessionID } : {}),
+            },
+            { signal, ...(directory ? { location: { directory } } : {}) },
+          ) as Promise<Result>;
+        },
+        setState,
+        (error) => {
+          if (!props.server.builtin && isRpcUnavailable(error)) {
+            return `Session search is not installed on ${props.server.name}.`;
+          }
+
+          return `Session search failed: ${errorMessage(error)}`;
+        },
+      );
 
       onCleanup(search.cancel);
       if (query().trim()) void search.run(query());
@@ -66,7 +78,7 @@ export default Plugin.define({
         const current = state();
 
         if (!current?.query) return '';
-        if (current.error) return `Session search failed: ${current.error}`;
+        if (current.error) return current.error;
 
         return stateTitle({ ...current, failed: false });
       };
@@ -102,7 +114,7 @@ export default Plugin.define({
                         variant="ghost"
                         onClick={() => {
                           props.close();
-                          ctx.tabs.open({ server: props.server, id }, { focus: true });
+                          ctx.tabs.open({ server: props.server.id, id }, { focus: true });
                         }}
                       >
                         {byID().get(id)?.title}
@@ -121,11 +133,18 @@ export default Plugin.define({
       );
     }
 
-    const builtinServer = () =>
-      ctx.servers
+    const targetServer = (): ServerRef | undefined => {
+      const session = ctx.sessions.current();
+
+      if (session) return ctx.servers.get(session.server.id) ?? session.server;
+
+      const listed = ctx.servers
         .list()
         .map((id) => ctx.servers.get(id))
-        .find((server) => server?.builtin);
+        .filter((server): server is ServerRef => Boolean(server));
+
+      return listed.find((server) => server.builtin) ?? listed[0];
+    };
 
     ctx.add(Command, (): Command => ({
       id: 'search',
@@ -133,20 +152,20 @@ export default Plugin.define({
       group: 'Session',
       section: 'session',
       slash: { name: 'search-session', arguments: true },
-      enabled: !!builtinServer(),
+      enabled: !!targetServer(),
       run: (input) => {
-        const server = builtinServer();
+        const server = targetServer();
 
         if (!server) return;
 
         const session = ctx.sessions.current();
-        const local = session?.server.id === server.id ? session : undefined;
+        const active = session?.server.id === server.id ? session : undefined;
 
         ctx.dialogs.open((dialog) => (
           <SearchDialog
-            server={server.id}
-            directory={local?.location?.directory ?? local?.directory}
-            sessionID={local?.id}
+            server={server}
+            directory={active?.location?.directory ?? active?.directory}
+            sessionID={active?.id}
             input={input}
             close={dialog.close}
           />
