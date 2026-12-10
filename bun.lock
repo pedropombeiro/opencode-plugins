@@ -104,7 +104,7 @@
     },
     "packages/vent": {
       "name": "opencode-vent",
-      "version": "0.10.4",
+      "version": "0.10.5",
       "peerDependencies": {
         "@opencode/plugin": "^2.4.0",
       },
