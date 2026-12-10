@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-session-finder-1.5.0...opencode-session-finder-1.5.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **session-finder:** disambiguate search command from Desktop built-in ([#369](https://github.com/pedropombeiro/opencode-plugins/issues/369)) ([c55f8bd](https://github.com/pedropombeiro/opencode-plugins/commit/c55f8bdf145b9514934ac6634171555842f8b324))
+
 ## [1.5.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-session-finder-1.4.1...opencode-session-finder-1.5.0) (2026-12-10)
 
 
