@@ -1,4 +1,4 @@
-import { errorMessage } from '../../_shared/src/index.ts';
+import { errorMessage } from '../../_shared/src/error.ts';
 import type { Attempt, Result, Session } from './db.ts';
 
 export type Option = { title: string; value: string; description: string; category: string };

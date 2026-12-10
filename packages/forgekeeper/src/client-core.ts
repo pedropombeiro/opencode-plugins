@@ -2,8 +2,10 @@
 // the shown sessions, its heartbeat, and the RPC events that reach it.
 import { errorMessage } from '../../_shared/src/index.ts';
 import type { InboxState } from './feedback-inbox';
-import { HEARTBEAT, HOME, type EventData, type Output } from './rpc';
+import { HEARTBEAT, HOME, isRpcUnavailable, type EventData, type Output } from './rpc';
 import { createStatusClient, samePlace, type StatusClient, type Place } from './status-client';
+
+export { isRpcUnavailable } from './rpc';
 
 type Location = { location: { directory: string } };
 type Call = (input: never, options: Location) => Promise<unknown>;
@@ -40,6 +42,7 @@ export function createLiveStatus(options: {
   clientID: string;
   onChange: () => void;
   heartbeat?: () => void;
+  optional?: boolean;
 }) {
   let connection: ForgeConnection | undefined;
   let generation = 0;
@@ -93,11 +96,6 @@ export function createLiveStatus(options: {
   };
 }
 
-const rpcUnavailable = (error: unknown) =>
-  typeof error === 'object' &&
-  error !== null &&
-  (error as { type?: unknown }).type === 'rpc.unavailable';
-
 // Transport failures from Bun's fetch or the browser's, such as ECONNRESET while the OpenCode
 // server restarts or drops its socket. They usually clear on a later attempt.
 const transportFailure = (error: unknown) => {
@@ -114,7 +112,7 @@ const transportFailure = (error: unknown) => {
   );
 };
 
-const retryable = (error: unknown) => rpcUnavailable(error) || transportFailure(error);
+const retryable = (error: unknown) => isRpcUnavailable(error) || transportFailure(error);
 
 const UNAVAILABLE_RETRIES = 10;
 const UNAVAILABLE_RETRY_DELAY = 1000;
@@ -123,16 +121,25 @@ export function createFeedbackLoader(options: {
   load: (directory: string) => Promise<InboxState>;
   changed: (directory: string, state: InboxState) => void;
   failed: (directory: string, error: string) => void;
+  optional?: boolean;
+  onMissing?: () => void;
   wait?: (ms: number) => Promise<void>;
 }) {
   const wait =
     options.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const requests = new Map<string, number>();
   let generation = 0;
-  const reload = async (directory: string): Promise<InboxState | undefined> => {
+  let responded = false;
+  let missing = false;
+  const reload = async (
+    directory: string,
+    reloadOptions?: { force?: boolean },
+  ): Promise<InboxState | undefined> => {
     const request = (requests.get(directory) ?? 0) + 1;
 
     requests.set(directory, request);
+    if (missing && !reloadOptions?.force) return undefined;
+
     const current = generation;
     const latest = () => current === generation && requests.get(directory) === request;
 
@@ -140,9 +147,23 @@ export function createFeedbackLoader(options: {
       try {
         const state = await options.load(directory);
 
-        if (latest()) options.changed(directory, state);
+        if (latest()) {
+          responded = true;
+          missing = false;
+          options.changed(directory, state);
+        }
+
         return state;
       } catch (error) {
+        if (options.optional && !responded && isRpcUnavailable(error)) {
+          if (latest()) {
+            missing = true;
+            options.onMissing?.();
+          }
+
+          return undefined;
+        }
+
         // While OpenCode starts, the terminal part can call before the server part registers its
         // RPC, and transport failures such as ECONNRESET look the same from here. Retry both for
         // a few seconds before reporting them.
@@ -160,9 +181,15 @@ export function createFeedbackLoader(options: {
   return {
     reload,
     has: (directory: string) => requests.has(directory),
-    refresh: () => Promise.all([...requests.keys()].map(reload)),
+    missing: () => missing,
+    refresh: () =>
+      missing
+        ? Promise.resolve([])
+        : Promise.all([...requests.keys()].map((directory) => reload(directory))),
     invalidate() {
       generation++;
+      responded = false;
+      missing = false;
     },
   };
 }
@@ -172,7 +199,7 @@ export function createFeedbackLoader(options: {
 // the inbox.
 export function connectStatus(
   rpc: ForgeRpcClient,
-  options: { clientID: string; onChange: () => void; heartbeat?: () => void },
+  options: { clientID: string; onChange: () => void; heartbeat?: () => void; optional?: boolean },
 ): ForgeConnection {
   const call = rpc as unknown as Record<
     'watch' | 'refresh' | 'release',
@@ -185,6 +212,7 @@ export function connectStatus(
       (await call.refresh({ key }, at(directory))) as Output<'refresh'>,
     release: (directory, clientID) => call.release({ clientID }, at(directory)),
     onChange: options.onChange,
+    optional: options.optional,
   });
   const timer = setInterval(() => {
     client.heartbeat();

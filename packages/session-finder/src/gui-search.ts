@@ -1,4 +1,4 @@
-import { errorMessage } from '../../_shared/src/index.ts';
+import { errorMessage } from '../../_shared/src/error.ts';
 import type { Result } from './db.ts';
 import { LIMIT, withTitleMatches } from './present.ts';
 import type { SearchRequest } from './rpc.ts';
@@ -13,9 +13,15 @@ export interface DesktopSearchState {
   error?: string;
 }
 
+export const isRpcUnavailable = (error: unknown): boolean =>
+  typeof error === 'object' &&
+  error !== null &&
+  (error as { type?: unknown }).type === 'rpc.unavailable';
+
 export function createDesktopSearch(
   search: (request: SearchRequest, signal: AbortSignal) => Promise<Result>,
   update: (state: DesktopSearchState) => void,
+  formatError: (error: unknown) => string = errorMessage,
 ) {
   let active: AbortController | undefined;
 
@@ -61,7 +67,7 @@ export function createDesktopSearch(
         result: preview,
         titleCount: preview?.sessions.length ?? 0,
         searching: false,
-        error: errorMessage(error),
+        error: formatError(error),
       });
     } finally {
       if (active === request) cancel();

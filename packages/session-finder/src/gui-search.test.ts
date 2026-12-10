@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { Result } from './db.ts';
-import { createDesktopSearch, type DesktopSearchState } from './gui-search.ts';
+import { createDesktopSearch, isRpcUnavailable, type DesktopSearchState } from './gui-search.ts';
 import type { SearchRequest } from './rpc.ts';
 
 function setup() {
@@ -100,5 +100,28 @@ test('shows the RPC error without dropping available title matches', async () =>
     searching: false,
     titleCount: 1,
     error: 'Search database unavailable',
+  });
+});
+
+test('formats rpc.unavailable errors with a custom formatError callback', async () => {
+  expect(isRpcUnavailable({ type: 'rpc.unavailable', message: 'missing' })).toBe(true);
+  expect(isRpcUnavailable({ type: 'rpc.internal', message: 'boom' })).toBe(false);
+  expect(isRpcUnavailable(null)).toBe(false);
+
+  const states: DesktopSearchState[] = [];
+  const search = createDesktopSearch(
+    async () => {
+      // eslint-disable-next-line @typescript-eslint/only-throw-error -- simulates OpenCode RPC failure object
+      throw { type: 'rpc.unavailable', message: 'RPC is unavailable: opencode-session-finder' };
+    },
+    (state) => states.push(state),
+    (error) => (isRpcUnavailable(error) ? 'Session search is not installed on nas.' : 'failed'),
+  );
+
+  await search.run('term');
+  expect(states.at(-1)).toMatchObject({
+    searching: false,
+    titleCount: 0,
+    error: 'Session search is not installed on nas.',
   });
 });

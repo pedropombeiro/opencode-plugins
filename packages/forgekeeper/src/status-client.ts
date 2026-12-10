@@ -1,7 +1,7 @@
 import { errorMessage } from '../../_shared/src/index.ts';
 import type { ForgeKind } from './forge';
 import { requestNoun } from './forges';
-import { HEARTBEAT, HOME, type Input, type Output } from './rpc';
+import { HEARTBEAT, HOME, isRpcUnavailable, type Input, type Output } from './rpc';
 import type { Snapshot } from './store';
 
 // Where a status lives: the server plugin instance of `directory`, and a
@@ -21,6 +21,10 @@ export interface StatusClientOptions {
   release: (directory: string, clientID: string) => Promise<unknown>;
   // Called after any snapshot or setting changes, so the UI can render again.
   onChange: () => void;
+  // Remote servers may not run Forgekeeper. When true, an initial
+  // `rpc.unavailable` stops background polling quietly until reconnect or an
+  // explicit refresh.
+  optional?: boolean;
   now?: () => number;
   setTimer?: (callback: () => void, delay: number) => unknown;
   clearTimer?: (timer: unknown) => void;
@@ -48,6 +52,8 @@ export function createStatusClient(options: StatusClientOptions) {
   const forges = new Map<string, ForgeKind>();
   let visible: Place | undefined;
   let disposed = false;
+  let responded = false;
+  let missing = false;
 
   const isShown = (place: Place) => shown.get(place.directory)?.has(place.key) === true;
 
@@ -87,6 +93,14 @@ export function createStatusClient(options: StatusClientOptions) {
   const failures = new Map<string, number>();
   const retries = new Map<string, unknown>();
 
+  function markMissing() {
+    missing = true;
+    for (const timer of retries.values()) clearTimer(timer);
+    retries.clear();
+    failures.clear();
+    options.onChange();
+  }
+
   function retryLater(directory: string) {
     const count = (failures.get(directory) ?? 0) + 1;
 
@@ -101,7 +115,7 @@ export function createStatusClient(options: StatusClientOptions) {
   }
 
   async function renew(directory: string) {
-    if (disposed) return;
+    if (disposed || missing) return;
 
     const timer = retries.get(directory);
 
@@ -118,6 +132,8 @@ export function createStatusClient(options: StatusClientOptions) {
 
       if (disposed) return;
 
+      responded = true;
+      missing = false;
       failures.delete(directory);
       enabled.set(directory, result.enabled);
       if (result.forge) forges.set(directory, result.forge);
@@ -128,6 +144,11 @@ export function createStatusClient(options: StatusClientOptions) {
       options.onChange();
     } catch (error) {
       if (disposed) return;
+
+      if (options.optional && !responded && isRpcUnavailable(error)) {
+        markMissing();
+        return;
+      }
 
       unavailable(directory, error);
       retryLater(directory);
@@ -153,6 +174,7 @@ export function createStatusClient(options: StatusClientOptions) {
     // Unknown until the directory's server answers, and on by default.
     enabled: (directory: string) => enabled.get(directory) ?? true,
     forge: (directory: string): ForgeKind | undefined => forges.get(directory),
+    missing: () => missing,
     // A session lives in one directory. When it moves, such as to another
     // worktree, its lease moves too, so the old directory's server stops
     // watching it.
@@ -208,6 +230,7 @@ export function createStatusClient(options: StatusClientOptions) {
     },
     async refresh(place: Place) {
       const id = placeID(place);
+      const wasMissing = missing;
 
       snapshots.set(id, { ...(snapshots.get(id) ?? {}), loading: true });
       options.onChange();
@@ -216,22 +239,37 @@ export function createStatusClient(options: StatusClientOptions) {
 
         if (disposed) return;
 
+        responded = true;
+        missing = false;
         enabled.set(place.directory, result.enabled);
         if (result.forge) forges.set(place.directory, result.forge);
         apply(place, result.snapshot);
         options.onChange();
+        if (wasMissing) {
+          for (const directory of shown.keys()) renewSoon(directory);
+        }
       } catch (error) {
         if (disposed) return;
+
+        if (options.optional && !responded && isRpcUnavailable(error)) {
+          snapshots.set(id, { ...(snapshots.get(id) ?? {}), loading: false });
+          markMissing();
+          return;
+        }
 
         unavailable(place.directory, error);
       }
     },
     // Renews every lease. Call it every HEARTBEAT.
     heartbeat() {
+      if (missing) return;
+
       for (const directory of shown.keys()) void renew(directory);
     },
     // A `status` event from a directory's server.
     receive(directory: string, key: string, snapshot: Snapshot) {
+      responded = true;
+      missing = false;
       if (!isShown({ directory, key })) return;
 
       apply({ directory, key }, snapshot);
@@ -242,6 +280,8 @@ export function createStatusClient(options: StatusClientOptions) {
     dispose() {
       disposed = true;
       for (const timer of retries.values()) clearTimer(timer);
+      if (missing) return;
+
       for (const directory of shown.keys())
         void options.release(directory, options.clientID).catch(() => {});
     },

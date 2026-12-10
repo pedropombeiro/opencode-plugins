@@ -14,9 +14,9 @@ import {
   type ComposerPillView,
   type MountedSession,
   type PanelTab,
-  type SessionRef,
+  type ServerRef,
 } from '@opencode/plugin/gui';
-import { createEffect, createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, mapArray, onCleanup, Show } from 'solid-js';
 import { createStore } from 'solid-js/store';
 import { errorMessage } from '../../_shared/src/index.ts';
 import { automatedReview } from './automated-review-watch';
@@ -53,7 +53,7 @@ import {
 import { statusPill } from './gui-status';
 import { mapLimit } from './limit';
 import { showNotice } from './notice';
-import { ForgeSessionRpc, type CleanupProgress, type EventData } from './rpc';
+import { ForgeSessionRpc, isRpcUnavailable, type CleanupProgress, type EventData } from './rpc';
 import {
   applySessionCleanupToScan,
   applyWorktreeCleanupToScan,
@@ -126,87 +126,146 @@ function toneClass(tone?: Tone): string | undefined {
   }
 }
 
+type ForgeRpc = ForgeRpcClient &
+  Record<string, (input: object, options: object) => Promise<unknown>>;
+
+interface ServerForge {
+  readonly id: string;
+  readonly builtin: boolean;
+  readonly connection: ReturnType<typeof createLiveStatus>;
+  readonly feedback: ReturnType<typeof createFeedbackLoader>;
+  readonly inboxes: Record<string, InboxState>;
+  readonly inboxErrors: Record<string, string | undefined>;
+  client(): ServerRef['client'];
+  rpc(): ForgeRpc;
+  isMissing(): boolean;
+  dispose(): void;
+}
+
+interface CleanupTarget {
+  server: ServerRef;
+  directory: string;
+}
+
+const toForgeRpc = (client: ServerRef['client']): ForgeRpc =>
+  client.rpc(ForgeSessionRpc) as unknown as ForgeRpc;
+
 export default Plugin.define({
   setup(ctx) {
     ctx.add(Style, CSS);
-    const rpc = () =>
-      ctx.client.rpc(ForgeSessionRpc) as unknown as ForgeRpcClient &
-        Record<string, (input: object, options: object) => Promise<unknown>>;
     const at = (directory: string) => ({ location: { directory } });
 
     const [version, setVersion] = createSignal(0);
-    const [inboxes, setInboxes] = createStore<Record<string, InboxState>>({});
-    const [inboxErrors, setInboxErrors] = createStore<Record<string, string | undefined>>({});
-    const feedback = createFeedbackLoader({
-      load: (directory) => loadFeedback(rpc(), directory),
-      changed: (directory, state) => {
-        setInboxes(directory, state);
-        setInboxErrors(directory, undefined);
-      },
-      failed: (directory, error) => setInboxErrors(directory, error),
-    });
-    const reload = feedback.reload;
-    const connection = createLiveStatus({
-      clientID: clientID(),
-      onChange: () => setVersion((value) => value + 1),
-      heartbeat: () => void feedback.refresh(),
-    });
-    const client = () => connection.client;
+    const bump = () => setVersion((value) => value + 1);
+    const servers = new Map<string, ServerForge>();
 
-    // Only the app's own server runs this plugin. Sessions on other servers
-    // have no Forgekeeper there.
-    const ownServer = (session: SessionRef) => session.server.builtin;
+    function serverFor(ref: ServerRef): ServerForge {
+      const existing = servers.get(ref.id);
+
+      if (existing) return existing;
+
+      const [inboxes, setInboxes] = createStore<Record<string, InboxState>>({});
+      const [inboxErrors, setInboxErrors] = createStore<Record<string, string | undefined>>({});
+      const optional = !ref.builtin;
+      const liveClient = () => ctx.servers.get(ref.id)?.client ?? ref.client;
+      const rpc = () => toForgeRpc(liveClient());
+      const feedback = createFeedbackLoader({
+        load: (directory) => loadFeedback(rpc(), directory),
+        changed: (directory, state) => {
+          setInboxes(directory, state);
+          setInboxErrors(directory, undefined);
+          bump();
+        },
+        failed: (directory, error) => setInboxErrors(directory, error),
+        optional,
+        onMissing: bump,
+      });
+      const connection = createLiveStatus({
+        clientID: clientID(),
+        onChange: bump,
+        heartbeat: () => void feedback.refresh(),
+        optional,
+      });
+      const entry: ServerForge = {
+        id: ref.id,
+        builtin: ref.builtin,
+        connection,
+        feedback,
+        inboxes,
+        inboxErrors,
+        client: liveClient,
+        rpc,
+        isMissing: () => {
+          version();
+          if (ref.builtin) return false;
+
+          return Boolean(connection.client?.missing() || feedback.missing());
+        },
+        dispose: () => {
+          feedback.invalidate();
+          connection.dispose();
+        },
+      };
+
+      servers.set(ref.id, entry);
+      return entry;
+    }
+
     const directoryOf = (session: MountedSession) =>
       session.location?.directory ?? session.directory;
     const placeOf = (session: MountedSession): Place => ({
       directory: directoryOf(session),
       key: session.id,
     });
-    const snapshotOf = (place: Place): Snapshot => {
+    const snapshotOf = (server: ServerRef, place: Place): Snapshot => {
       version();
-      return client()?.snapshot(place) ?? { loading: false };
+      return serverFor(server).connection.client?.snapshot(place) ?? { loading: false };
     };
 
-    const enabledFor = (directory: string) => {
+    const enabledFor = (server: ServerRef, directory: string) => {
       version();
-      return client()?.enabled(directory) ?? true;
+      return serverFor(server).connection.client?.enabled(directory) ?? true;
     };
 
-    const forgeFor = (directory: string): ForgeKind | undefined => {
+    const forgeFor = (server: ServerRef, directory: string): ForgeKind | undefined => {
       version();
-      return client()?.forge(directory);
+      return serverFor(server).connection.client?.forge(directory);
     };
 
-    const sessionForge = (place: Place): ForgeKind | undefined =>
-      snapshotForge(snapshotOf(place), forgeFor(place.directory));
-    const inboxOf = (directory: string) => inboxes[directory] ?? EMPTY;
-    const requestsOf = (place: Place): ReviewRequest[] => {
-      const lookup = snapshotOf(place).lookup;
+    const sessionForge = (server: ServerRef, place: Place): ForgeKind | undefined =>
+      snapshotForge(snapshotOf(server, place), forgeFor(server, place.directory));
+    const inboxOf = (server: ServerRef, directory: string) =>
+      serverFor(server).inboxes[directory] ?? EMPTY;
+    const requestsOf = (server: ServerRef, place: Place): ReviewRequest[] => {
+      const lookup = snapshotOf(server, place).lookup;
 
       return lookup?.kind === 'found' ? lookup.requests : [];
     };
 
-    const current = () => {
-      const session = ctx.sessions.current();
+    const current = () => ctx.sessions.current();
 
-      return session && ownServer(session) ? session : undefined;
-    };
-
-    // The routed session is the one on screen. Its lease keeps the server
+    // The routed session is the one on screen. Its lease keeps its server
     // watching it, and its checkout's inbox loads.
     createKeyed(
       () => {
         const session = current();
 
-        return session ? JSON.stringify([directoryOf(session), session.id]) : undefined;
+        return session
+          ? JSON.stringify([session.server.id, directoryOf(session), session.id])
+          : undefined;
       },
       (key) => {
-        const [directory, sessionID] = JSON.parse(key) as [string, string];
+        const [serverID, directory, sessionID] = JSON.parse(key) as [string, string, string];
+        const server = ctx.servers.get(serverID) ?? current()?.server;
+
+        if (!server) return;
+
+        const entry = serverFor(server);
         const place = { directory, key: sessionID };
 
-        connection.show(place);
-        void reload(directory);
-        onCleanup(() => connection.hide(place));
+        entry.connection.show(place);
+        void entry.feedback.reload(directory);
+        onCleanup(() => entry.connection.hide(place));
       },
     );
 
@@ -214,11 +273,9 @@ export default Plugin.define({
     // so the new checkout's server keeps watching them even before they are focused.
     createEffect(() => {
       for (const session of ctx.sessions.list()) {
-        if (!ownServer(session)) continue;
-
         const directory = session.location?.directory;
 
-        if (directory) connection.move(session.id, directory);
+        if (directory) servers.get(session.server.id)?.connection.move(session.id, directory);
       }
     });
 
@@ -227,8 +284,12 @@ export default Plugin.define({
     };
 
     // Commands explain why nothing happens when the checkout has status off.
-    const statusOff = (directory: string, forge = forgeFor(directory)) => {
-      if (enabledFor(directory)) return false;
+    const statusOff = (
+      server: ServerRef,
+      directory: string,
+      forge = forgeFor(server, directory),
+    ) => {
+      if (enabledFor(server, directory)) return false;
 
       ctx.toast.show({
         title: `${requestNoun(forge)} status is off in the plugin's options (status: false)`,
@@ -236,30 +297,27 @@ export default Plugin.define({
       return true;
     };
 
-    const builtinServer = () =>
-      ctx.servers
-        .list()
-        .map((id) => ctx.servers.get(id))
-        .find((server) => server?.builtin);
-
-    function closeCleanedTabs(sessionIDs: readonly string[]) {
+    function closeCleanedTabs(serverID: string, sessionIDs: readonly string[]) {
       if (!sessionIDs.length) return;
 
       const ids = new Set(sessionIDs);
 
       for (const tab of ctx.tabs.list()) {
-        if (tab.session && ownServer(tab.session) && ids.has(tab.session.id)) {
+        if (tab.session && tab.session.server.id === serverID && ids.has(tab.session.id)) {
           ctx.tabs.close(tab.key);
         }
       }
     }
 
     async function runSessionCleanup(
+      server: ServerRef,
       directory: string,
       sessionIDs: string[],
       scanID?: string,
       onProgress?: (progress: CleanupProgressEvent) => void,
     ): Promise<CleanupResult | undefined> {
+      const entry = serverFor(server);
+
       try {
         const archived: string[] = [];
         const alreadyArchived: string[] = [];
@@ -268,10 +326,12 @@ export default Plugin.define({
 
         for (let i = 0; i < sessionIDs.length; i += 500) {
           const chunk = sessionIDs.slice(i, i + 500);
-          const part = (await rpc().cleanupSessions(
-            { sessionIDs: chunk, ...(scanID ? { scanID } : {}), allowClientArchive: true },
-            at(directory),
-          )) as CleanupResult;
+          const part = (await entry
+            .rpc()
+            .cleanupSessions(
+              { sessionIDs: chunk, ...(scanID ? { scanID } : {}), allowClientArchive: true },
+              at(directory),
+            )) as CleanupResult;
 
           archived.push(...part.archived);
           alreadyArchived.push(...part.alreadyArchived);
@@ -288,7 +348,7 @@ export default Plugin.define({
 
             await mapLimit(pendingClientArchive, 8, async (sessionID) => {
               try {
-                await ctx.client.session.update({ sessionID, archived: true });
+                await entry.client().session.update({ sessionID, archived: true });
                 clientArchived.push(sessionID);
               } catch (error) {
                 failed.push({
@@ -301,7 +361,7 @@ export default Plugin.define({
               }
             });
             if (clientArchived.length > 0) {
-              const finalized = (await rpc().cleanupSessions(
+              const finalized = (await entry.rpc().cleanupSessions(
                 {
                   sessionIDs: clientArchived,
                   ...(scanID ? { scanID } : {}),
@@ -325,7 +385,7 @@ export default Plugin.define({
           ...(sweptWorktrees.length > 0 ? { sweptWorktrees: [...new Set(sweptWorktrees)] } : {}),
         };
 
-        closeCleanedTabs([...result.archived, ...result.alreadyArchived]);
+        closeCleanedTabs(server.id, [...result.archived, ...result.alreadyArchived]);
         if (result.archived.length > 0) {
           const count = result.archived.length;
 
@@ -364,20 +424,25 @@ export default Plugin.define({
     }
 
     async function runWorktreeCleanup(
+      server: ServerRef,
       directory: string,
       directories: string[],
     ): Promise<WorktreeCleanupResult | undefined> {
+      const entry = serverFor(server);
+
       try {
-        const result = (await rpc().cleanupWorktrees(
-          { directories, allowClientArchive: true },
-          at(directory),
-        )) as WorktreeCleanupResult;
+        const result = (await entry
+          .rpc()
+          .cleanupWorktrees(
+            { directories, allowClientArchive: true },
+            at(directory),
+          )) as WorktreeCleanupResult;
         const clientArchived: string[] = [];
 
         if (result.needsClientArchive?.length) {
           await mapLimit(result.needsClientArchive, 8, async (sessionID) => {
             try {
-              await ctx.client.session.update({ sessionID, archived: true });
+              await entry.client().session.update({ sessionID, archived: true });
               clientArchived.push(sessionID);
             } catch {
               // Best effort: the worktree itself is already removed.
@@ -387,7 +452,7 @@ export default Plugin.define({
 
         const allArchivedSessions = [...result.archivedSessions, ...clientArchived];
 
-        closeCleanedTabs(allArchivedSessions);
+        closeCleanedTabs(server.id, allArchivedSessions);
         if (result.removed.length > 0) {
           const count = result.removed.length;
 
@@ -416,25 +481,58 @@ export default Plugin.define({
       }
     }
 
-    const resolveCleanupDirectory = (directory?: string) =>
-      directory ??
-      (current() ? directoryOf(current()!) : undefined) ??
-      ctx.tabs
-        .list()
-        .find((tab) => tab.session && ownServer(tab.session) && tab.session.location?.directory)
-        ?.session?.location?.directory;
+    const resolveCleanupTarget = (
+      server?: ServerRef,
+      directory?: string,
+    ): CleanupTarget | undefined => {
+      if (server && directory) return { server, directory };
 
-    function openCleanup(directory?: string) {
-      const targetDir = resolveCleanupDirectory(directory);
+      const active = current();
 
-      if (!targetDir) {
-        ctx.toast.show({ title: 'Open a project session to run /forge-cleanup.' });
+      if (active) {
+        const activeServer = ctx.servers.get(active.server.id) ?? active.server;
+
+        return serverFor(activeServer).isMissing()
+          ? undefined
+          : { server: activeServer, directory: directory ?? directoryOf(active) };
+      }
+
+      for (const tab of ctx.tabs.list()) {
+        const tabSession = tab.session;
+        const tabDir = tabSession?.location?.directory;
+
+        if (!tabSession || !tabDir) continue;
+
+        const tabServer = ctx.servers.get(tabSession.server.id) ?? tabSession.server;
+
+        if (!serverFor(tabServer).isMissing()) {
+          return { server: tabServer, directory: directory ?? tabDir };
+        }
+      }
+
+      return undefined;
+    };
+
+    function openCleanup(server?: ServerRef, directory?: string) {
+      const target = resolveCleanupTarget(server, directory);
+
+      if (!target) {
+        const active = current();
+
+        ctx.toast.show({
+          title:
+            active && serverFor(active.server).isMissing()
+              ? `Forgekeeper is not installed on ${active.server.name}.`
+              : 'Open a project session to run /forge-cleanup.',
+        });
         return;
       }
 
-      if (statusOff(targetDir)) return;
+      if (statusOff(target.server, target.directory)) return;
 
-      ctx.dialogs.open((dialog) => <CleanupDialog directory={targetDir} close={dialog.close} />);
+      ctx.dialogs.open((dialog) => (
+        <CleanupDialog server={target.server} directory={target.directory} close={dialog.close} />
+      ));
     }
 
     ctx.add(ComposerPill, {
@@ -442,24 +540,26 @@ export default Plugin.define({
       show: (input) => pill(input.session),
     });
     function pill(session: MountedSession): ComposerPillView | undefined {
-      if (!ownServer(session)) return undefined;
+      const entry = serverFor(session.server);
+
+      if (entry.isMissing()) return undefined;
 
       const place = placeOf(session);
 
-      if (!enabledFor(place.directory)) return undefined;
+      if (!enabledFor(session.server, place.directory)) return undefined;
 
-      const updates = feedbackFooter(inboxOf(place.directory), session.id);
+      const updates = feedbackFooter(inboxOf(session.server, place.directory), session.id);
 
       return statusPill(
-        snapshotOf(place),
+        snapshotOf(session.server, place),
         updates,
         {
           external: (url) => ctx.system.openExternal(url),
           status: () => open(STATUS_TAB, session),
           feedback: () => open(FEEDBACK_TAB, session),
-          cleanup: () => openCleanup(place.directory),
+          cleanup: () => openCleanup(session.server, place.directory),
         },
-        forgeFor(place.directory),
+        forgeFor(session.server, place.directory),
       );
     }
 
@@ -469,13 +569,13 @@ export default Plugin.define({
       at: 'session.header',
       render: (input) => {
         const ready = () => {
-          if (!ownServer(input.session)) return undefined;
+          if (serverFor(input.session.server).isMissing()) return undefined;
 
           const place = placeOf(input.session);
 
-          if (!enabledFor(place.directory)) return undefined;
+          if (!enabledFor(input.session.server, place.directory)) return undefined;
 
-          return cleanupReadyOf(snapshotOf(place));
+          return cleanupReadyOf(snapshotOf(input.session.server, place));
         };
 
         return (
@@ -485,7 +585,7 @@ export default Plugin.define({
                 size="small"
                 variant="ghost"
                 icon="archive"
-                onClick={() => openCleanup(directoryOf(input.session))}
+                onClick={() => openCleanup(input.session.server, directoryOf(input.session))}
               >
                 {input.compact ? 'Clean up' : `${value().reason} · /forge-cleanup`}
               </ui.Button>
@@ -611,12 +711,18 @@ export default Plugin.define({
     }
 
     function StatusView(props: { session: MountedSession }) {
+      const server = () => props.session.server;
+      const entry = () => serverFor(server());
       const place = createMemo(() => placeOf(props.session), undefined, {
         equals: (a, b) => a.directory === b.directory && a.key === b.key,
       });
-      const snapshot = createMemo(() => snapshotOf(place()));
-      const items = createMemo(() => sessionItems(inboxOf(place().directory), props.session.id));
-      const forge = createMemo(() => snapshotForge(snapshot(), forgeFor(place().directory)));
+      const snapshot = createMemo(() => snapshotOf(server(), place()));
+      const items = createMemo(() =>
+        sessionItems(inboxOf(server(), place().directory), props.session.id),
+      );
+      const forge = createMemo(() =>
+        snapshotForge(snapshot(), forgeFor(server(), place().directory)),
+      );
       const noun = createMemo(() => requestNoun(forge()));
       const ready = createMemo(() => cleanupReadyOf(snapshot()));
       const [cleaning, setCleaning] = createSignal(false);
@@ -642,7 +748,7 @@ export default Plugin.define({
 
                       setCleaning(true);
                       try {
-                        await runSessionCleanup(place().directory, [props.session.id]);
+                        await runSessionCleanup(server(), place().directory, [props.session.id]);
                       } finally {
                         setCleaning(false);
                       }
@@ -656,83 +762,99 @@ export default Plugin.define({
                 size="small"
                 icon="refresh"
                 busy={snapshot().loading}
-                onClick={() => void client()?.refresh(place())}
+                onClick={() => {
+                  const currentEntry = entry();
+                  const currentPlace = place();
+
+                  void currentEntry.connection.client?.refresh(currentPlace);
+                  if (currentEntry.feedback.missing()) {
+                    void currentEntry.feedback.reload(currentPlace.directory, { force: true });
+                  }
+                }}
               >
                 Refresh
               </ui.Button>
             </div>
           </header>
-          <Show when={enabledFor(place().directory)} fallback={<div>{noun()} status is off.</div>}>
-            <Show when={ready()}>
-              {(value: () => NonNullable<ReturnType<typeof ready>>) => (
-                <div class="fk-success">
-                  <b>✓ {value().reason}</b> — ready to archive with /forge-cleanup.
-                </div>
-              )}
-            </Show>
+          <Show
+            when={!entry().isMissing()}
+            fallback={<div class="fk-muted">Forgekeeper is not installed on {server().name}.</div>}
+          >
             <Show
-              when={found()}
-              fallback={
-                <div class={`fk-pre ${snapshot().error ? 'fk-error' : 'fk-muted'}`}>
-                  {detailsMessage(snapshot(), forgeFor(place().directory), items())}
-                </div>
-              }
+              when={enabledFor(server(), place().directory)}
+              fallback={<div>{noun()} status is off.</div>}
             >
-              {(lookup: () => Extract<Lookup, { kind: 'found' }>) => (
-                <>
-                  <Show when={lookup().repository}>
-                    {(repository: () => Repository) => (
-                      <section>
-                        <Field label="Repository" value={repository().source.path} />
-                        <Field
-                          label="Branch"
-                          value={
-                            repository().branch === repository().sourceBranch
-                              ? repository().branch
-                              : `${repository().branch} (pushes to ${repository().sourceBranch})`
-                          }
+              <Show when={ready()}>
+                {(value: () => NonNullable<ReturnType<typeof ready>>) => (
+                  <div class="fk-success">
+                    <b>✓ {value().reason}</b> — ready to archive with /forge-cleanup.
+                  </div>
+                )}
+              </Show>
+              <Show
+                when={found()}
+                fallback={
+                  <div class={`fk-pre ${snapshot().error ? 'fk-error' : 'fk-muted'}`}>
+                    {detailsMessage(snapshot(), forgeFor(server(), place().directory), items())}
+                  </div>
+                }
+              >
+                {(lookup: () => Extract<Lookup, { kind: 'found' }>) => (
+                  <>
+                    <Show when={lookup().repository}>
+                      {(repository: () => Repository) => (
+                        <section>
+                          <Field label="Repository" value={repository().source.path} />
+                          <Field
+                            label="Branch"
+                            value={
+                              repository().branch === repository().sourceBranch
+                                ? repository().branch
+                                : `${repository().branch} (pushes to ${repository().sourceBranch})`
+                            }
+                          />
+                        </section>
+                      )}
+                    </Show>
+                    <Show when={!lookup().repository && lookup().sessionTarget}>
+                      <Field label="Session target" value={lookup().sessionTarget!} />
+                    </Show>
+                    <For each={lookup().failed ?? []}>
+                      {(failure) => (
+                        <div class="fk-warning fk-pre">
+                          <b>Unavailable</b>
+                          {`\n${failure.url}\n${failure.reason}`}
+                        </div>
+                      )}
+                    </For>
+                    <Show when={lookup().requests.length === 0}>
+                      <div class="fk-muted">No {noun()} status available.</div>
+                    </Show>
+                    <For each={newestRequestsFirst(lookup().requests)}>
+                      {(request) => (
+                        <RequestDetails
+                          request={request}
+                          head={lookup().repository?.head}
+                          canReviewThreads={hasThreadReviewItem(items(), request.url)}
                         />
-                      </section>
-                    )}
-                  </Show>
-                  <Show when={!lookup().repository && lookup().sessionTarget}>
-                    <Field label="Session target" value={lookup().sessionTarget!} />
-                  </Show>
-                  <For each={lookup().failed ?? []}>
-                    {(failure) => (
-                      <div class="fk-warning fk-pre">
-                        <b>Unavailable</b>
-                        {`\n${failure.url}\n${failure.reason}`}
+                      )}
+                    </For>
+                    <Show when={snapshot().error}>
+                      {(error: () => NonNullable<Snapshot['error']>) => (
+                        <div class="fk-error fk-pre">
+                          <b>Last refresh failed at {new Date(error().at).toLocaleTimeString()}</b>
+                          {`\n${error().message}`}
+                        </div>
+                      )}
+                    </Show>
+                    <Show when={snapshot().fetchedAt !== undefined}>
+                      <div class="fk-muted">
+                        Last fetched: {new Date(snapshot().fetchedAt!).toLocaleTimeString()}
                       </div>
-                    )}
-                  </For>
-                  <Show when={lookup().requests.length === 0}>
-                    <div class="fk-muted">No {noun()} status available.</div>
-                  </Show>
-                  <For each={newestRequestsFirst(lookup().requests)}>
-                    {(request) => (
-                      <RequestDetails
-                        request={request}
-                        head={lookup().repository?.head}
-                        canReviewThreads={hasThreadReviewItem(items(), request.url)}
-                      />
-                    )}
-                  </For>
-                  <Show when={snapshot().error}>
-                    {(error: () => NonNullable<Snapshot['error']>) => (
-                      <div class="fk-error fk-pre">
-                        <b>Last refresh failed at {new Date(error().at).toLocaleTimeString()}</b>
-                        {`\n${error().message}`}
-                      </div>
-                    )}
-                  </Show>
-                  <Show when={snapshot().fetchedAt !== undefined}>
-                    <div class="fk-muted">
-                      Last fetched: {new Date(snapshot().fetchedAt!).toLocaleTimeString()}
-                    </div>
-                  </Show>
-                </>
-              )}
+                    </Show>
+                  </>
+                )}
+              </Show>
             </Show>
           </Show>
         </div>
@@ -741,10 +863,17 @@ export default Plugin.define({
 
     // Runs an inbox action, and shows the inbox the server returns, or the
     // failure as a toast.
-    async function inboxAction(directory: string, method: string, input: object) {
+    async function inboxAction(
+      server: ServerRef,
+      directory: string,
+      method: string,
+      input: object,
+    ) {
+      const entry = serverFor(server);
+
       try {
-        await rpc()[method](input, at(directory));
-        await reload(directory);
+        await entry.rpc()[method](input, at(directory));
+        await entry.feedback.reload(directory, { force: true });
       } catch (error) {
         ctx.toast.show({
           title: errorMessage(error),
@@ -753,7 +882,7 @@ export default Plugin.define({
       }
     }
 
-    function FeedbackItemView(props: { item: FeedbackItem; directory: string }) {
+    function FeedbackItemView(props: { item: FeedbackItem; server: ServerRef; directory: string }) {
       const item = () => props.item;
       const facts = () =>
         [
@@ -768,7 +897,7 @@ export default Plugin.define({
           .filter(Boolean)
           .join(' · ');
       const run = (method: string, input: object = {}) =>
-        inboxAction(props.directory, method, { id: item().id, ...input });
+        inboxAction(props.server, props.directory, method, { id: item().id, ...input });
 
       return (
         <div class="fk-card">
@@ -817,8 +946,10 @@ export default Plugin.define({
     }
 
     function FeedbackView(props: { session: MountedSession }) {
+      const server = () => props.session.server;
+      const entry = () => serverFor(server());
       const directory = () => directoryOf(props.session);
-      const state = () => inboxOf(directory());
+      const state = () => inboxOf(server(), directory());
       const items = createMemo(() => sortFeedbackItems(sessionItems(state(), props.session.id)));
       const readItems = createMemo(() => items().filter((item) => item.read));
 
@@ -826,86 +957,99 @@ export default Plugin.define({
         <div class="forgekeeper-panel">
           <header>
             <h2>Review updates{state().paused ? ' (monitoring paused)' : ''}</h2>
-            <ui.Button
-              size="small"
-              disabled={!items().some((item) => !item.read)}
-              onClick={() =>
-                void inboxAction(directory(), 'markFeedbackRead', {
-                  ids: items().map((item) => item.id),
-                })
-              }
-            >
-              Mark all as read
-            </ui.Button>
-            <Show when={readItems().length > 0}>
+            <Show when={!entry().isMissing()}>
+              <ui.Button
+                size="small"
+                disabled={!items().some((item) => !item.read)}
+                onClick={() =>
+                  void inboxAction(server(), directory(), 'markFeedbackRead', {
+                    ids: items().map((item) => item.id),
+                  })
+                }
+              >
+                Mark all as read
+              </ui.Button>
+              <Show when={readItems().length > 0}>
+                <ui.Button
+                  size="small"
+                  onClick={() =>
+                    void (async () => {
+                      const snapshot = readItems();
+                      const ids = snapshot.map((item) => item.id);
+                      const activeAutomation = snapshot.filter(
+                        (item) =>
+                          item.automation?.state === 'queued' ||
+                          item.automation?.state === 'running',
+                      ).length;
+                      const countLabel = `${ids.length} read update${ids.length === 1 ? '' : 's'}`;
+                      const description =
+                        activeAutomation > 0
+                          ? `This removes ${countLabel} from the inbox, including ${activeAutomation} with queued or running automation.`
+                          : `This removes ${countLabel} from the inbox.`;
+                      const confirmed = await ctx.dialogs.confirm({
+                        title: `Acknowledge ${countLabel}?`,
+                        description,
+                        confirm: `Acknowledge read (${ids.length})`,
+                        danger: activeAutomation > 0,
+                      });
+
+                      if (confirmed) {
+                        await inboxAction(server(), directory(), 'acknowledgeFeedback', { ids });
+                      }
+                    })()
+                  }
+                >
+                  {`Acknowledge read (${readItems().length})`}
+                </ui.Button>
+              </Show>
               <ui.Button
                 size="small"
                 onClick={() =>
-                  void (async () => {
-                    const snapshot = readItems();
-                    const ids = snapshot.map((item) => item.id);
-                    const activeAutomation = snapshot.filter(
-                      (item) =>
-                        item.automation?.state === 'queued' || item.automation?.state === 'running',
-                    ).length;
-                    const countLabel = `${ids.length} read update${ids.length === 1 ? '' : 's'}`;
-                    const description =
-                      activeAutomation > 0
-                        ? `This removes ${countLabel} from the inbox, including ${activeAutomation} with queued or running automation.`
-                        : `This removes ${countLabel} from the inbox.`;
-                    const confirmed = await ctx.dialogs.confirm({
-                      title: `Acknowledge ${countLabel}?`,
-                      description,
-                      confirm: `Acknowledge read (${ids.length})`,
-                      danger: activeAutomation > 0,
-                    });
-
-                    if (confirmed) {
-                      await inboxAction(directory(), 'acknowledgeFeedback', { ids });
-                    }
-                  })()
+                  void inboxAction(server(), directory(), 'pauseFeedback', {
+                    paused: !state().paused,
+                  })
                 }
               >
-                {`Acknowledge read (${readItems().length})`}
+                {state().paused ? 'Enable feedback inbox' : 'Pause monitoring'}
               </ui.Button>
             </Show>
-            <ui.Button
-              size="small"
-              onClick={() =>
-                void inboxAction(directory(), 'pauseFeedback', { paused: !state().paused })
+          </header>
+          <Show
+            when={!entry().isMissing()}
+            fallback={<div class="fk-muted">Forgekeeper is not installed on {server().name}.</div>}
+          >
+            <Show when={entry().inboxErrors[directory()]}>
+              {(error: () => string) => (
+                <div class="fk-error">
+                  Could not load review updates: {error()}. Retrying automatically.
+                </div>
+              )}
+            </Show>
+            <Show
+              when={items().length}
+              fallback={
+                <Show when={!entry().inboxErrors[directory()]}>
+                  <div class="fk-muted">
+                    {entry().inboxes[directory()]
+                      ? 'No pending review updates for this session.'
+                      : 'Loading review updates…'}
+                  </div>
+                </Show>
               }
             >
-              {state().paused ? 'Enable feedback inbox' : 'Pause monitoring'}
-            </ui.Button>
-          </header>
-          <Show when={inboxErrors[directory()]}>
-            {(error: () => string) => (
-              <div class="fk-error">
-                Could not load review updates: {error()}. Retrying automatically.
-              </div>
-            )}
-          </Show>
-          <Show
-            when={items().length}
-            fallback={
-              <Show when={!inboxErrors[directory()]}>
-                <div class="fk-muted">
-                  {inboxes[directory()]
-                    ? 'No pending review updates for this session.'
-                    : 'Loading review updates…'}
-                </div>
-              </Show>
-            }
-          >
-            <For each={items()}>
-              {(item) => <FeedbackItemView item={item} directory={directory()} />}
-            </For>
+              <For each={items()}>
+                {(item) => (
+                  <FeedbackItemView item={item} server={server()} directory={directory()} />
+                )}
+              </For>
+            </Show>
           </Show>
         </div>
       );
     }
 
-    function CleanupDialog(props: { directory: string; close: () => void }) {
+    function CleanupDialog(props: { server: ServerRef; directory: string; close: () => void }) {
+      const entry = serverFor(props.server);
       const [loading, setLoading] = createSignal(true);
       const [cleaningID, setCleaningID] = createSignal<string | undefined>();
       const [confirmWorktrees, setConfirmWorktrees] = createSignal<
@@ -921,7 +1065,7 @@ export default Plugin.define({
 
       let activeScanID = '';
       let loadController: AbortController | undefined;
-      const offProgress = rpc().events.on('cleanupProgress', (event) => {
+      const offProgress = entry.rpc().events.on('cleanupProgress', (event) => {
         const data = event.data as CleanupProgress;
 
         if (data.scanID === activeScanID) setProgress(data);
@@ -944,15 +1088,23 @@ export default Plugin.define({
         setLoading(true);
         setError(undefined);
         try {
-          const result = (await rpc().cleanupCandidates(
-            { scanID },
-            { ...at(props.directory), signal: controller.signal },
-          )) as CleanupScanResult;
+          const result = (await entry
+            .rpc()
+            .cleanupCandidates(
+              { scanID },
+              { ...at(props.directory), signal: controller.signal },
+            )) as CleanupScanResult;
 
           if (!controller.signal.aborted) setScan(result);
         } catch (err) {
           if (!controller.signal.aborted) {
-            setError(errorMessage(err));
+            const missingRemote = !props.server.builtin && isRpcUnavailable(err);
+
+            setError(
+              missingRemote
+                ? `Forgekeeper is not installed on ${props.server.name}.`
+                : errorMessage(err),
+            );
           }
         } finally {
           if (loadController === controller) setLoading(false);
@@ -969,7 +1121,9 @@ export default Plugin.define({
           new Set(
             ctx.tabs
               .list()
-              .flatMap((tab) => (tab.session && ownServer(tab.session) ? [tab.session.id] : [])),
+              .flatMap((tab) =>
+                tab.session && tab.session.server.id === props.server.id ? [tab.session.id] : [],
+              ),
           ),
       );
       const groups = createMemo(() => {
@@ -993,7 +1147,13 @@ export default Plugin.define({
         setProgress(undefined);
         setCleaningID(key);
         try {
-          const result = await runSessionCleanup(props.directory, ids, scanID, setProgress);
+          const result = await runSessionCleanup(
+            props.server,
+            props.directory,
+            ids,
+            scanID,
+            setProgress,
+          );
           const doneIDs = [...(result?.archived ?? []), ...(result?.alreadyArchived ?? [])];
 
           if (doneIDs.length) {
@@ -1018,6 +1178,7 @@ export default Plugin.define({
         setCleaningID(key);
         try {
           const result = await runWorktreeCleanup(
+            props.server,
             props.directory,
             targets.map((item) => item.directory),
           );
@@ -1053,7 +1214,7 @@ export default Plugin.define({
         void executeWorktreeCleanup(removable, key);
       };
 
-      const forge = createMemo(() => forgeFor(props.directory));
+      const forge = createMemo(() => forgeFor(props.server, props.directory));
       const noun = createMemo(() => requestNoun(forge()));
       const plural = createMemo(() => requestPlural(forge()));
 
@@ -1081,12 +1242,11 @@ export default Plugin.define({
               <div
                 class="fk-cleanup-title"
                 onClick={() => {
-                  const server = builtinServer()?.id;
-
-                  if (!server) return;
-
                   props.close();
-                  ctx.tabs.open({ server, id: candidate.sessionID }, { focus: true });
+                  ctx.tabs.open(
+                    { server: props.server.id, id: candidate.sessionID },
+                    { focus: true },
+                  );
                 }}
               >
                 {candidate.title}
@@ -1267,9 +1427,7 @@ export default Plugin.define({
       mixed: tab(STATUS_TAB, 'PR/MR status'),
     };
     const statusTabFor = (session: MountedSession): PanelTab => {
-      if (!ownServer(session)) return statusTabs.mixed;
-
-      const forge = sessionForge(placeOf(session));
+      const forge = sessionForge(session.server, placeOf(session));
 
       return forge ? statusTabs[forge] : statusTabs.mixed;
     };
@@ -1294,7 +1452,13 @@ export default Plugin.define({
     const currentForge = () => {
       const session = current();
 
-      return session ? sessionForge(placeOf(session)) : undefined;
+      return session ? sessionForge(session.server, placeOf(session)) : undefined;
+    };
+
+    const currentAvailable = () => {
+      const session = current();
+
+      return Boolean(session && !serverFor(session.server).isMissing());
     };
 
     ctx.add(Command, (): Command => ({
@@ -1303,17 +1467,22 @@ export default Plugin.define({
       keywords: 'PR MR pull request merge request',
       group: 'Forge',
       slash: { name: 'forge-status' },
-      enabled: !!current(),
+      enabled: currentAvailable(),
       run: () => {
         const session = current();
 
         if (!session) return;
 
+        const entry = serverFor(session.server);
         const place = placeOf(session);
 
-        if (statusOff(place.directory, sessionForge(place))) return;
+        if (statusOff(session.server, place.directory, sessionForge(session.server, place))) return;
 
-        void client()?.refresh(place);
+        void entry.connection.client?.refresh(place);
+        if (entry.feedback.missing()) {
+          void entry.feedback.reload(place.directory, { force: true });
+        }
+
         open(STATUS_TAB, session);
       },
     }));
@@ -1322,13 +1491,13 @@ export default Plugin.define({
       title: 'Show pending review feedback',
       group: 'Forge',
       slash: { name: 'forge-feedback' },
-      enabled: !!current(),
+      enabled: currentAvailable(),
       run: () => {
         const session = current();
 
         if (!session) return;
 
-        void reload(directoryOf(session));
+        void serverFor(session.server).feedback.reload(directoryOf(session), { force: true });
         open(FEEDBACK_TAB, session);
       },
     }));
@@ -1338,25 +1507,30 @@ export default Plugin.define({
       keywords: 'PR MR pull request merge request',
       group: 'Forge',
       slash: { name: 'forge-open' },
-      enabled: !!current(),
+      enabled: currentAvailable(),
       run: async () => {
         const session = current();
 
         if (!session) return;
 
+        const entry = serverFor(session.server);
         const place = placeOf(session);
 
-        if (statusOff(place.directory, sessionForge(place))) return;
+        if (statusOff(session.server, place.directory, sessionForge(session.server, place))) return;
 
-        let requests = requestsOf(place);
+        let requests = requestsOf(session.server, place);
 
         if (requests.length === 0) {
-          await client()?.refresh(place);
-          requests = requestsOf(place);
+          await entry.connection.client?.refresh(place);
+          requests = requestsOf(session.server, place);
         }
 
         if (requests.length === 0) {
-          ctx.toast.show({ title: `No ${requestNoun(sessionForge(place))} for this session` });
+          ctx.toast.show({
+            title: entry.isMissing()
+              ? `Forgekeeper is not installed on ${session.server.name}.`
+              : `No ${requestNoun(sessionForge(session.server, place))} for this session`,
+          });
           return;
         }
 
@@ -1381,88 +1555,112 @@ export default Plugin.define({
       title: 'Clean up finished sessions',
       group: 'Forge',
       slash: { name: 'forge-cleanup' },
-      enabled: !!builtinServer() && !!resolveCleanupDirectory(),
+      enabled: !!resolveCleanupTarget(),
       run: () => openCleanup(),
     }));
 
-    createKeyed(
-      () => ctx.client,
-      () => {
-        const currentRpc = rpc();
+    createMemo(
+      mapArray(
+        () => ctx.servers.list(),
+        (serverID) => {
+          createKeyed(
+            () => ctx.servers.get(serverID)?.client,
+            (serverClient) => {
+              const ref = ctx.servers.get(serverID);
 
-        feedback.invalidate();
-        connection.connect(currentRpc);
-        void feedback.refresh();
-        const stops = [
-          currentRpc.events.on('sessionsCleanedUp', (event) => {
-            const { sessionIDs, archive } = event.data as EventData<'sessionsCleanedUp'>;
+              if (!ref) return;
 
-            closeCleanedTabs(sessionIDs);
-            if (archive) {
-              for (const sessionID of sessionIDs) {
-                void ctx.client.session.update({ sessionID, archived: true }).catch(() => {});
-              }
-            }
-          }),
-          currentRpc.events.on('feedbackChanged', (event) => {
-            const { directory } = event.data as EventData<'feedbackChanged'>;
+              const entry = serverFor(ref);
+              const currentRpc = toForgeRpc(serverClient);
 
-            if (feedback.has(directory)) void reload(directory);
-          }),
-          currentRpc.events.on('notice', (event) => {
-            const notice = event.data as EventData<'notice'>;
+              entry.feedback.invalidate();
+              entry.connection.connect(currentRpc);
+              void entry.feedback.refresh();
+              const stops = [
+                currentRpc.events.on('sessionsCleanedUp', (event) => {
+                  const { sessionIDs, archive } = event.data as EventData<'sessionsCleanedUp'>;
 
-            showNotice(notice, {
-              hasShown: (sessionID) =>
-                !!client()?.hasShown(sessionID) ||
-                (!!event.location?.directory && feedback.has(event.location.directory)),
-              openTab: (sessionID) => {
-                const server = builtinServer()?.id;
+                  closeCleanedTabs(serverID, sessionIDs);
+                  if (archive) {
+                    for (const sessionID of sessionIDs) {
+                      void serverClient.session
+                        .update({ sessionID, archived: true })
+                        .catch(() => {});
+                    }
+                  }
+                }),
+                currentRpc.events.on('feedbackChanged', (event) => {
+                  const { directory } = event.data as EventData<'feedbackChanged'>;
 
-                if (server) ctx.tabs.open({ server, id: sessionID });
-              },
-              toast: ({ title, message, variant }) => {
-                const server = builtinServer()?.id;
-                const sessionID = notice.sessionID;
+                  if (entry.feedback.has(directory)) void entry.feedback.reload(directory);
+                }),
+                currentRpc.events.on('notice', (event) => {
+                  const notice = event.data as EventData<'notice'>;
 
-                ctx.toast.show({
-                  title: title ?? message,
-                  ...(title ? { description: message } : {}),
-                  variant: variant === 'error' ? 'error' : 'default',
-                  ...(server && sessionID
-                    ? {
-                        actions: [
-                          {
-                            label: 'Open session',
-                            run: () => ctx.tabs.open({ server, id: sessionID }, { focus: true }),
-                          },
-                        ],
-                      }
-                    : {}),
-                });
-                void ctx.attention.notify({
-                  title: title ?? 'Forgekeeper',
-                  message,
-                  variant: variant === 'error' ? 'error' : 'default',
-                  ...(server && sessionID ? { session: { server, id: sessionID } } : {}),
-                  id: `forgekeeper:${sessionID ?? ''}:${title ?? ''}:${message}`,
-                });
-              },
-            });
-          }),
-        ];
+                  showNotice(notice, {
+                    hasShown: (sessionID) =>
+                      !!entry.connection.client?.hasShown(sessionID) ||
+                      (!!event.location?.directory && entry.feedback.has(event.location.directory)),
+                    openTab: (sessionID) => {
+                      ctx.tabs.open({ server: serverID, id: sessionID });
+                    },
+                    toast: ({ title, message, variant }) => {
+                      const sessionID = notice.sessionID;
 
-        onCleanup(() => {
-          for (const stop of stops) stop();
-          feedback.invalidate();
-          connection.dispose();
-        });
-      },
+                      ctx.toast.show({
+                        title: title ?? message,
+                        ...(title ? { description: message } : {}),
+                        variant: variant === 'error' ? 'error' : 'default',
+                        ...(sessionID
+                          ? {
+                              actions: [
+                                {
+                                  label: 'Open session',
+                                  run: () =>
+                                    ctx.tabs.open(
+                                      { server: serverID, id: sessionID },
+                                      { focus: true },
+                                    ),
+                                },
+                              ],
+                            }
+                          : {}),
+                      });
+                      void ctx.attention.notify({
+                        title: title ?? 'Forgekeeper',
+                        message,
+                        variant: variant === 'error' ? 'error' : 'default',
+                        ...(sessionID ? { session: { server: serverID, id: sessionID } } : {}),
+                        id: `forgekeeper:${serverID}:${sessionID ?? ''}:${title ?? ''}:${message}`,
+                      });
+                    },
+                  });
+                }),
+              ];
+
+              onCleanup(() => {
+                for (const stop of stops) stop();
+                entry.feedback.invalidate();
+                entry.connection.dispose();
+              });
+            },
+          );
+
+          onCleanup(() => {
+            const entry = servers.get(serverID);
+
+            if (!entry) return;
+
+            entry.dispose();
+            servers.delete(serverID);
+          });
+        },
+      ),
     );
 
     return () => {
-      feedback.invalidate();
-      connection.dispose();
+      for (const entry of servers.values()) entry.dispose();
+      servers.clear();
     };
   },
 });
