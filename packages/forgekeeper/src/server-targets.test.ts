@@ -427,11 +427,26 @@ describe('session targets', () => {
     const app = await harness();
     const workItem = 'https://gitlab.com/group/project/-/work_items/42';
     const pr = 'https://github.com/owner/repo/pull/456';
+    const secondPr = 'https://github.com/owner/repo/pull/789';
 
     await app.set({ target: workItem });
-    await app.set({ operation: 'add', target: pr, issue_url: workItem });
+    // Even without issue_url, adding a PR when the session targets one issue links it automatically.
+    await app.set({ operation: 'add', target: pr });
     expect(await app.target()).toMatchObject({
       targets: [{ url: workItem }, { url: pr, issueUrl: workItem }],
+    });
+    // If a subsequent call drops `target` while passing `operation` and `issue_url`,
+    // retrying with only `target` applies the saved fields.
+    await expect(app.set({ operation: 'add', issue_url: workItem })).rejects.toThrow(
+      'only operation, issue_url arrived and was saved for your retry',
+    );
+    await app.set({ target: secondPr });
+    expect(await app.target()).toMatchObject({
+      targets: [
+        { url: workItem },
+        { url: pr, issueUrl: workItem },
+        { url: secondPr, issueUrl: workItem },
+      ],
     });
     expect(app.sourceLookups).toEqual([]);
     await app.cleanup();
