@@ -1174,6 +1174,9 @@ describe('resolve-vent skill registration', () => {
       '   - For **github**: push the branch, open the PR/MR, and post the',
     );
     expect(skill.content).toContain('`Fix proposed in <PR/MR URL>`');
+    expect(skill.content).toContain(
+      'call it with `target` set to the\n     PR/MR URL and `operation: "add"` (omit `issue_url`; the session already\n     targets the vent item)',
+    );
     expect(skill.content).toContain('append a `### Change request` subsection');
     expect(skill.content).toContain(
       '   1. For **gitlab**, **github**, when the resolution opened a PR/MR, wait until it merges',

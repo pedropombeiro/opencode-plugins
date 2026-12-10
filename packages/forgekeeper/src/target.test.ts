@@ -5,6 +5,7 @@ import {
   applyTargetChange,
   classifyTargets,
   DEFAULT_TITLE_MARKS,
+  DroppedTargetError,
   matchedPreviousPrefix,
   parseTarget,
   parseTargetChange,
@@ -276,20 +277,70 @@ describe('parseTargetChange', () => {
     expect(() => parseTargetChange(input)).toThrow();
   });
 
-  test('names the field that a call lost, and how to recover', () => {
-    // A model's tool-call generation can drop the URL field (vent #75) and then
-    // repeat the same broken shape, so the error names what arrived and tells
-    // the model to give up after one retry.
-    const dropped = { operation: 'add', issue_url: issue };
+  test('names the field that a call lost, saves it, and applies it on retry', () => {
+    // A model's tool-call generation can drop the URL field (vent #75, vent #133)
+    // and then repeat the same broken shape, so the error names what arrived,
+    // saves `operation` and `issue_url` for the retry, and tells the model to
+    // give up after one retry.
+    const dropped = { operation: 'add', issue_url: `${issue}#note_1` };
+    let caught: unknown;
 
-    expect(() => parseTargetChange(dropped)).toThrow(
-      'The target or targets field did not arrive in this call; only issue_url arrived',
+    try {
+      parseTargetChange(dropped);
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(DroppedTargetError);
+    const saved = (caught as DroppedTargetError).saved;
+
+    expect(saved).toEqual({ operation: 'add', issue_url: issue });
+    expect((caught as Error).message).toContain(
+      'The target or targets field did not arrive in this call; only operation, issue_url arrived and was saved for your retry.',
     );
-    expect(() => parseTargetChange(dropped)).toThrow('Send one new call with only');
-    expect(() => parseTargetChange(dropped)).toThrow('skip this update');
-    expect(() => parseTargetChange({})).toThrow('which carried no arguments');
+    expect((caught as Error).message).toContain(
+      'Send one new call with only {"target": "<full issue, pull request, or merge request URL>"} (omit operation and issue_url; the saved values apply automatically)',
+    );
+    expect((caught as Error).message).toContain('skip this update');
+
+    // A retry with only `target` (or `targets`) applies the saved operation and issue_url.
+    expect(parseTargetChange({ target: a }, saved)).toEqual({
+      operation: 'add',
+      targets: [{ url: a, issueUrl: issue }],
+    });
+    expect(parseTargetChange({ targets: [a, issue] }, saved)).toEqual({
+      operation: 'add',
+      targets: [{ url: a, issueUrl: issue }, { url: issue }],
+    });
+    // Targeting an issue or clearing targets ignores a saved issue_url.
+    expect(parseTargetChange({ target: issue }, saved)).toEqual({
+      operation: 'add',
+      targets: [{ url: issue }],
+    });
+    expect(parseTargetChange({ target: 'none' }, saved)).toEqual({ operation: 'none' });
+
+    // A second dropped call without arguments preserves the earlier saved fields.
+    try {
+      parseTargetChange({}, saved);
+    } catch (error) {
+      caught = error;
+    }
+
+    expect((caught as DroppedTargetError).saved).toEqual(saved);
+    expect((caught as Error).message).toContain('which carried no arguments');
+
+    // A single arrived field uses singular wording.
+    expect(() => parseTargetChange({ operation: 'add' })).toThrow(
+      'only operation arrived and was saved for your retry',
+    );
+    expect(() => parseTargetChange({ operation: 'add' })).toThrow(
+      '(omit operation; the saved value applies automatically)',
+    );
     // A field that arrived but is not a string keeps the plain rejection.
     expect(() => parseTargetChange({ target: 42 })).toThrow('Provide a target URL or "none".');
+    expect(() => parseTargetChange({ issue_url: 42 })).toThrow(
+      'issue_url must be a full issue URL.',
+    );
   });
 });
 
@@ -323,6 +374,41 @@ describe('applyTargetChange', () => {
       url: a,
       issueUrl: issue,
     });
+  });
+
+  test('links added PRs and MRs to the session issue when all current targets share one issue URL', () => {
+    const ghIssue = 'https://github.com/owner/agent-friction/issues/133';
+    const ghPr = 'https://github.com/owner/opencode-plugins/pull/360';
+    const secondPr = 'https://github.com/owner/opencode-plugins/pull/361';
+    const otherIssue = 'https://github.com/owner/agent-friction/issues/134';
+
+    const withFirstPr = applyTargetChange([{ url: ghIssue }], {
+      operation: 'add',
+      targets: [{ url: ghPr }],
+    }).targets;
+
+    expect(withFirstPr).toEqual([{ url: ghIssue }, { url: ghPr, issueUrl: ghIssue }]);
+
+    // Adding a second PR when all current targets still share that issue links it too.
+    expect(
+      applyTargetChange(withFirstPr, {
+        operation: 'add',
+        targets: [{ url: secondPr }, { url: otherIssue }],
+      }).targets,
+    ).toEqual([
+      { url: ghIssue },
+      { url: ghPr, issueUrl: ghIssue },
+      { url: secondPr, issueUrl: ghIssue },
+      { url: otherIssue },
+    ]);
+
+    // Once targets span multiple issues, adding a PR without issue_url does not guess.
+    expect(
+      applyTargetChange([{ url: ghIssue }, { url: otherIssue }], {
+        operation: 'add',
+        targets: [{ url: ghPr }],
+      }).targets,
+    ).toEqual([{ url: ghIssue }, { url: otherIssue }, { url: ghPr }]);
   });
 
   test("removes targets and reports the ones it didn't have", () => {

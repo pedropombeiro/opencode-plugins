@@ -80,18 +80,24 @@ export function parseTarget(input: unknown): Target | undefined {
   return relate(parseTargetUrl(input.target), issueUrl);
 }
 
+function parseIssueUrl(issueUrl: unknown): string {
+  if (typeof issueUrl !== 'string') throw new Error('issue_url must be a full issue URL.');
+  const issue = parseTargetUrl(issueUrl);
+
+  if (!issue.issue) {
+    throw new Error('Only a pull or merge request can have a related issue.');
+  }
+
+  return issue.url;
+}
+
 // Only a PR/MR can have a related issue.
 function relate(target: Reference, issueUrl: unknown): Target {
   if (issueUrl === undefined) return { url: target.url };
 
-  if (typeof issueUrl !== 'string') throw new Error('issue_url must be a full issue URL.');
-  const issue = parseTargetUrl(issueUrl);
+  if (target.issue) throw new Error('Only a pull or merge request can have a related issue.');
 
-  if (target.issue || !issue.issue) {
-    throw new Error('Only a pull or merge request can have a related issue.');
-  }
-
-  return { url: target.url, issueUrl: issue.url };
+  return { url: target.url, issueUrl: parseIssueUrl(issueUrl) };
 }
 
 export type Operation = 'replace' | 'add' | 'remove' | 'prune';
@@ -99,6 +105,20 @@ export type TargetChange =
   | { operation: 'replace' | 'add' | 'remove'; targets: Target[] }
   | { operation: 'none' }
   | { operation: 'prune' };
+export type PendingTargetFields = {
+  operation?: Exclude<Operation, 'prune'>;
+  issue_url?: string;
+};
+
+export class DroppedTargetError extends Error {
+  readonly saved: PendingTargetFields;
+
+  constructor(message: string, saved: PendingTargetFields) {
+    super(message);
+    this.name = 'DroppedTargetError';
+    this.saved = saved;
+  }
+}
 
 const OPERATIONS = new Set<unknown>(['replace', 'add', 'remove', 'prune']);
 
@@ -107,15 +127,55 @@ export const dedupeTargets = (targets: readonly Target[]): Target[] => [
   ...new Map(targets.map((target) => [target.url, target])).values(),
 ];
 
+function effectiveOperation(
+  value: Record<string, unknown>,
+  saved?: PendingTargetFields,
+): Operation {
+  if (value.operation !== undefined) return value.operation as Operation;
+  if (value.target === 'none') return 'replace';
+
+  return saved?.operation ?? 'replace';
+}
+
+function buildPendingTargetFields(
+  value: Record<string, unknown>,
+  saved?: PendingTargetFields,
+): PendingTargetFields {
+  const next: PendingTargetFields = {};
+
+  if (typeof value.operation === 'string') {
+    next.operation = value.operation as Exclude<Operation, 'prune'>;
+  } else if (saved?.operation) {
+    next.operation = saved.operation;
+  }
+
+  const issueUrl =
+    value.issue_url === undefined ? saved?.issue_url : parseIssueUrl(value.issue_url);
+
+  if (issueUrl) next.issue_url = issueUrl;
+
+  return next;
+}
+
+function targetInputWithSavedIssue(
+  value: Record<string, unknown>,
+  savedIssueUrl: string | undefined,
+): Record<string, unknown> {
+  if (!savedIssueUrl || typeof value.target !== 'string' || value.target === 'none') return value;
+  if (parseTargetUrl(value.target).issue) return value;
+
+  return { ...value, issue_url: savedIssueUrl };
+}
+
 // Parses set_session_target's input: one `target` or several `targets`, and
 // how they change the session's current targets. With `targets`, `issue_url`
 // relates every one of them, which must all be PRs/MRs, to the same issue.
 // `prune` takes no URLs: it drops targets that merged or closed.
-export function parseTargetChange(input: unknown): TargetChange {
+export function parseTargetChange(input: unknown, saved?: PendingTargetFields): TargetChange {
   if (!input || typeof input !== 'object')
     throw new Error('Provide a target URL, "none", or a list of targets.');
   const value = input as Record<string, unknown>;
-  const operation = (value.operation ?? 'replace') as Operation;
+  const operation = effectiveOperation(value, saved);
 
   if (!OPERATIONS.has(operation))
     throw new Error('operation must be "replace", "add", "remove", or "prune".');
@@ -129,6 +189,12 @@ export function parseTargetChange(input: unknown): TargetChange {
 
   if (operation === 'remove' && value.issue_url !== undefined)
     throw new Error('Removing a target does not accept issue_url.');
+
+  let savedIssueUrl: string | undefined;
+
+  if (value.issue_url === undefined && operation !== 'remove') {
+    savedIssueUrl = saved?.issue_url;
+  }
 
   if (value.targets !== undefined) {
     if (value.target !== undefined) throw new Error('Use either target or targets, not both.');
@@ -147,32 +213,62 @@ export function parseTargetChange(input: unknown): TargetChange {
       throw new Error(`A session can have at most ${MAX_TARGETS} targets.`);
     return {
       operation,
-      targets: dedupeTargets(urls.map((url) => relate(parseTargetUrl(url), value.issue_url))),
+      targets: dedupeTargets(
+        urls.map((url) => {
+          const ref = parseTargetUrl(url);
+          const issueUrl = value.issue_url ?? (ref.issue ? undefined : savedIssueUrl);
+
+          return relate(ref, issueUrl);
+        }),
+      ),
     };
   }
 
   if (value.target === 'none' && operation !== 'replace')
     throw new Error('"none" clears every target and only supports the default replace operation.');
   // A call can arrive without its URL field: the model's tool-call generation
-  // sometimes drops it (vent #75), and then repeats the same broken shape. Name
-  // what arrived, give the shape that survives, and tell the model to give up,
-  // because this update only renames the session and shows PR/MR status.
+  // sometimes drops it (vent #75, vent #133), and then repeats the same broken
+  // shape. Save any operation and issue_url that arrived, name them, ask for a
+  // retry with only `target`, and tell the model to give up if `target` drops
+  // again, because this update only renames the session and shows PR/MR status.
   if (value.target === undefined) {
-    const arrived = Object.keys(value).filter((key) => key !== 'operation');
+    const nextSaved = buildPendingTargetFields(value, saved);
+    const arrived = (['operation', 'issue_url'] as const).filter((key) => value[key] !== undefined);
+    const savedNote = arrived.length
+      ? `; only ${arrived.join(', ')} arrived and was saved for your retry`
+      : ', which carried no arguments';
+    const retryHint = arrived.length
+      ? ` (omit ${arrived.join(' and ')}; the saved ${arrived.length === 1 ? 'value applies' : 'values apply'} automatically)`
+      : '';
 
-    throw new Error(
-      `The target or targets field did not arrive in this call${
-        arrived.length ? `; only ${arrived.join(', ')} arrived` : ', which carried no arguments'
-      }. ` +
-        'Send one new call with only {"target": "<full issue, pull request, or merge request URL>"}, ' +
+    throw new DroppedTargetError(
+      `The target or targets field did not arrive in this call${savedNote}. ` +
+        `Send one new call with only {"target": "<full issue, pull request, or merge request URL>"}${retryHint}, ` +
         'or {"target": "none"} to clear every target. ' +
         'If the URL field drops again, skip this update: it only renames the session and shows PR/MR status.',
+      nextSaved,
     );
   }
 
-  const target = parseTarget(value);
+  const target = parseTarget(targetInputWithSavedIssue(value, savedIssueUrl));
 
   return target ? { operation, targets: [target] } : { operation: 'none' };
+}
+
+function targetIssueUrl(target: Target): string | undefined {
+  if (target.issueUrl) return target.issueUrl;
+
+  return parseTargetUrl(target.url).issue ? target.url : undefined;
+}
+
+function sharedIssueUrl(targets: readonly Target[]): string | undefined {
+  if (targets.length === 0) return undefined;
+
+  const first = targetIssueUrl(targets[0]);
+
+  if (!first) return undefined;
+
+  return targets.every((target) => targetIssueUrl(target) === first) ? first : undefined;
 }
 
 // Applies a change to the session's targets. `missing` lists the URLs that a
@@ -204,19 +300,32 @@ export function applyTargetChange(
     };
   }
 
+  const inheritedIssueUrl = change.operation === 'add' ? sharedIssueUrl(current) : undefined;
+
   // A target that the session already has keeps its inferred issue, so its
   // source branch isn't looked up again. Adding it again also keeps its
-  // explicit issue. An explicit issue in the change always wins.
+  // explicit issue. An explicit issue in the change always wins. When adding a
+  // PR/MR without issue_url to a session whose targets all share one issue URL,
+  // link the added PR/MR to that issue automatically.
   const merge = (target: Target): Target => {
     const existing = known.get(target.url);
 
-    if (!existing || target.issueUrl) return target;
-    if (change.operation === 'add') return { ...existing };
+    if (target.issueUrl) return target;
 
-    return {
-      url: target.url,
-      ...(existing.branchIssue ? { branchIssue: existing.branchIssue } : {}),
-    };
+    if (existing) {
+      if (change.operation === 'add') return { ...existing };
+
+      return {
+        url: target.url,
+        ...(existing.branchIssue ? { branchIssue: existing.branchIssue } : {}),
+      };
+    }
+
+    if (inheritedIssueUrl && !parseTargetUrl(target.url).issue) {
+      return { url: target.url, issueUrl: inheritedIssueUrl };
+    }
+
+    return target;
   };
 
   const targets =
