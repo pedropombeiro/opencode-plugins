@@ -72,11 +72,15 @@ const MAX_PREFIX_HISTORY = 20;
 // How many forks back a session without targets looks for inherited ones.
 const MAX_FORK_DEPTH = 5;
 
+// How long saved `operation` and `issue_url` fields from a dropped-target call
+// remain valid for the immediate retry.
+export const PENDING_TARGET_TTL_MS = 60_000;
+
 const GUIDANCE = [
   'When the user establishes or changes the primary issue, PR, or MR for this session, call set_session_target with its full URL before starting that work.',
   'When the user asks you to work on several issues, PRs, or MRs together, call set_session_target with all of their full URLs in targets. If the user describes them instead of linking them, find them first, then set them before starting that work. When they are all PRs/MRs for one established issue, pass it as issue_url.',
   'Reviewing, triaging, or addressing feedback on existing issues, PRs, or MRs makes them the primary targets. Call set_session_target with their full URLs before reading their discussions or changing them, including when a skill, search, or forge listing found them instead of the user linking them.',
-  'After you create a PR or MR for the current task (for example with gpsup, glab mr create, gh pr create, or a forge tool), call set_session_target with the new PR/MR URL in target. If the session already targets the issue or has several targets that are still part of the task, use operation "add" so they are kept and omit issue_url; otherwise pass the current issue as issue_url when the PR/MR was created for it.',
+  'After you create a PR or MR for the current task (for example with gpsup, glab mr create, gh pr create, or a forge tool), call set_session_target with the new PR/MR URL. Pass the current issue as issue_url when the PR/MR was created for it. If the session has several targets that are still part of the task, use operation "add" so they are kept.',
   'When the user drops some of several targets from the task, call set_session_target with operation "remove" and their URLs. When targets are done, call set_session_target with operation "prune" to drop the ones whose PR/MR merged or closed or whose issue closed.',
   'Background references, comparisons, and dependencies do not change the target. Follow-ups without a new primary target keep the current target.',
   'Include issue_url only when its relationship to the target PRs/MRs is established. Never carry over the checked-out branch’s issue to another target.',
@@ -558,26 +562,32 @@ export async function setupServer(
   }
 
   // Preserves `operation` and `issue_url` from a call whose `target` field was
-  // dropped by the model's tool-call serializer, so the next retry with only
-  // `{"target": "..."}` still applies them.
-  const pendingTargetFields = new Map<string, PendingTargetFields>();
+  // dropped by the model's tool-call serializer, for one immediate retry with
+  // only `{"target": "..."}`.
+  const pendingTargetFields = new Map<string, { fields: PendingTargetFields; expiresAt: number }>();
+  const now = () => status?.now?.() ?? Date.now();
 
   async function changeTargets(sessionID: string, input: unknown) {
+    const pendingEntry = pendingTargetFields.get(sessionID);
+
+    pendingTargetFields.delete(sessionID);
+
+    const saved = pendingEntry && pendingEntry.expiresAt > now() ? pendingEntry.fields : undefined;
     let change: TargetChange;
 
     try {
-      change = parseTargetChange(input, pendingTargetFields.get(sessionID));
+      change = parseTargetChange(input, saved);
     } catch (error) {
-      if (error instanceof DroppedTargetError) {
-        if (error.saved.operation || error.saved.issue_url) {
-          pendingTargetFields.set(sessionID, error.saved);
-        }
+      if (error instanceof DroppedTargetError && (error.saved.operation || error.saved.issue_url)) {
+        pendingTargetFields.set(sessionID, {
+          fields: error.saved,
+          expiresAt: now() + PENDING_TARGET_TTL_MS,
+        });
       }
 
       throw error;
     }
 
-    pendingTargetFields.delete(sessionID);
     let result: { targets: Target[]; retired: Target[]; missing: string[] } = {
       targets: [],
       retired: [],
@@ -689,7 +699,7 @@ export async function setupServer(
           issue_url: {
             type: 'string',
             description:
-              'Optional full URL of an established related issue for every PR/MR in this call. The issue can be on another forge. Omit when unknown, or when adding a PR/MR to a session that already targets the issue.',
+              'Optional full URL of an established related issue for every PR/MR in this call. The issue can be on another forge. Omit when unknown.',
           },
         },
         additionalProperties: false,
@@ -1087,7 +1097,11 @@ export async function setupServer(
         watcher?.sessionMoved(sessionID, movedDirectory);
       }
 
-      if (type === 'session.deleted' && sessionID) watcher?.sessionDeleted(sessionID);
+      if (type === 'session.deleted' && sessionID) {
+        pendingTargetFields.delete(sessionID);
+        watcher?.sessionDeleted(sessionID);
+      }
+
       if (type === 'session.archived' && sessionID) watcher?.sessionArchived(sessionID);
       if (
         sessionID &&

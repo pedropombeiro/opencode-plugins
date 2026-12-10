@@ -296,7 +296,7 @@ describe('parseTargetChange', () => {
 
     expect(saved).toEqual({ operation: 'add', issue_url: issue });
     expect((caught as Error).message).toContain(
-      'The target or targets field did not arrive in this call; only operation, issue_url arrived and was saved for your retry.',
+      'The target or targets field did not arrive in this call; only operation, issue_url arrived and were saved for your retry.',
     );
     expect((caught as Error).message).toContain(
       'Send one new call with only {"target": "<full issue, pull request, or merge request URL>"} (omit operation and issue_url; the saved values apply automatically)',
@@ -319,23 +319,32 @@ describe('parseTargetChange', () => {
     });
     expect(parseTargetChange({ target: 'none' }, saved)).toEqual({ operation: 'none' });
 
-    // A second dropped call without arguments preserves the earlier saved fields.
+    // A second dropped call ends the retry loop with a plain error instead of re-saving.
     try {
       parseTargetChange({}, saved);
     } catch (error) {
       caught = error;
     }
 
-    expect((caught as DroppedTargetError).saved).toEqual(saved);
-    expect((caught as Error).message).toContain('which carried no arguments');
+    expect(caught).toBeInstanceOf(Error);
+    expect(caught).not.toBeInstanceOf(DroppedTargetError);
+    expect((caught as Error).message).toContain('did not arrive again');
+    expect((caught as Error).message).toContain('Skip this update');
 
-    // A single arrived field uses singular wording.
+    // A single arrived field uses singular wording; unexpected fields are still listed.
     expect(() => parseTargetChange({ operation: 'add' })).toThrow(
       'only operation arrived and was saved for your retry',
     );
     expect(() => parseTargetChange({ operation: 'add' })).toThrow(
       '(omit operation; the saved value applies automatically)',
     );
+    expect(() => parseTargetChange({ url: a })).toThrow(
+      'The target or targets field did not arrive in this call; only url arrived.',
+    );
+    expect(() => parseTargetChange({ operation: 'add', url: a })).toThrow(
+      'only operation, url arrived (operation was saved for your retry)',
+    );
+    expect(() => parseTargetChange({})).toThrow('which carried no arguments');
     // A field that arrived but is not a string keeps the plain rejection.
     expect(() => parseTargetChange({ target: 42 })).toThrow('Provide a target URL or "none".');
     expect(() => parseTargetChange({ issue_url: 42 })).toThrow(
@@ -374,41 +383,6 @@ describe('applyTargetChange', () => {
       url: a,
       issueUrl: issue,
     });
-  });
-
-  test('links added PRs and MRs to the session issue when all current targets share one issue URL', () => {
-    const ghIssue = 'https://github.com/owner/agent-friction/issues/133';
-    const ghPr = 'https://github.com/owner/opencode-plugins/pull/360';
-    const secondPr = 'https://github.com/owner/opencode-plugins/pull/361';
-    const otherIssue = 'https://github.com/owner/agent-friction/issues/134';
-
-    const withFirstPr = applyTargetChange([{ url: ghIssue }], {
-      operation: 'add',
-      targets: [{ url: ghPr }],
-    }).targets;
-
-    expect(withFirstPr).toEqual([{ url: ghIssue }, { url: ghPr, issueUrl: ghIssue }]);
-
-    // Adding a second PR when all current targets still share that issue links it too.
-    expect(
-      applyTargetChange(withFirstPr, {
-        operation: 'add',
-        targets: [{ url: secondPr }, { url: otherIssue }],
-      }).targets,
-    ).toEqual([
-      { url: ghIssue },
-      { url: ghPr, issueUrl: ghIssue },
-      { url: secondPr, issueUrl: ghIssue },
-      { url: otherIssue },
-    ]);
-
-    // Once targets span multiple issues, adding a PR without issue_url does not guess.
-    expect(
-      applyTargetChange([{ url: ghIssue }, { url: otherIssue }], {
-        operation: 'add',
-        targets: [{ url: ghPr }],
-      }).targets,
-    ).toEqual([{ url: ghIssue }, { url: otherIssue }, { url: ghPr }]);
   });
 
   test("removes targets and reports the ones it didn't have", () => {
