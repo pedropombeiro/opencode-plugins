@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.3](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-vent-0.10.2...opencode-vent-0.10.3) (2026-12-10)
+
+
+### Bug Fixes
+
+* **vent:** read GitHub vent items with gh issue view --json body,comments ([#362](https://github.com/pedropombeiro/opencode-plugins/issues/362)) ([fe51470](https://github.com/pedropombeiro/opencode-plugins/commit/fe514705b8169219a95ddbf0cb347900572d2c9d))
+
 ## [0.10.2](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-vent-0.10.1...opencode-vent-0.10.2) (2026-12-09)
 
 
