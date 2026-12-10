@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-session-finder-1.4.1...opencode-session-finder-1.5.0) (2026-12-10)
+
+
+### Features
+
+* **forgekeeper,session-finder:** support remote servers in desktop GUIs ([#367](https://github.com/pedropombeiro/opencode-plugins/issues/367)) ([7f9799a](https://github.com/pedropombeiro/opencode-plugins/commit/7f9799a7f36606c7b367a7ae386241320dadfccc))
+
 ## [1.4.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-session-finder-1.4.0...opencode-session-finder-1.4.1) (2026-12-08)
 
 
