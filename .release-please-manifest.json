@@ -1,7 +1,7 @@
 {
   "packages/terminal-progress": "1.2.1",
   "packages/homeassistant": "1.2.0",
-  "packages/forgekeeper": "6.12.0",
+  "packages/forgekeeper": "6.13.0",
   "packages/atuin-history": "1.1.0",
   "packages/tmux-indicator": "1.1.0",
   "packages/session-finder": "1.4.1",
