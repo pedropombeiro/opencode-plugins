@@ -1066,7 +1066,8 @@ describe('resolve-vent skill registration', () => {
     expect(skill.content).toContain('glab issue update <issue-url> --assignee +<username>');
     expect(skill.content).toContain('gh issue edit <issue-url> --add-assignee @me');
     expect(skill.content).toContain('Read all comments and notes, not just the description');
-    expect(skill.content).toContain('`--comments`, `gh issue view` omits comments entirely');
+    expect(skill.content).toContain('gh issue view <issue-url> --json body,comments');
+    expect(skill.content).toContain('`--comments` prints only the comments');
     expect(skill.content).toContain('investigation findings there');
     expect(skill.content).toContain('glab api --hostname <host>');
     expect(skill.content).toContain('gh issue close <issue-url> --comment <text>');
