@@ -3,6 +3,7 @@ import type { ReviewComment, ReviewRequest } from './forge';
 import { detailsMessage } from './format';
 import { FETCH_INTERVAL, SETTLE_TIME } from './human-review-watch';
 import { SUMMARY_MAX_TOKENS } from './review-summary';
+import { PENDING_TARGET_TTL_MS } from './server';
 import { cleanupWatchKey } from './session-cleanup';
 import {
   defaultSessions,
@@ -430,15 +431,14 @@ describe('session targets', () => {
     const secondPr = 'https://github.com/owner/repo/pull/789';
 
     await app.set({ target: workItem });
-    // Even without issue_url, adding a PR when the session targets one issue links it automatically.
-    await app.set({ operation: 'add', target: pr });
+    await app.set({ operation: 'add', target: pr, issue_url: workItem });
     expect(await app.target()).toMatchObject({
       targets: [{ url: workItem }, { url: pr, issueUrl: workItem }],
     });
     // If a subsequent call drops `target` while passing `operation` and `issue_url`,
     // retrying with only `target` applies the saved fields.
     await expect(app.set({ operation: 'add', issue_url: workItem })).rejects.toThrow(
-      'only operation, issue_url arrived and was saved for your retry',
+      'only operation, issue_url arrived and were saved for your retry',
     );
     await app.set({ target: secondPr });
     expect(await app.target()).toMatchObject({
@@ -449,6 +449,56 @@ describe('session targets', () => {
       ],
     });
     expect(app.sourceLookups).toEqual([]);
+    await app.cleanup();
+  });
+
+  test('discards saved dropped-target fields on second drop, other error, timeout, or deletion', async () => {
+    let clock = 10_000;
+    const app = await harness({ status: new StatusForge(), now: () => clock });
+    const workItem = 'https://gitlab.com/group/project/-/work_items/42';
+    const pr = 'https://github.com/owner/repo/pull/456';
+    const otherPr = 'https://github.com/owner/repo/pull/789';
+
+    await app.set({ target: workItem });
+
+    // A second dropped call discards the saved fields so a later call replaces normally.
+    await expect(app.set({ operation: 'add', issue_url: workItem })).rejects.toThrow(
+      'were saved for your retry',
+    );
+    await expect(app.set({ operation: 'add', issue_url: workItem })).rejects.toThrow(
+      'did not arrive again',
+    );
+    await app.set({ target: pr });
+    expect(await app.target()).toMatchObject({ targets: [{ url: pr }] });
+
+    // Any other parse error on the retry also discards the saved fields.
+    await app.set({ target: workItem });
+    await expect(app.set({ operation: 'add', issue_url: workItem })).rejects.toThrow(
+      'were saved for your retry',
+    );
+    await expect(app.set({ target: 'not-a-url' })).rejects.toThrow();
+    await app.set({ target: pr });
+    expect(await app.target()).toMatchObject({ targets: [{ url: pr }] });
+
+    // Expired saved fields do not affect a later call.
+    await app.set({ target: workItem });
+    await expect(app.set({ operation: 'add', issue_url: workItem })).rejects.toThrow(
+      'were saved for your retry',
+    );
+    clock += PENDING_TARGET_TTL_MS;
+    await app.set({ target: otherPr });
+    expect(await app.target()).toMatchObject({ targets: [{ url: otherPr }] });
+
+    // Deleting a session drops its pending fields.
+    await app.set({ target: workItem });
+    await expect(app.set({ operation: 'add', issue_url: workItem })).rejects.toThrow(
+      'were saved for your retry',
+    );
+    app.emit({ type: 'session.deleted', data: { sessionID: 'one' } });
+    await settle();
+    await app.set({ target: pr });
+    expect(await app.target()).toMatchObject({ targets: [{ url: pr }] });
+
     await app.cleanup();
   });
 
