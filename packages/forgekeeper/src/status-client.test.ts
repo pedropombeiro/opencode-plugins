@@ -276,4 +276,99 @@ describe('createStatusClient', () => {
     app.client.dispose();
     expect(app.released).toEqual(['/a']);
   });
+
+  test('degrades silently on initial rpc.unavailable when optional, skipping retries, heartbeats, and release', async () => {
+    const unavailable = {
+      type: 'rpc.unavailable',
+      message: 'RPC is unavailable: opencode-forgekeeper',
+    };
+    let watchCalls = 0;
+    const released: string[] = [];
+    const timers: (() => void)[] = [];
+    let changes = 0;
+    const client = createStatusClient({
+      clientID: 'gui',
+      optional: true,
+      watch: async () => {
+        watchCalls++;
+        // eslint-disable-next-line @typescript-eslint/only-throw-error -- simulates OpenCode RPC failure object
+        throw unavailable;
+      },
+      refresh: async () => {
+        // eslint-disable-next-line @typescript-eslint/only-throw-error -- simulates OpenCode RPC failure object
+        throw unavailable;
+      },
+      release: async (directory) => void released.push(directory),
+      onChange: () => changes++,
+      setTimer: (callback) => timers.push(callback),
+      clearTimer: () => {},
+    });
+
+    client.show({ directory: '/a', key: 'ses_1' });
+    await flush();
+    expect(watchCalls).toBe(1);
+    expect(client.missing()).toBe(true);
+    expect(client.snapshot({ directory: '/a', key: 'ses_1' })).toEqual({ loading: false });
+    expect(timers).toEqual([]);
+    expect(changes).toBe(1);
+
+    // Subsequent show() and heartbeat() do not poll while missing.
+    client.show({ directory: '/b', key: 'ses_2' });
+    client.heartbeat();
+    await flush();
+    expect(watchCalls).toBe(1);
+
+    // Explicit refresh re-probes and stays missing without setting snapshot.error.
+    await client.refresh({ directory: '/a', key: 'ses_1' });
+    expect(client.missing()).toBe(true);
+    expect(client.snapshot({ directory: '/a', key: 'ses_1' })).toEqual({ loading: false });
+
+    // Disposal does not send a doomed release RPC to a server without Forgekeeper.
+    client.dispose();
+    expect(released).toEqual([]);
+  });
+
+  test('re-probes on explicit refresh() when optional and resumes watching once available', async () => {
+    let available = false;
+    const watches: string[] = [];
+    const client = createStatusClient({
+      clientID: 'gui',
+      optional: true,
+      watch: async (directory) => {
+        watches.push(directory);
+        // eslint-disable-next-line @typescript-eslint/only-throw-error -- simulates OpenCode RPC failure object
+        if (!available) throw { type: 'rpc.unavailable', message: 'unavailable' };
+        return { enabled: true, forge: 'gitlab', statuses: { ses_1: found('42') } };
+      },
+      refresh: async () => {
+        // eslint-disable-next-line @typescript-eslint/only-throw-error -- simulates OpenCode RPC failure object
+        if (!available) throw { type: 'rpc.unavailable', message: 'unavailable' };
+        return { enabled: true, forge: 'gitlab', snapshot: found('42') };
+      },
+      release: async () => {},
+      onChange: () => {},
+    });
+
+    client.show({ directory: '/a', key: 'ses_1' });
+    await flush();
+    expect(client.missing()).toBe(true);
+    expect(watches).toEqual(['/a']);
+
+    available = true;
+    await client.refresh({ directory: '/a', key: 'ses_1' });
+    await flush();
+    expect(client.missing()).toBe(false);
+    expect(client.snapshot({ directory: '/a', key: 'ses_1' })).toEqual(found('42'));
+    expect(watches).toEqual(['/a', '/a']);
+
+    // Once the server has responded, a later rpc.unavailable (plugin reload) retries normally.
+    available = false;
+    client.heartbeat();
+    await flush();
+    expect(client.missing()).toBe(false);
+    expect(client.snapshot({ directory: '/a', key: 'ses_1' }).error?.message).toBe(
+      'MR status service unavailable: unavailable',
+    );
+    client.dispose();
+  });
 });

@@ -285,6 +285,11 @@ export const ForgeSessionRpc = {
   },
 } as const;
 
+export const isRpcUnavailable = (error: unknown): boolean =>
+  typeof error === 'object' &&
+  error !== null &&
+  (error as { type?: unknown }).type === 'rpc.unavailable';
+
 // The status key for the checkout outside a session, such as on the home screen.
 export const HOME = '';
 // A CLI renews the leases of the keys it has shown this often, and a lease

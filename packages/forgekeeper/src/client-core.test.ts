@@ -3,6 +3,7 @@ import {
   connectStatus,
   createFeedbackLoader,
   createLiveStatus,
+  isRpcUnavailable,
   loadFeedback,
   type ForgeRpcClient,
 } from './client-core';
@@ -288,5 +289,88 @@ describe('feedback loading', () => {
     pending[0].reject(new Error('old connection'));
     await Promise.all([first, second]);
     expect(states).toEqual([{ items: [], paused: true }]);
+  });
+
+  test('detects rpc.unavailable error shapes', () => {
+    expect(isRpcUnavailable({ type: 'rpc.unavailable', message: 'missing' })).toBe(true);
+    expect(isRpcUnavailable({ type: 'rpc.internal', message: 'boom' })).toBe(false);
+    expect(isRpcUnavailable(null)).toBe(false);
+    expect(isRpcUnavailable('rpc.unavailable')).toBe(false);
+  });
+
+  test('stops quietly on initial rpc.unavailable when optional and recovers on forced reload or invalidate', async () => {
+    let available = false;
+    let attempts = 0;
+    let missingEvents = 0;
+    const errors: string[] = [];
+    const states: InboxState[] = [];
+    const state = { items: [], paused: false };
+    const loader = createFeedbackLoader({
+      optional: true,
+      onMissing: () => missingEvents++,
+      load: async () => {
+        attempts++;
+        // eslint-disable-next-line @typescript-eslint/only-throw-error -- simulates OpenCode RPC failure object
+        if (!available) throw { type: 'rpc.unavailable', message: 'RPC is unavailable' };
+        return state;
+      },
+      changed: (_directory, value) => states.push(value),
+      failed: (_directory, error) => errors.push(error),
+      wait: async () => {},
+    });
+
+    expect(await loader.reload('/repo')).toBeUndefined();
+    expect(attempts).toBe(1);
+    expect(loader.missing()).toBe(true);
+    expect(missingEvents).toBe(1);
+    expect(errors).toEqual([]);
+
+    // Heartbeat refresh and non-forced reloads skip RPC calls while missing.
+    expect(await loader.refresh()).toEqual([]);
+    expect(await loader.reload('/other')).toBeUndefined();
+    expect(attempts).toBe(1);
+
+    // Forced reload re-probes and clears missing once available.
+    available = true;
+    expect(await loader.reload('/repo', { force: true })).toEqual(state);
+    expect(loader.missing()).toBe(false);
+    expect(states).toEqual([state]);
+
+    // After a prior success, transient rpc.unavailable retries as usual.
+    available = false;
+    expect(await loader.reload('/repo')).toBeUndefined();
+    expect(loader.missing()).toBe(false);
+    expect(errors).toEqual(['RPC is unavailable']);
+
+    // Invalidate resets responded and missing for a fresh connection.
+    loader.invalidate();
+    expect(loader.missing()).toBe(false);
+    attempts = 0;
+    expect(await loader.reload('/repo')).toBeUndefined();
+    expect(attempts).toBe(1);
+    expect(loader.missing()).toBe(true);
+  });
+
+  test('createLiveStatus forwards optional and resets missing state on reconnect', async () => {
+    const unavailableRpc = {
+      ...fakeRpc().rpc,
+      watch: async () => {
+        // eslint-disable-next-line @typescript-eslint/only-throw-error -- simulates OpenCode RPC failure object
+        throw { type: 'rpc.unavailable', message: 'missing' };
+      },
+    } as unknown as ForgeRpcClient;
+    const healthy = fakeRpc();
+    const live = createLiveStatus({ clientID: 'gui', optional: true, onChange: () => {} });
+
+    live.show({ directory: '/repo', key: 'ses_1' });
+    live.connect(unavailableRpc);
+    await flush();
+    expect(live.client!.missing()).toBe(true);
+
+    live.connect(healthy.rpc);
+    await flush();
+    expect(live.client!.missing()).toBe(false);
+    expect(healthy.calls[0]).toMatchObject({ method: 'watch', directory: '/repo' });
+    live.dispose();
   });
 });
