@@ -736,9 +736,8 @@ export default {
   id: 'opencode-homeassistant',
   async setup(ctx) {
     const config: Config = { ...loadConfig(), ...(ctx.options as Config) };
-    const formReplier = await createFormReplier(
-      ctx.session as Plugin.Context['session'] & SessionWithOptionalForm,
-      () => ctx.rpc.register(HomeAssistantRpc, {}),
+    const formReplier = await createFormReplier(ctx.session, () =>
+      ctx.rpc.register(HomeAssistantRpc, {}),
     );
     const homeAssistant = createHomeAssistant({
       directory: ctx.location.directory,
