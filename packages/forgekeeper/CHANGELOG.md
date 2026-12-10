@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.13.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.13.0...opencode-forgekeeper-6.13.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **forgekeeper,vent:** bound dropped-target retries and remove auto-linking ([#370](https://github.com/pedropombeiro/opencode-plugins/issues/370)) ([547dc6e](https://github.com/pedropombeiro/opencode-plugins/commit/547dc6ecbba85b13e442b0d2c673026f1df6e279))
+
 ## [6.13.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.12.0...opencode-forgekeeper-6.13.0) (2026-12-10)
 
 
