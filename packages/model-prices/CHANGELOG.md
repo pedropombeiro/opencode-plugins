@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-model-prices-0.1.1...opencode-model-prices-0.2.0) (2026-12-10)
+
+
+### Features
+
+* **model-prices:** add OpenCode Desktop GUI support ([#374](https://github.com/pedropombeiro/opencode-plugins/issues/374)) ([ee6be42](https://github.com/pedropombeiro/opencode-plugins/commit/ee6be42a470eb5682d334c8c13ee2481369b4a95))
+
 ## [0.1.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-model-prices-0.1.0...opencode-model-prices-0.1.1) (2026-12-05)
 
 
