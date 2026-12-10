@@ -1,5 +1,17 @@
 # Changelog
 
+## [6.13.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.12.0...opencode-forgekeeper-6.13.0) (2026-12-10)
+
+
+### Features
+
+* **forgekeeper,session-finder:** support remote servers in desktop GUIs ([#367](https://github.com/pedropombeiro/opencode-plugins/issues/367)) ([7f9799a](https://github.com/pedropombeiro/opencode-plugins/commit/7f9799a7f36606c7b367a7ae386241320dadfccc))
+
+
+### Bug Fixes
+
+* **forgekeeper,vent:** link added PRs to session issue and save dropped target fields ([#361](https://github.com/pedropombeiro/opencode-plugins/issues/361)) ([0dc2824](https://github.com/pedropombeiro/opencode-plugins/commit/0dc2824264eb3b3c8daee6160be4d4b91a1a4114))
+
 ## [6.12.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.11.2...opencode-forgekeeper-6.12.0) (2026-12-09)
 
 
