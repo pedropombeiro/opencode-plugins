@@ -157,7 +157,7 @@ export default {
         input?.trim() ||
         (
           await context.ui.dialog.prompt({
-            title: 'Search sessions',
+            title: 'Search session messages',
             placeholder: 'Keyword or sentence',
           })
         )?.trim();
@@ -211,7 +211,7 @@ export default {
           commands: [
             {
               id: 'opencode-session-finder.search',
-              title: 'Search sessions',
+              title: 'Search session messages',
               group: 'Session',
               bind: '<leader>f',
               palette: true,
