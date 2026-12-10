@@ -150,6 +150,7 @@ const [current, setCurrent] = solid.createSignal<
 });
 
 const openedTabs: { server: string; id: string }[] = [];
+const dialogTitles: string[] = [];
 let dialogClosed = 0;
 let commandFactory: (() => gui.Command) | undefined;
 const exports: { default?: gui.Plugin.Definition } = {};
@@ -200,7 +201,10 @@ solid.createRoot((cleanup) => {
       },
     },
     ui: {
-      Dialog: (props: { children: unknown }) => props.children,
+      Dialog: (props: { title: string; children: unknown }) => {
+        dialogTitles.push(props.title);
+        return props.children;
+      },
       TextInput: () => null,
       Button: (props: { onClick?: () => void; variant?: string }) => {
         if (props.variant === 'ghost' && props.onClick) buttonClicks.push(props.onClick);
@@ -213,9 +217,17 @@ solid.createRoot((cleanup) => {
 const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
 // 1. Remote session routes search to remote server with remote directory/sessionID and opens remote tab.
-assert.equal(commandFactory!().enabled, true);
-await commandFactory!().run?.('hello');
+const registered = commandFactory!();
+
+assert.equal(registered.title, 'Search session messages');
+assert.equal(registered.description, 'Search titles, messages, and tool output');
+assert.equal(registered.keywords, 'session finder search history');
+assert.equal(registered.bind, 'mod+alt+f');
+assert.deepEqual(plain(registered.slash), { name: 'search-session', arguments: true });
+assert.equal(registered.enabled, true);
+await registered.run?.('hello');
 await settle();
+assert.deepEqual(dialogTitles, ['Search session messages']);
 
 assert.equal(localServer.calls.length, 0, 'Search on remote session must not call built-in server');
 assert.equal(remoteServer.calls.length, 2, 'Search must run title + full queries on remote server');

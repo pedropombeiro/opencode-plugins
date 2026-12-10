@@ -1,27 +1,31 @@
 # opencode-session-finder
 
 An [OpenCode](https://opencode.ai) plugin that searches the text of previous sessions. It adds
-a **Search sessions** command to OpenCode Desktop and the terminal interface. The agent can also
-search with `search_sessions` and switch terminal sessions with `open_session`.
+a **Search session messages** command to OpenCode Desktop and the terminal interface. The agent can
+also search with `search_sessions` and switch terminal sessions with `open_session`.
 
 The OpenCode session list matches titles only. This plugin reads the messages of every session
 in the local database.
 
-![Demo: the agent finds an earlier session with search_sessions, then the Search sessions dialog finds the same session and opens it.](https://raw.githubusercontent.com/pedropombeiro/opencode-plugins/main/packages/session-finder/images/demo.gif)
+![Demo: the agent finds an earlier session with search_sessions, then the Search session messages dialog finds the same session and opens it.](https://raw.githubusercontent.com/pedropombeiro/opencode-plugins/main/packages/session-finder/images/demo.gif)
 
 Requires OpenCode 2.3 or later.
 
 ## Search from OpenCode Desktop
 
-1. Choose **Search sessions** from the command palette or enter `/search-session` in the composer.
+1. Press **Cmd+Option+F** (**Ctrl+Alt+F** on Linux and Windows), choose **Search session messages**
+   from the command palette, or enter `/search-session` in the composer.
 2. Enter a keyword or sentence and select **Search**. To search immediately, enter
    `/search-session <keyword or sentence>`.
 3. Select a result's title to open the session in a tab.
 
 Title matches appear first, followed by message matches. Results show the last match date and an
-excerpt. The search excludes the current session on the desktop app's own server and shows up to
-30 sessions. When viewing a remote session, the command still searches the desktop app's own
-server, not the remote server.
+excerpt. The search excludes the active session and shows up to 30 sessions. In a remote session,
+the command searches that session's server and shows an error if that server does not have
+`opencode-session-finder`. From Home, it searches the desktop app's own server.
+
+OpenCode Desktop's built-in **Search sessions** (`Cmd+Shift+F`) filters the session list. This
+plugin's **Search session messages** command searches message text and tool output.
 
 OpenCode Web doesn't load third-party GUI plugins. To search from Web, ask the agent to use
 `search_sessions` on a server where the plugin is installed.
@@ -29,7 +33,7 @@ OpenCode Web doesn't load third-party GUI plugins. To search from Web, ask the a
 ## Search from the terminal
 
 Open the search with **`<leader>f`** (**Ctrl+X**, then **F**), from the command palette
-(**Ctrl+P**) as **Search sessions**, or with `/search-session <keyword or sentence>`.
+(**Ctrl+P**) as **Search session messages**, or with `/search-session <keyword or sentence>`.
 
 - Without arguments, the command asks for a keyword or sentence. A search takes several
   seconds on a large database, longer when it falls back to tool output.

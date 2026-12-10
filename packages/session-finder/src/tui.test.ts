@@ -4,6 +4,7 @@ import plugin from './tui.ts';
 
 type Command = {
   id: string;
+  title: string;
   bind: string;
   palette: boolean;
   slash: { name: string; arguments: boolean };
@@ -184,12 +185,15 @@ test('registers a palette command that replaces /search-session', async () => {
   const command = layers[0].commands[0];
 
   expect(layers[0].mode).toBe('global');
+  expect(command.title).toBe('Search session messages');
   expect(command.bind).toBe('<leader>f');
   expect(command.palette).toBe(true);
   expect(command.slash).toEqual({ name: 'search-session', arguments: true });
 
   await command.run();
-  expect(prompts).toHaveLength(1);
+  expect(prompts).toEqual([
+    { title: 'Search session messages', placeholder: 'Keyword or sentence' },
+  ]);
   expect(searches).toHaveLength(0);
 });
 

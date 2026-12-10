@@ -84,7 +84,7 @@ export default Plugin.define({
       };
 
       return (
-        <ui.Dialog title="Search sessions">
+        <ui.Dialog title="Search session messages">
           <div class="session-finder-search">
             <ui.TextInput
               class="session-finder-input"
@@ -148,9 +148,12 @@ export default Plugin.define({
 
     ctx.add(Command, (): Command => ({
       id: 'search',
-      title: 'Search sessions',
+      title: 'Search session messages',
+      description: 'Search titles, messages, and tool output',
+      keywords: 'session finder search history',
       group: 'Session',
       section: 'session',
+      bind: 'mod+alt+f',
       slash: { name: 'search-session', arguments: true },
       enabled: !!targetServer(),
       run: (input) => {
