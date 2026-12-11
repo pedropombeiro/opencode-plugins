@@ -3,8 +3,10 @@ import {
   connectStatus,
   createFeedbackLoader,
   createLiveStatus,
+  createProbeCooldown,
   isRpcUnavailable,
   loadFeedback,
+  probeForgekeeper,
   type ForgeRpcClient,
 } from './client-core';
 import { deferred, flush } from './testing';
@@ -372,5 +374,197 @@ describe('feedback loading', () => {
     expect(live.client!.missing()).toBe(false);
     expect(healthy.calls[0]).toMatchObject({ method: 'watch', directory: '/repo' });
     live.dispose();
+  });
+});
+
+describe('probeForgekeeper', () => {
+  test('resolves true when watch succeeds with empty keys, with or without directory', async () => {
+    const received: { input: unknown; options: unknown }[] = [];
+    const rpc = {
+      watch: async (input: unknown, options?: unknown) => {
+        received.push({ input, options });
+        return { enabled: true, statuses: {} };
+      },
+    } as unknown as Pick<ForgeRpcClient, 'watch'>;
+
+    expect(await probeForgekeeper(rpc)).toBe(true);
+    expect(await probeForgekeeper(rpc, { directory: '/repo' })).toBe(true);
+    expect(received).toEqual([
+      { input: { clientID: 'probe', keys: [] }, options: undefined },
+      { input: { clientID: 'probe', keys: [] }, options: { location: { directory: '/repo' } } },
+    ]);
+  });
+
+  test('returns false after rpc.unavailable exhausts the retry window', async () => {
+    let attempts = 0;
+    const waits: number[] = [];
+    const rpc = {
+      watch: async () => {
+        attempts++;
+        // eslint-disable-next-line @typescript-eslint/only-throw-error -- simulates OpenCode RPC failure object
+        throw { type: 'rpc.unavailable', message: 'RPC is unavailable: opencode-forgekeeper' };
+      },
+    } as unknown as Pick<ForgeRpcClient, 'watch'>;
+
+    expect(
+      await probeForgekeeper(rpc, {
+        wait: async (ms) => {
+          waits.push(ms);
+        },
+      }),
+    ).toBe(false);
+    expect(attempts).toBe(11);
+    expect(waits).toEqual(Array.from({ length: 10 }, () => 1000));
+  });
+
+  test('returns true when rpc.unavailable or a transport failure recovers inside the window', async () => {
+    let attempts = 0;
+    const rpc = {
+      watch: async () => {
+        attempts++;
+        if (attempts === 1) {
+          // eslint-disable-next-line @typescript-eslint/only-throw-error -- simulates OpenCode RPC failure object
+          throw { type: 'rpc.unavailable', message: 'starting' };
+        }
+
+        if (attempts === 2) {
+          throw new Error('Transport: ECONNRESET: The socket connection was closed unexpectedly.');
+        }
+
+        return { enabled: true, statuses: {} };
+      },
+    } as unknown as Pick<ForgeRpcClient, 'watch'>;
+
+    expect(await probeForgekeeper(rpc, { wait: async () => {} })).toBe(true);
+    expect(attempts).toBe(3);
+  });
+
+  test('returns false immediately on non-retryable errors', async () => {
+    let attempts = 0;
+    const rpc = {
+      watch: async () => {
+        attempts++;
+        // eslint-disable-next-line @typescript-eslint/only-throw-error -- simulates OpenCode RPC failure object
+        throw { type: 'rpc.internal', message: 'boom' };
+      },
+    } as unknown as Pick<ForgeRpcClient, 'watch'>;
+
+    expect(await probeForgekeeper(rpc, { wait: async () => {} })).toBe(false);
+    expect(attempts).toBe(1);
+  });
+
+  test('stops probing when aborted before start, during watch, or during wait', async () => {
+    // Pre-aborted signal never invokes watch.
+    let calls = 0;
+    const preAborted = new AbortController();
+
+    preAborted.abort();
+    expect(
+      await probeForgekeeper(
+        {
+          watch: async () => {
+            calls++;
+            return { enabled: true, statuses: {} };
+          },
+        },
+        { signal: preAborted.signal },
+      ),
+    ).toBe(false);
+    expect(calls).toBe(0);
+
+    // Aborted while watch is in flight returns false even if watch resolves or rejects.
+    const inFlightResolve = deferred<unknown>();
+    const resolveController = new AbortController();
+    const resolvePromise = probeForgekeeper(
+      { watch: () => inFlightResolve.promise },
+      { signal: resolveController.signal },
+    );
+
+    resolveController.abort();
+    inFlightResolve.resolve({ enabled: true, statuses: {} });
+    expect(await resolvePromise).toBe(false);
+
+    const inFlightReject = deferred<unknown>();
+    const rejectController = new AbortController();
+    const rejectPromise = probeForgekeeper(
+      { watch: () => inFlightReject.promise },
+      { signal: rejectController.signal },
+    );
+
+    rejectController.abort();
+    inFlightReject.reject({ type: 'rpc.unavailable', message: 'aborted' });
+    expect(await rejectPromise).toBe(false);
+
+    // Aborted during the default abortable wait resolves immediately without leaking timers.
+    let waitAttempts = 0;
+    const waitController = new AbortController();
+    const waitPromise = probeForgekeeper(
+      {
+        watch: async () => {
+          waitAttempts++;
+          // eslint-disable-next-line @typescript-eslint/only-throw-error -- simulates OpenCode RPC failure object
+          throw { type: 'rpc.unavailable', message: 'missing' };
+        },
+      },
+      { signal: waitController.signal, delayMs: 60_000, retries: 5 },
+    );
+
+    await flush();
+    expect(waitAttempts).toBe(1);
+    waitController.abort();
+    expect(await waitPromise).toBe(false);
+    expect(waitAttempts).toBe(1);
+
+    // Default wait completes normally when not aborted.
+    let defaultWaitAttempts = 0;
+
+    expect(
+      await probeForgekeeper(
+        {
+          watch: async () => {
+            defaultWaitAttempts++;
+            // eslint-disable-next-line @typescript-eslint/only-throw-error -- simulates OpenCode RPC failure object
+            if (defaultWaitAttempts === 1) throw { type: 'rpc.unavailable', message: 'booting' };
+            return { enabled: true, statuses: {} };
+          },
+        },
+        { delayMs: 1, retries: 2 },
+      ),
+    ).toBe(true);
+    expect(defaultWaitAttempts).toBe(2);
+  });
+});
+
+describe('createProbeCooldown', () => {
+  test('blocks re-probes during cooldown and resets per key or globally', () => {
+    let time = 1000;
+    const cooldown = createProbeCooldown({ cooldownMs: 5000, now: () => time });
+
+    expect(cooldown.canProbe('http://a:4096')).toBe(true);
+    cooldown.record('http://a:4096');
+    expect(cooldown.canProbe('http://a:4096')).toBe(false);
+    expect(cooldown.canProbe('http://b:4096')).toBe(true);
+
+    time += 4999;
+    expect(cooldown.canProbe('http://a:4096')).toBe(false);
+    time += 1;
+    expect(cooldown.canProbe('http://a:4096')).toBe(true);
+
+    cooldown.record('http://a:4096');
+    cooldown.record('http://b:4096');
+    cooldown.reset('http://a:4096');
+    expect(cooldown.canProbe('http://a:4096')).toBe(true);
+    expect(cooldown.canProbe('http://b:4096')).toBe(false);
+
+    cooldown.clear();
+    expect(cooldown.canProbe('http://b:4096')).toBe(true);
+  });
+
+  test('uses default cooldown and clock when options are omitted', () => {
+    const cooldown = createProbeCooldown();
+
+    expect(cooldown.canProbe('http://a:4096')).toBe(true);
+    cooldown.record('http://a:4096');
+    expect(cooldown.canProbe('http://a:4096')).toBe(false);
   });
 });
