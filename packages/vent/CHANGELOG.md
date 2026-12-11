@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.6](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-vent-0.10.5...opencode-vent-0.10.6) (2026-12-11)
+
+
+### Bug Fixes
+
+* **vent:** require tool ownership evidence before upstream reports ([#385](https://github.com/pedropombeiro/opencode-plugins/issues/385)) ([7f8533f](https://github.com/pedropombeiro/opencode-plugins/commit/7f8533fed0179d5303d933d93aecb58ad6869271))
+
 ## [0.10.5](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-vent-0.10.4...opencode-vent-0.10.5) (2026-12-10)
 
 
