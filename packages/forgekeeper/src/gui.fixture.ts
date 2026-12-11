@@ -442,32 +442,12 @@ assert.equal(
 );
 setSessions([sessionRef(localServer), sessionRef(remoteReconnected), sessionRef(plainServer)]);
 
-// 7. Reconnecting with the same client respects probe cooldown, then re-probes once cooldown passes.
+// 7. Reconnecting inside cooldown sends no RPC immediately, then probes automatically once cooldown expires.
 plainConn.setAvailable({
   iid: '301',
   url: 'https://gitlab.com/group/project/-/merge_requests/301',
   unavailable: false,
 });
-setServers([
-  localServer,
-  remoteReconnected,
-  makeServer('http://plain:4096', 'plain', false, plainConn, { connected: false }),
-]);
-await settle();
-setServers([
-  localServer,
-  remoteReconnected,
-  makeServer('http://plain:4096', 'plain', false, plainConn, { connected: true }),
-]);
-await settle();
-assert.equal(
-  plainConn.calls.length,
-  plainCallsBeforeHeartbeat,
-  'Reconnect inside probe cooldown must not re-probe an absent server',
-);
-
-// Advancing past cooldown and reconnecting re-probes and recovers on the same client.
-now += 30_000;
 setServers([
   localServer,
   remoteReconnected,
@@ -482,10 +462,23 @@ setServers([localServer, remoteReconnected, plainReconnected]);
 setSessions([sessionRef(localServer), sessionRef(remoteReconnected), sessionRef(plainReconnected)]);
 setCurrent(sessionRef(plainReconnected));
 await settle();
+assert.equal(
+  plainConn.calls.length,
+  plainCallsBeforeHeartbeat,
+  'Reconnect inside probe cooldown must not send a probe RPC immediately',
+);
+assert.equal(
+  timeouts.size,
+  1,
+  'Reconnect inside probe cooldown must schedule a delayed re-probe for the remaining window',
+);
+
+// Letting the scheduled cooldown timer fire recovers on the same client without a second reconnect.
+await drainTimers();
 assert.match(
   composerPill!.show({ session: current() })?.label ?? '',
   /^!301\b/,
-  'Reconnect after cooldown must recover once Forgekeeper is installed',
+  'Scheduled re-probe after cooldown must recover once Forgekeeper is installed',
 );
 assert.equal(commandById('status').enabled, true);
 

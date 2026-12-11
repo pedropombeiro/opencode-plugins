@@ -748,45 +748,47 @@ export default Plugin.define({
         <div class="forgekeeper-panel">
           <header>
             <h2>{noun()} status</h2>
-            <div class="fk-actions">
-              <Show when={ready()}>
+            <Show when={entry().isSupported()}>
+              <div class="fk-actions">
+                <Show when={ready()}>
+                  <ui.Button
+                    size="small"
+                    icon="archive"
+                    busy={cleaning()}
+                    onClick={() =>
+                      void (async () => {
+                        if (cleaning()) return;
+
+                        setCleaning(true);
+                        try {
+                          await runSessionCleanup(server(), place().directory, [props.session.id]);
+                        } finally {
+                          setCleaning(false);
+                        }
+                      })()
+                    }
+                  >
+                    Clean up session
+                  </ui.Button>
+                </Show>
                 <ui.Button
                   size="small"
-                  icon="archive"
-                  busy={cleaning()}
-                  onClick={() =>
-                    void (async () => {
-                      if (cleaning()) return;
+                  icon="refresh"
+                  busy={snapshot().loading}
+                  onClick={() => {
+                    const currentEntry = entry();
+                    const currentPlace = place();
 
-                      setCleaning(true);
-                      try {
-                        await runSessionCleanup(server(), place().directory, [props.session.id]);
-                      } finally {
-                        setCleaning(false);
-                      }
-                    })()
-                  }
+                    void currentEntry.connection.client?.refresh(currentPlace);
+                    if (currentEntry.feedback.missing()) {
+                      void currentEntry.feedback.reload(currentPlace.directory, { force: true });
+                    }
+                  }}
                 >
-                  Clean up session
+                  Refresh
                 </ui.Button>
-              </Show>
-              <ui.Button
-                size="small"
-                icon="refresh"
-                busy={snapshot().loading}
-                onClick={() => {
-                  const currentEntry = entry();
-                  const currentPlace = place();
-
-                  void currentEntry.connection.client?.refresh(currentPlace);
-                  if (currentEntry.feedback.missing()) {
-                    void currentEntry.feedback.reload(currentPlace.directory, { force: true });
-                  }
-                }}
-              >
-                Refresh
-              </ui.Button>
-            </div>
+              </div>
+            </Show>
           </header>
           <Show
             when={entry().isSupported()}
@@ -1650,6 +1652,7 @@ export default Plugin.define({
         for (const stop of stops) stop();
         entry.feedback.invalidate();
         entry.connection.dispose();
+        entry.setSupported(false);
       };
     }
 
@@ -1686,8 +1689,7 @@ export default Plugin.define({
                 return;
               }
 
-              if (!probeCooldown.canProbe(serverID)) return;
-
+              const initialDelayMs = probeCooldown.remaining(serverID);
               const controller = new AbortController();
               let stopWired: (() => void) | undefined;
 
@@ -1695,10 +1697,12 @@ export default Plugin.define({
                 controller.abort();
                 stopWired?.();
                 stopWired = undefined;
-                entry.setSupported(false);
               });
 
-              void probeForgekeeper(currentRpc, { signal: controller.signal }).then((present) => {
+              void probeForgekeeper(currentRpc, {
+                signal: controller.signal,
+                initialDelayMs,
+              }).then((present) => {
                 if (controller.signal.aborted) return;
 
                 if (!present) {

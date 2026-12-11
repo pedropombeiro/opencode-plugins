@@ -124,6 +124,7 @@ export interface ProbeOptions {
   directory?: string;
   retries?: number;
   delayMs?: number;
+  initialDelayMs?: number;
   signal?: AbortSignal;
   wait?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }
@@ -157,6 +158,7 @@ export async function probeForgekeeper(
   ) => Promise<unknown>;
   const retries = options?.retries ?? UNAVAILABLE_RETRIES;
   const delayMs = options?.delayMs ?? UNAVAILABLE_RETRY_DELAY;
+  const initialDelayMs = options?.initialDelayMs ?? 0;
   const wait = options?.wait ?? abortableWait;
   const signal = options?.signal;
   const callOptions: CallOptions | undefined =
@@ -166,6 +168,13 @@ export async function probeForgekeeper(
           ...(signal ? { signal } : {}),
         }
       : undefined;
+
+  if (initialDelayMs > 0) {
+    if (signal?.aborted) return false;
+
+    await wait(initialDelayMs, signal);
+    if (signal?.aborted) return false;
+  }
 
   for (let attempt = 0; ; attempt++) {
     if (signal?.aborted) return false;
@@ -190,6 +199,7 @@ export async function probeForgekeeper(
 
 export interface ProbeCooldown {
   canProbe: (key: string) => boolean;
+  remaining: (key: string) => number;
   record: (key: string) => void;
   reset: (key: string) => void;
   clear: () => void;
@@ -203,14 +213,17 @@ export function createProbeCooldown(options?: {
   const now = options?.now ?? Date.now;
   const lastFailedAt = new Map<string, number>();
 
+  const remaining = (key: string): number => {
+    const failedAt = lastFailedAt.get(key);
+
+    if (failedAt === undefined) return 0;
+
+    return Math.max(0, cooldownMs - (now() - failedAt));
+  };
+
   return {
-    canProbe(key: string) {
-      const failedAt = lastFailedAt.get(key);
-
-      if (failedAt === undefined) return true;
-
-      return now() - failedAt >= cooldownMs;
-    },
+    canProbe: (key: string) => remaining(key) === 0,
+    remaining,
     record(key: string) {
       lastFailedAt.set(key, now());
     },

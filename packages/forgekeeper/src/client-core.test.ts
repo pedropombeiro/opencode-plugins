@@ -533,27 +533,97 @@ describe('probeForgekeeper', () => {
     ).toBe(true);
     expect(defaultWaitAttempts).toBe(2);
   });
+
+  test('waits initialDelayMs before probing and cancels cleanly when aborted during the delay', async () => {
+    const waits: number[] = [];
+    let calls = 0;
+
+    expect(
+      await probeForgekeeper(
+        {
+          watch: async () => {
+            calls++;
+            return { enabled: true, statuses: {} };
+          },
+        },
+        {
+          initialDelayMs: 5000,
+          wait: async (ms) => {
+            waits.push(ms);
+          },
+        },
+      ),
+    ).toBe(true);
+    expect(waits).toEqual([5000]);
+    expect(calls).toBe(1);
+
+    // Pre-aborted with initialDelayMs skips both wait and watch.
+    const preAborted = new AbortController();
+
+    preAborted.abort();
+    expect(
+      await probeForgekeeper(
+        {
+          watch: async () => {
+            calls++;
+            return { enabled: true, statuses: {} };
+          },
+        },
+        {
+          initialDelayMs: 5000,
+          signal: preAborted.signal,
+          wait: async (ms) => {
+            waits.push(ms);
+          },
+        },
+      ),
+    ).toBe(false);
+    expect(waits).toEqual([5000]);
+    expect(calls).toBe(1);
+
+    // Aborted while waiting for initialDelayMs never invokes watch.
+    const delayController = new AbortController();
+    const delayed = probeForgekeeper(
+      {
+        watch: async () => {
+          calls++;
+          return { enabled: true, statuses: {} };
+        },
+      },
+      { initialDelayMs: 60_000, signal: delayController.signal },
+    );
+
+    delayController.abort();
+    expect(await delayed).toBe(false);
+    expect(calls).toBe(1);
+  });
 });
 
 describe('createProbeCooldown', () => {
-  test('blocks re-probes during cooldown and resets per key or globally', () => {
+  test('blocks re-probes during cooldown, reports remaining time, and resets per key or globally', () => {
     let time = 1000;
     const cooldown = createProbeCooldown({ cooldownMs: 5000, now: () => time });
 
     expect(cooldown.canProbe('http://a:4096')).toBe(true);
+    expect(cooldown.remaining('http://a:4096')).toBe(0);
     cooldown.record('http://a:4096');
     expect(cooldown.canProbe('http://a:4096')).toBe(false);
+    expect(cooldown.remaining('http://a:4096')).toBe(5000);
     expect(cooldown.canProbe('http://b:4096')).toBe(true);
+    expect(cooldown.remaining('http://b:4096')).toBe(0);
 
     time += 4999;
     expect(cooldown.canProbe('http://a:4096')).toBe(false);
+    expect(cooldown.remaining('http://a:4096')).toBe(1);
     time += 1;
     expect(cooldown.canProbe('http://a:4096')).toBe(true);
+    expect(cooldown.remaining('http://a:4096')).toBe(0);
 
     cooldown.record('http://a:4096');
     cooldown.record('http://b:4096');
     cooldown.reset('http://a:4096');
     expect(cooldown.canProbe('http://a:4096')).toBe(true);
+    expect(cooldown.remaining('http://a:4096')).toBe(0);
     expect(cooldown.canProbe('http://b:4096')).toBe(false);
 
     cooldown.clear();
