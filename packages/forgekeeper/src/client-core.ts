@@ -8,7 +8,8 @@ import { createStatusClient, samePlace, type StatusClient, type Place } from './
 export { isRpcUnavailable } from './rpc';
 
 type Location = { location: { directory: string } };
-type Call = (input: never, options: Location) => Promise<unknown>;
+type CallOptions = { location?: { directory: string }; signal?: AbortSignal };
+type Call = (input: never, options?: CallOptions) => Promise<unknown>;
 
 // The parts of `client.rpc(ForgeSessionRpc)` the clients use. OpenCode types
 // results as `unknown`; the server returns what the schemas in rpc.ts describe.
@@ -116,6 +117,124 @@ const retryable = (error: unknown) => isRpcUnavailable(error) || transportFailur
 
 const UNAVAILABLE_RETRIES = 10;
 const UNAVAILABLE_RETRY_DELAY = 1000;
+
+export const PROBE_COOLDOWN = 30_000;
+
+export interface ProbeOptions {
+  directory?: string;
+  retries?: number;
+  delayMs?: number;
+  initialDelayMs?: number;
+  signal?: AbortSignal;
+  wait?: (ms: number, signal?: AbortSignal) => Promise<void>;
+}
+
+function abortableWait(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.resolve();
+
+  return new Promise<void>((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+// Checks whether a server runs Forgekeeper using the existing `watch` RPC with
+// no keys so older server plugin versions also pass without creating leases.
+export async function probeForgekeeper(
+  rpc: Pick<ForgeRpcClient, 'watch'>,
+  options?: ProbeOptions,
+): Promise<boolean> {
+  const watch = rpc.watch as (
+    input: { clientID: string; keys: string[] },
+    options?: CallOptions,
+  ) => Promise<unknown>;
+  const retries = options?.retries ?? UNAVAILABLE_RETRIES;
+  const delayMs = options?.delayMs ?? UNAVAILABLE_RETRY_DELAY;
+  const initialDelayMs = options?.initialDelayMs ?? 0;
+  const wait = options?.wait ?? abortableWait;
+  const signal = options?.signal;
+  const callOptions: CallOptions | undefined =
+    options?.directory || signal
+      ? {
+          ...(options?.directory ? { location: { directory: options.directory } } : {}),
+          ...(signal ? { signal } : {}),
+        }
+      : undefined;
+
+  if (initialDelayMs > 0) {
+    if (signal?.aborted) return false;
+
+    await wait(initialDelayMs, signal);
+    if (signal?.aborted) return false;
+  }
+
+  for (let attempt = 0; ; attempt++) {
+    if (signal?.aborted) return false;
+
+    try {
+      await watch({ clientID: 'probe', keys: [] }, callOptions);
+      return !signal?.aborted;
+    } catch (error) {
+      if (signal?.aborted) return false;
+
+      if (retryable(error) && attempt < retries) {
+        await wait(delayMs, signal);
+        if (signal?.aborted) return false;
+
+        continue;
+      }
+
+      return false;
+    }
+  }
+}
+
+export interface ProbeCooldown {
+  canProbe: (key: string) => boolean;
+  remaining: (key: string) => number;
+  record: (key: string) => void;
+  reset: (key: string) => void;
+  clear: () => void;
+}
+
+export function createProbeCooldown(options?: {
+  cooldownMs?: number;
+  now?: () => number;
+}): ProbeCooldown {
+  const cooldownMs = options?.cooldownMs ?? PROBE_COOLDOWN;
+  const now = options?.now ?? Date.now;
+  const lastFailedAt = new Map<string, number>();
+
+  const remaining = (key: string): number => {
+    const failedAt = lastFailedAt.get(key);
+
+    if (failedAt === undefined) return 0;
+
+    return Math.max(0, cooldownMs - (now() - failedAt));
+  };
+
+  return {
+    canProbe: (key: string) => remaining(key) === 0,
+    remaining,
+    record(key: string) {
+      lastFailedAt.set(key, now());
+    },
+    reset(key: string) {
+      lastFailedAt.delete(key);
+    },
+    clear() {
+      lastFailedAt.clear();
+    },
+  };
+}
 
 export function createFeedbackLoader(options: {
   load: (directory: string) => Promise<InboxState>;

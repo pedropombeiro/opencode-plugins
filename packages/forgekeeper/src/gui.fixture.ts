@@ -40,10 +40,18 @@ const mrSnapshot = (iid: string, url: string) => ({
   },
 });
 
-function createFakeClient(options: { iid?: string; url?: string; unavailable?: boolean }) {
+function createFakeClient(options: {
+  iid?: string;
+  url?: string;
+  unavailable?: boolean;
+  failAttempts?: number;
+}) {
   const calls: { method: string; directory: string; input: unknown }[] = [];
   const archived: string[] = [];
   const handlers = new Map<string, Set<EventHandler>>();
+  let unavailable = options.unavailable ?? false;
+  let remainingFailures = options.failAttempts ?? 0;
+  let snap = options.iid ? mrSnapshot(options.iid, options.url!) : { loading: false };
   const unavailableError = {
     type: 'rpc.unavailable',
     message: 'RPC is unavailable: opencode-forgekeeper',
@@ -52,31 +60,34 @@ function createFakeClient(options: { iid?: string; url?: string; unavailable?: b
     // eslint-disable-next-line @typescript-eslint/only-throw-error -- simulates OpenCode RPC failure object
     throw unavailableError;
   };
-  const snap = options.iid ? mrSnapshot(options.iid, options.url!) : { loading: false };
 
   const rpcProxy = {
-    watch: async (input: { keys: string[] }, opts: { location: { directory: string } }) => {
-      calls.push({ method: 'watch', directory: opts.location.directory, input });
-      if (options.unavailable) failUnavailable();
+    watch: async (input: { keys: string[] }, opts?: { location?: { directory: string } }) => {
+      calls.push({ method: 'watch', directory: opts?.location?.directory ?? '', input });
+      if (unavailable) failUnavailable();
+      if (remainingFailures > 0) {
+        remainingFailures--;
+        failUnavailable();
+      }
 
       const statuses: Record<string, unknown> = {};
 
       for (const key of input.keys) statuses[key] = snap;
       return { enabled: true, forge: 'gitlab', statuses };
     },
-    refresh: async (input: { key: string }, opts: { location: { directory: string } }) => {
-      calls.push({ method: 'refresh', directory: opts.location.directory, input });
-      if (options.unavailable) failUnavailable();
+    refresh: async (input: { key: string }, opts?: { location?: { directory: string } }) => {
+      calls.push({ method: 'refresh', directory: opts?.location?.directory ?? '', input });
+      if (unavailable) failUnavailable();
 
       return { enabled: true, forge: 'gitlab', snapshot: snap };
     },
-    release: async (input: unknown, opts: { location: { directory: string } }) => {
-      calls.push({ method: 'release', directory: opts.location.directory, input });
+    release: async (input: unknown, opts?: { location?: { directory: string } }) => {
+      calls.push({ method: 'release', directory: opts?.location?.directory ?? '', input });
       return {};
     },
-    feedback: async (input: unknown, opts: { location: { directory: string } }) => {
-      calls.push({ method: 'feedback', directory: opts.location.directory, input });
-      if (options.unavailable) failUnavailable();
+    feedback: async (input: unknown, opts?: { location?: { directory: string } }) => {
+      calls.push({ method: 'feedback', directory: opts?.location?.directory ?? '', input });
+      if (unavailable) failUnavailable();
 
       return { items: [], paused: false };
     },
@@ -94,6 +105,10 @@ function createFakeClient(options: { iid?: string; url?: string; unavailable?: b
   return {
     calls,
     archived,
+    setAvailable(next: { iid?: string; url?: string; unavailable: boolean }) {
+      unavailable = next.unavailable;
+      if (next.iid && next.url) snap = mrSnapshot(next.iid, next.url);
+    },
     client: {
       rpc: () => rpcProxy,
       session: {
@@ -116,6 +131,8 @@ interface FakeServer {
   id: string;
   name: string;
   builtin: boolean;
+  compatible: boolean;
+  connected: boolean;
   client: ReturnType<typeof createFakeClient>['client'];
 }
 
@@ -126,29 +143,41 @@ const localConn = createFakeClient({
 const remoteConn = createFakeClient({
   iid: '202',
   url: 'https://gitlab.com/group/project/-/merge_requests/202',
+  failAttempts: 2,
 });
 const plainConn = createFakeClient({ unavailable: true });
+const incompatibleConn = createFakeClient({
+  iid: '404',
+  url: 'https://gitlab.com/group/project/-/merge_requests/404',
+});
 
 const makeServer = (
   id: string,
   name: string,
   builtin: boolean,
   conn: ReturnType<typeof createFakeClient>,
+  flags?: { compatible?: boolean; connected?: boolean },
 ): FakeServer => ({
   id,
   name,
   builtin,
+  compatible: flags?.compatible ?? true,
+  connected: flags?.connected ?? true,
   client: conn.client,
 });
 
 const localServer = makeServer('sidecar', 'Local', true, localConn);
 const remoteServer = makeServer('http://nas:4096', 'nas', false, remoteConn);
 const plainServer = makeServer('http://plain:4096', 'plain', false, plainConn);
+const incompatibleServer = makeServer('http://old:4096', 'old', false, incompatibleConn, {
+  compatible: false,
+});
 
 const [servers, setServers] = solid.createSignal<FakeServer[]>([
   localServer,
   remoteServer,
   plainServer,
+  incompatibleServer,
 ]);
 
 const sessionRef = (server: FakeServer, id = 'ses_shared', directory = '/repo') => ({
@@ -168,6 +197,7 @@ const [sessions, setSessions] = solid.createSignal([
   sessionRef(localServer),
   sessionRef(remoteServer),
   sessionRef(plainServer),
+  sessionRef(incompatibleServer),
 ]);
 
 const openedTabs: { server: string; id: string }[] = [];
@@ -179,10 +209,19 @@ const commands: (() => gui.Command)[] = [];
 let composerPill:
   { show: (input: { session: unknown }) => gui.ComposerPillView | undefined } | undefined;
 const intervals = new Set<() => void>();
+let now = 100_000;
+let nextTimeoutID = 1;
+const timeouts = new Map<number, { fn: () => void; ms: number }>();
+const FakeDate = Object.assign(
+  (...args: ConstructorParameters<typeof Date>) =>
+    args.length ? new Date(...args) : new Date(now),
+  { now: () => now },
+);
 const exports: { default?: gui.Plugin.Definition } = {};
 
 runInNewContext(readFileSync(process.argv[2], 'utf8'), {
   exports,
+  Date: FakeDate,
   require(name: string) {
     if (name === '@opencode/plugin/gui') return gui;
     if (name === 'solid-js') return solid;
@@ -205,8 +244,17 @@ runInNewContext(readFileSync(process.argv[2], 'utf8'), {
   clearInterval(callback: () => void) {
     intervals.delete(callback);
   },
-  setTimeout,
-  clearTimeout,
+  setTimeout(callback: () => void, ms = 0) {
+    if (ms <= 0) return setTimeout(callback, 0);
+
+    const id = nextTimeoutID++;
+
+    timeouts.set(id, { fn: callback, ms });
+    return id;
+  },
+  clearTimeout(id: number) {
+    timeouts.delete(id);
+  },
   queueMicrotask,
   AbortController,
 });
@@ -215,6 +263,23 @@ const settle = async () => {
   await Promise.resolve();
   await Promise.resolve();
   await new Promise((resolve) => setTimeout(resolve, 0));
+};
+
+const drainTimers = async () => {
+  for (let round = 0; round < 20 && timeouts.size > 0; round++) {
+    const batch = [...timeouts.entries()];
+
+    timeouts.clear();
+    let maxDelay = 0;
+
+    for (const [, entry] of batch) {
+      if (entry.ms > maxDelay) maxDelay = entry.ms;
+      entry.fn();
+    }
+
+    now += maxDelay;
+    await settle();
+  }
 };
 
 let dispose = () => {};
@@ -260,6 +325,27 @@ const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 const commandById = (id: string) => commands.map((fn) => fn()).find((cmd) => cmd.id === id)!;
 
 await settle();
+// Incompatible servers are skipped without probing or wiring.
+assert.equal(incompatibleConn.calls.length, 0, 'Incompatible server must not be probed');
+assert.equal(incompatibleConn.listeners(), 0);
+// Remote server is still retrying its startup rpc.unavailable; drain timers so probes settle.
+await drainTimers();
+assert.equal(
+  remoteConn.calls.filter((call) => call.method === 'watch' && call.directory === '').length,
+  3,
+  'Remote server probe must recover after transient startup rpc.unavailable',
+);
+assert.equal(
+  plainConn.calls.filter((call) => call.method === 'watch').length,
+  11,
+  'Plain remote server probe must stop after bounded retries',
+);
+assert.equal(plainConn.listeners(), 0, 'Plain remote server must attach no RPC event listeners');
+assert.equal(
+  plainConn.calls.some((call) => call.method === 'feedback'),
+  false,
+  'Plain remote server must not call feedback before probe succeeds',
+);
 
 // 1. Local built-in server shows its MR pill.
 const localPill = composerPill!.show({ session: current() });
@@ -322,7 +408,7 @@ assert.match(
   'Reconnected remote server must show updated MR !203',
 );
 
-// 6. Remote server without Forgekeeper degrades silently and stops heartbeat polling.
+// 6. Remote server without Forgekeeper degrades silently and never polls or subscribes.
 setCurrent(sessionRef(plainServer));
 await settle();
 assert.equal(
@@ -334,6 +420,7 @@ assert.equal(commandById('status').enabled, false);
 assert.equal(commandById('feedback').enabled, false);
 assert.equal(commandById('open').enabled, false);
 assert.equal(commandById('cleanup').enabled, false);
+assert.equal(plainConn.listeners(), 0);
 const plainCallsBeforeHeartbeat = plainConn.calls.length;
 
 for (const tick of intervals) tick();
@@ -344,7 +431,82 @@ assert.equal(
   'Heartbeat must not poll a remote server where Forgekeeper is unavailable',
 );
 
-// Reconnecting the previously-missing remote server once Forgekeeper is installed recovers cleanly.
+// Home screen skips unsupported remote tabs when resolving /forge-cleanup.
+setCurrent(undefined);
+setSessions([sessionRef(plainServer)]);
+await settle();
+assert.equal(
+  commandById('cleanup').enabled,
+  false,
+  'Cleanup command must stay disabled when only unsupported remote tabs exist',
+);
+setSessions([sessionRef(localServer), sessionRef(remoteReconnected), sessionRef(plainServer)]);
+
+// 7. Reconnecting inside cooldown sends no RPC immediately, then probes automatically once cooldown expires.
+plainConn.setAvailable({
+  iid: '301',
+  url: 'https://gitlab.com/group/project/-/merge_requests/301',
+  unavailable: false,
+});
+setServers([
+  localServer,
+  remoteReconnected,
+  makeServer('http://plain:4096', 'plain', false, plainConn, { connected: false }),
+]);
+await settle();
+const plainReconnected = makeServer('http://plain:4096', 'plain', false, plainConn, {
+  connected: true,
+});
+
+setServers([localServer, remoteReconnected, plainReconnected]);
+setSessions([sessionRef(localServer), sessionRef(remoteReconnected), sessionRef(plainReconnected)]);
+setCurrent(sessionRef(plainReconnected));
+await settle();
+assert.equal(
+  plainConn.calls.length,
+  plainCallsBeforeHeartbeat,
+  'Reconnect inside probe cooldown must not send a probe RPC immediately',
+);
+assert.equal(
+  timeouts.size,
+  1,
+  'Reconnect inside probe cooldown must schedule a delayed re-probe for the remaining window',
+);
+
+// Letting the scheduled cooldown timer fire recovers on the same client without a second reconnect.
+await drainTimers();
+assert.match(
+  composerPill!.show({ session: current() })?.label ?? '',
+  /^!301\b/,
+  'Scheduled re-probe after cooldown must recover once Forgekeeper is installed',
+);
+assert.equal(commandById('status').enabled, true);
+
+// Removing Forgekeeper from a previously wired remote server and reconnecting drops it silently.
+const toastsBeforeUninstall = toasts.length;
+
+plainConn.setAvailable({ unavailable: true });
+setServers([
+  localServer,
+  remoteReconnected,
+  makeServer('http://plain:4096', 'plain', false, plainConn, { connected: false }),
+]);
+await settle();
+const plainUninstalled = makeServer('http://plain:4096', 'plain', false, plainConn, {
+  connected: true,
+});
+
+setServers([localServer, remoteReconnected, plainUninstalled]);
+setSessions([sessionRef(localServer), sessionRef(remoteReconnected), sessionRef(plainUninstalled)]);
+setCurrent(sessionRef(plainUninstalled));
+await settle();
+await drainTimers();
+assert.equal(composerPill!.show({ session: current() }), undefined);
+assert.equal(commandById('status').enabled, false);
+assert.equal(plainConn.listeners(), 0);
+assert.equal(toasts.length, toastsBeforeUninstall, 'Uninstalled remote plugin must show no error');
+
+// Replacing the client identity bypasses cooldown and recovers immediately.
 const plainRecoveredConn = createFakeClient({
   iid: '303',
   url: 'https://gitlab.com/group/project/-/merge_requests/303',
@@ -358,17 +520,46 @@ await settle();
 assert.match(
   composerPill!.show({ session: current() })?.label ?? '',
   /^!303\b/,
-  'Reconnecting a remote server with Forgekeeper installed must recover the pill',
+  'Reconnecting with a new client must bypass cooldown and recover the pill',
 );
 assert.equal(commandById('status').enabled, true);
 
-// 7. Removing a server cleans up its listeners; unloading clears all timers and listeners.
+// 8. A server that starts incompatible or disconnected waits until compatible and connected.
+const lateConn = createFakeClient({
+  iid: '505',
+  url: 'https://gitlab.com/group/project/-/merge_requests/505',
+});
+const lateOffline = makeServer('http://late:4096', 'late', false, lateConn, { connected: false });
+
+setServers([localServer, remoteReconnected, plainRecovered, lateOffline]);
+await settle();
+assert.equal(lateConn.calls.length, 0, 'Disconnected remote server must not be probed');
+const lateOnline = makeServer('http://late:4096', 'late', false, lateConn, { connected: true });
+
+setServers([localServer, remoteReconnected, plainRecovered, lateOnline]);
+setSessions([
+  sessionRef(localServer),
+  sessionRef(remoteReconnected),
+  sessionRef(plainRecovered),
+  sessionRef(lateOnline),
+]);
+setCurrent(sessionRef(lateOnline));
+await settle();
+assert.match(
+  composerPill!.show({ session: current() })?.label ?? '',
+  /^!505\b/,
+  'Remote server must wire once connected becomes true',
+);
+
+// 9. Removing a server cleans up its listeners; unloading clears all timers and listeners.
 setServers([localServer]);
 await settle();
 assert.equal(remoteReconnectedConn.listeners(), 0);
 assert.equal(plainRecoveredConn.listeners(), 0);
+assert.equal(lateConn.listeners(), 0);
 
 if (stop) await stop();
 dispose();
 assert.equal(localConn.listeners(), 0);
 assert.equal(intervals.size, 0);
+assert.equal(timeouts.size, 0);

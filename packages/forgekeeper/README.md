@@ -84,7 +84,10 @@ ends, when targets change, or on manual refresh.
 
 In OpenCode Desktop, a pill above the composer shows the same status, and the commands
 above open side panels for the status and the inbox. Server notices appear as toasts and
-system notifications.
+system notifications. The desktop part watches sessions on each listed server that runs
+Forgekeeper, and shows nothing on servers without it. Each remote server needs Forgekeeper
+and an authenticated forge CLI on its `PATH`. Detection re-probes when a remote server
+restarts or reconnects.
 
 ![OpenCode Desktop showing a merged MR, review-update summaries, and the Forgekeeper status panel.](https://raw.githubusercontent.com/pedropombeiro/opencode-plugins/main/packages/forgekeeper/images/desktop-status.png)
 

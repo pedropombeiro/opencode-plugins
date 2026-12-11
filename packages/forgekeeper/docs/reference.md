@@ -279,7 +279,10 @@ OpenCode Desktop loads Forgekeeper's desktop part, so it matches the terminal UI
 - Server notices appear as toasts, and as system notifications when no app window has
   focus, following **Settings > Notifications**.
 
-The desktop part watches only sessions on the app's own server. It uses OpenCode's
+The desktop part watches sessions on each compatible listed server that runs Forgekeeper,
+on the app's own server and on remote servers. Servers without Forgekeeper show nothing.
+Each remote server needs Forgekeeper and the forge CLI on its `PATH`. Detection re-probes
+when a remote server restarts, re-authenticates, or reconnects. It uses OpenCode's
 experimental GUI plugin API, which may change between releases. Settings > Extensions >
 Plugins can turn it off without affecting the server part.
 
