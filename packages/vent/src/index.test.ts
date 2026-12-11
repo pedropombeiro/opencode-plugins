@@ -1073,6 +1073,9 @@ describe('resolve-vent skill registration', () => {
     expect(skill.content).toContain('gh issue close <issue-url> --comment <text>');
     expect(skill.content).toContain('Then call `close_gitlab_vent`');
     expect(skill.content).toContain('--reason duplicate --duplicate-of <primary>');
+    expect(skill.content).toContain('**Upstream reports**');
+    expect(skill.content).toContain('attribute the failing tool or component to its provider');
+    expect(skill.content).toContain('repository that owns the code');
 
     const fileOnlySkill = buildResolveVentSkill(
       resolveOptions({
