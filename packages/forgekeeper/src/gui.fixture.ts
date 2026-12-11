@@ -45,12 +45,15 @@ function createFakeClient(options: {
   url?: string;
   unavailable?: boolean;
   failAttempts?: number;
+  failDirectoryAttempts?: Record<string, number>;
 }) {
   const calls: { method: string; directory: string; input: unknown }[] = [];
   const archived: string[] = [];
   const handlers = new Map<string, Set<EventHandler>>();
   let unavailable = options.unavailable ?? false;
   let remainingFailures = options.failAttempts ?? 0;
+  const remainingWatchByDir = new Map(Object.entries(options.failDirectoryAttempts ?? {}));
+  const remainingFeedbackByDir = new Map(Object.entries(options.failDirectoryAttempts ?? {}));
   let snap = options.iid ? mrSnapshot(options.iid, options.url!) : { loading: false };
   const unavailableError = {
     type: 'rpc.unavailable',
@@ -60,15 +63,27 @@ function createFakeClient(options: {
     // eslint-disable-next-line @typescript-eslint/only-throw-error -- simulates OpenCode RPC failure object
     throw unavailableError;
   };
+  const consumeDirFailure = (counts: Map<string, number>, directory: string) => {
+    const remaining = counts.get(directory) ?? 0;
+
+    if (remaining <= 0) return;
+
+    counts.set(directory, remaining - 1);
+    failUnavailable();
+  };
 
   const rpcProxy = {
     watch: async (input: { keys: string[] }, opts?: { location?: { directory: string } }) => {
-      calls.push({ method: 'watch', directory: opts?.location?.directory ?? '', input });
+      const directory = opts?.location?.directory ?? '';
+
+      calls.push({ method: 'watch', directory, input });
       if (unavailable) failUnavailable();
       if (remainingFailures > 0) {
         remainingFailures--;
         failUnavailable();
       }
+
+      consumeDirFailure(remainingWatchByDir, directory);
 
       const statuses: Record<string, unknown> = {};
 
@@ -86,8 +101,11 @@ function createFakeClient(options: {
       return {};
     },
     feedback: async (input: unknown, opts?: { location?: { directory: string } }) => {
-      calls.push({ method: 'feedback', directory: opts?.location?.directory ?? '', input });
+      const directory = opts?.location?.directory ?? '';
+
+      calls.push({ method: 'feedback', directory, input });
       if (unavailable) failUnavailable();
+      consumeDirFailure(remainingFeedbackByDir, directory);
 
       return { items: [], paused: false };
     },
@@ -528,6 +546,7 @@ assert.equal(commandById('status').enabled, true);
 const lateConn = createFakeClient({
   iid: '505',
   url: 'https://gitlab.com/group/project/-/merge_requests/505',
+  failDirectoryAttempts: { '/cold-worktree': 1 },
 });
 const lateOffline = makeServer('http://late:4096', 'late', false, lateConn, { connected: false });
 
@@ -535,20 +554,41 @@ setServers([localServer, remoteReconnected, plainRecovered, lateOffline]);
 await settle();
 assert.equal(lateConn.calls.length, 0, 'Disconnected remote server must not be probed');
 const lateOnline = makeServer('http://late:4096', 'late', false, lateConn, { connected: true });
+const lateColdSession = sessionRef(lateOnline, 'ses_cold', '/cold-worktree');
 
 setServers([localServer, remoteReconnected, plainRecovered, lateOnline]);
 setSessions([
   sessionRef(localServer),
   sessionRef(remoteReconnected),
   sessionRef(plainRecovered),
-  sessionRef(lateOnline),
+  lateColdSession,
 ]);
-setCurrent(sessionRef(lateOnline));
+setCurrent(lateColdSession);
 await settle();
+// A cold remote directory returning transient rpc.unavailable after probe succeeds must stay
+// supported and retry both watch and feedback until the directory's Location finishes loading.
+assert.equal(
+  commandById('status').enabled,
+  true,
+  'Cold remote directory rpc.unavailable must not disable commands after probe succeeded',
+);
+await drainTimers();
 assert.match(
   composerPill!.show({ session: current() })?.label ?? '',
   /^!505\b/,
-  'Remote server must wire once connected becomes true',
+  'Remote server must recover pill after cold directory watch/feedback retry',
+);
+assert.equal(
+  lateConn.calls.filter((call) => call.method === 'watch' && call.directory === '/cold-worktree')
+    .length,
+  2,
+  'Cold remote directory must retry watch after transient rpc.unavailable',
+);
+assert.equal(
+  lateConn.calls.filter((call) => call.method === 'feedback' && call.directory === '/cold-worktree')
+    .length,
+  2,
+  'Cold remote directory must retry feedback after transient rpc.unavailable',
 );
 
 // 9. Removing a server cleans up its listeners; unloading clears all timers and listeners.

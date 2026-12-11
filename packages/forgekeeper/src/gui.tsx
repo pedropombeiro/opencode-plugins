@@ -170,7 +170,6 @@ export default Plugin.define({
 
       const [inboxes, setInboxes] = createStore<Record<string, InboxState>>({});
       const [inboxErrors, setInboxErrors] = createStore<Record<string, string | undefined>>({});
-      const optional = !ref.builtin;
       let supported = ref.builtin;
       const liveClient = () => ctx.servers.get(ref.id)?.client ?? ref.client;
       const rpc = () => toForgeRpc(liveClient());
@@ -182,14 +181,11 @@ export default Plugin.define({
           bump();
         },
         failed: (directory, error) => setInboxErrors(directory, error),
-        optional,
-        onMissing: bump,
       });
       const connection = createLiveStatus({
         clientID: clientID(),
         onChange: bump,
         heartbeat: () => void feedback.refresh(),
-        optional,
       });
       const entry: ServerForge = {
         id: ref.id,
@@ -202,9 +198,7 @@ export default Plugin.define({
         rpc,
         isSupported: () => {
           version();
-          if (ref.builtin) return true;
-
-          return supported && !connection.client?.missing() && !feedback.missing();
+          return ref.builtin || supported;
         },
         setSupported: (next: boolean) => {
           if (supported === next) return;
@@ -775,15 +769,7 @@ export default Plugin.define({
                   size="small"
                   icon="refresh"
                   busy={snapshot().loading}
-                  onClick={() => {
-                    const currentEntry = entry();
-                    const currentPlace = place();
-
-                    void currentEntry.connection.client?.refresh(currentPlace);
-                    if (currentEntry.feedback.missing()) {
-                      void currentEntry.feedback.reload(currentPlace.directory, { force: true });
-                    }
-                  }}
+                  onClick={() => void entry().connection.client?.refresh(place())}
                 >
                   Refresh
                 </ui.Button>
@@ -1493,10 +1479,6 @@ export default Plugin.define({
         if (statusOff(session.server, place.directory, sessionForge(session.server, place))) return;
 
         void entry.connection.client?.refresh(place);
-        if (entry.feedback.missing()) {
-          void entry.feedback.reload(place.directory, { force: true });
-        }
-
         open(STATUS_TAB, session);
       },
     }));
