@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.2](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-session-finder-1.5.1...opencode-session-finder-1.5.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* **session-finder:** return the search result as the tool output ([#384](https://github.com/pedropombeiro/opencode-plugins/issues/384)) ([d1857be](https://github.com/pedropombeiro/opencode-plugins/commit/d1857be70ad2b66a8762ba2c777ab70bd28daeca))
+
 ## [1.5.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-session-finder-1.5.0...opencode-session-finder-1.5.1) (2026-12-10)
 
 
