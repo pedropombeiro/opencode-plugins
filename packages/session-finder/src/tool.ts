@@ -14,6 +14,13 @@ export const SEARCH_DESCRIPTION = [
   'then with tool output included. `searches` lists each search that ran; `mode` and',
   '`include` describe the one that produced the results.',
   '',
+  'Code Mode callers receive the parsed result object as the tool output value; the',
+  'content string carries the same result as JSON for display.',
+  '',
+  'Only text stored in the session database is searched. OpenCode moves large tool',
+  'outputs to files on disk and keeps a truncated preview in the database, so those',
+  'full outputs are not searchable.',
+  '',
   'Present the results: list each session with its title, ID, directory, and the date of',
   'its last match, and quote the most relevant excerpt. List sessions whose `same_project`',
   'is true first and mark them as the current project. Mention `total_sessions` when it is',
@@ -102,6 +109,80 @@ export const searchInput = {
   },
   required: ['query'],
   additionalProperties: false,
+} as const;
+
+export const searchOutput = {
+  type: 'object',
+  required: ['query', 'mode', 'include', 'searches', 'total_sessions', 'sessions'],
+  additionalProperties: false,
+  properties: {
+    query: { type: 'string' },
+    mode: { type: 'string', enum: ['phrase', 'words'] },
+    include: { type: 'array', items: { type: 'string', enum: [...SOURCES] } },
+    searches: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['mode', 'include', 'total_sessions'],
+        additionalProperties: false,
+        properties: {
+          mode: { type: 'string', enum: ['phrase', 'words'] },
+          include: { type: 'array', items: { type: 'string', enum: [...SOURCES] } },
+          total_sessions: { type: 'integer', minimum: 0 },
+        },
+      },
+    },
+    total_sessions: { type: 'integer', minimum: 0 },
+    sessions: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: [
+          'id',
+          'title',
+          'directory',
+          'parent_id',
+          'project_id',
+          'same_project',
+          'archived',
+          'created',
+          'updated',
+          'match_count',
+          'last_match',
+          'matches',
+        ],
+        additionalProperties: false,
+        properties: {
+          id: { type: 'string' },
+          title: { type: 'string' },
+          directory: { type: 'string' },
+          parent_id: { type: ['string', 'null'] },
+          project_id: { type: ['string', 'null'] },
+          same_project: { type: ['boolean', 'null'] },
+          archived: { type: 'boolean' },
+          created: { type: 'string' },
+          updated: { type: 'string' },
+          match_count: { type: 'integer', minimum: 0 },
+          last_match: { type: 'string' },
+          matches: {
+            type: 'array',
+            items: {
+              type: 'object',
+              required: ['time', 'message_id', 'source', 'excerpt'],
+              additionalProperties: false,
+              properties: {
+                term: { type: 'string' },
+                time: { type: 'string' },
+                message_id: { type: ['string', 'null'] },
+                source: { type: 'string' },
+                excerpt: { type: 'string' },
+              },
+            },
+          },
+        },
+      },
+    },
+  },
 } as const;
 
 export const openInput = {
