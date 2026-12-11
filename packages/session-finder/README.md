@@ -80,6 +80,14 @@ User messages, assistant replies, compaction summaries, and titles are always se
 Matching is literal and case-insensitive. When a search finds nothing, it's retried with
 `words` for a multi-word query, then with tool output included.
 
+In Code Mode, `tools.search_sessions` returns the parsed result object as the tool output
+value, so read `result.sessions` directly. The content string carries the same result as
+JSON.
+
+Only text stored in the session database is searched. OpenCode moves large tool outputs to
+files on disk and keeps a truncated preview in the database, so matches that lived only in
+those outputs cannot be found later.
+
 `open_session` focuses another session of the current project in the terminal that shows the
 calling session. Pass `close_source: true` to close the calling session's tab afterward. Closing
 a tab keeps the conversation in history. The tool fails for sessions of other projects, and

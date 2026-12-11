@@ -11,6 +11,7 @@ import {
   openInput,
   searchInput,
   searchOptions,
+  searchOutput,
   type SearchInput,
 } from './tool.ts';
 
@@ -80,6 +81,7 @@ export default {
         name: 'search_sessions',
         description: SEARCH_DESCRIPTION,
         input: searchInput,
+        output: searchOutput,
         execute: async (input, { sessionID, signal }) => {
           const session = await get({ sessionID });
           const result = await runSearch(
@@ -91,7 +93,7 @@ export default {
             signal,
           );
 
-          return { content: JSON.stringify(result, null, 2) };
+          return { output: result, content: JSON.stringify(result, null, 2) };
         },
       });
 

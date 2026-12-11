@@ -12,11 +12,13 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 type Tool = {
   name: string;
+  output?: unknown;
   execute: (
     input: unknown,
     context: { sessionID: string; signal: AbortSignal },
   ) => Promise<{
     content: string;
+    output?: unknown;
   }>;
 };
 type Handlers = Record<string, (input: unknown, context: { signal: AbortSignal }) => unknown>;
@@ -141,6 +143,22 @@ test('search_sessions excludes the calling session', async () => {
 
   expect(result.sessions.map((session) => session.id)).toEqual(['ses_target']);
   expect(result.sessions[0].same_project).toBe(true);
+});
+
+test('search_sessions declares an output schema and returns the parsed result', async () => {
+  const { tools } = await setup();
+  const tool = tools.get('search_sessions')!;
+
+  expect(tool.output).toBeDefined();
+
+  const output = await tool.execute({ query: 'needle' }, context());
+
+  expect(output.output).toEqual(JSON.parse(output.content));
+  const result = output.output as Result;
+
+  expect(result.total_sessions).toBe(1);
+  expect(result.sessions[0].matches[0].source).toBe('user');
+  expect(result.searches[0]).toEqual({ mode: 'phrase', include: [], total_sessions: 1 });
 });
 
 test('the search RPC method serves the palette', async () => {
