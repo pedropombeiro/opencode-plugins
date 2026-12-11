@@ -1,10 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  aboutCost,
+  aboutCredits,
   aboutUsd,
   cacheState,
   contextCeiling,
   contextTokens,
   details,
+  formatCost,
+  formatCredits,
   formatRemaining,
   formatTokens,
   formatUsd,
@@ -229,6 +233,14 @@ test('formatting', () => {
   expect(formatUsd(0.625)).toBe('$0.63');
   expect(aboutUsd(0.004)).toBe('under $0.01');
   expect(aboutUsd(0.625)).toBe('~$0.63');
+  expect(formatCredits(0.004)).toBe('<0.01 cr');
+  expect(formatCredits(3.716)).toBe('3.72 cr');
+  expect(aboutCredits(0.004)).toBe('under 0.01 cr');
+  expect(aboutCredits(3.716)).toBe('~3.72 cr');
+  expect(formatCost(3.716, 'cr')).toBe('3.72 cr');
+  expect(formatCost(0.625, 'usd')).toBe('$0.63');
+  expect(aboutCost(3.716, 'cr')).toBe('~3.72 cr');
+  expect(aboutCost(0.625, 'usd')).toBe('~$0.63');
   expect(formatRemaining(222_000)).toBe('3:42');
   expect(formatRemaining(-1)).toBe('0:00');
 });
@@ -273,6 +285,19 @@ describe('indicator', () => {
     expect(indicator({ kind: 'warm', step: value, remaining: 1_444_000, warming: true })).toEqual({
       text: '● cache 24:04 · warming?',
       tone: 'success',
+    });
+  });
+
+  test('formats cold rewrite and compaction alternative in credits', () => {
+    expect(
+      indicator(
+        { kind: 'cold', step: value, reason: 'expired' },
+        { tokens: 225_000, cost: 3.716, unit: 'cr' },
+        { name: 'Agentic Chat (Sonnet 5.5)', cost: 1.582, unit: 'cr' },
+      ),
+    ).toEqual({
+      text: '○ cache cold · rewrite ~225K (3.72 cr) · Sonnet 5.5 1.58 cr',
+      tone: 'warning',
     });
   });
 

@@ -46,24 +46,31 @@ changed in a request after an [unexpected miss](#unexpected-misses).
 ### GitLab Duo Agentic Chat
 
 The CLI footer and Desktop indicator show estimated credits since your last message, for example
-`~5.93 cr` on Opus 5.5, when the model's rate is known. Several tool executions in one model
+`~1.06 cr` on Opus 5.5, when the model's rate is known. Several tool executions in one model
 response count as one call. When the agent requests more tools after eight or more observed Duo
 calls, Cache Coach suggests narrowing the task or batching independent checks. The tip appears at
 most once per turn. Set `tips` to `false` to keep only the meter.
 
 For `gitlab/duo-chat-*` models, run `/cache` to see the turn call count
-(`Duo this turn: 8 calls · ~5.93 cr`) and observed calls by model. For example,
-12 completed calls on Sonnet 5.5 use approximately 3.75 GitLab Credits at GitLab-managed rates.
-One message can require several calls. Cache Coach counts completed assistant steps in the session
-history, even when they report no cache tokens. It skips failed steps and can't see idle keep-alives.
-For unknown rates, `/cache` shows only the call count. For billed usage, check the
+(`Duo this turn: 8 calls · ~1.06 cr`) and observed calls by model. One message can require several
+calls. Cache Coach counts completed assistant steps in the session history, even when they report
+no cache tokens. It skips failed steps and can't see idle keep-alives. For unknown rates, `/cache`
+shows only the call count. For billed usage, check the
 [GitLab Credits dashboard](https://docs.gitlab.com/subscriptions/gitlab_credits_dashboard/).
 
-A cache miss by itself doesn't change the credit rate. Cache Coach still reports cache health and
-context limits, but skips dollar estimates and advice to compact before the cache expires. For
-models with a long-context rate, prompts over 272,000 tokens cost more per call. The bundled rates
-come from the [GitLab rate card](https://docs.gitlab.com/subscriptions/gitlab_credits/#credit-multipliers)
-as of November 19, 2026.
+By default (`duoPricing: "banded"`), Cache Coach uses GitLab's graduated token bands for
+GitLab-managed models, where cache reads are netted out and new input, cache writes, and output
+tokens determine the band. Letting a large cache expire rewrites the context at a much higher band,
+so Cache Coach shows cold-rewrite estimates, expiry notices, model-switch tips, context-ceiling
+compaction advice, and `compactionModel` suggestions (using other `gitlab/duo-chat-*` models) in
+credits. Steps without reported token counts fall back to the model's flat full-request rate.
+
+If your subscription opted out of request efficiencies and uses flat per-call billing, set
+`duoPricing` to `"flat"`. In flat mode, cache misses don't change the credit rate, prompts over
+272,000 tokens use the long-context rate for tiered models, and Cache Coach skips expiry notices
+and model-switch tips for Duo models. The bundled rates and bands come from the
+[GitLab rate card](https://docs.gitlab.com/subscriptions/gitlab_credits/#credit-multipliers) and
+[`pricing_multipliers.yml`](https://gitlab.com/gitlab-org/customers-gitlab-com/-/blob/main/config/billing/pricing_multipliers.yml).
 
 ### Read the indicator
 
@@ -330,13 +337,14 @@ form of the package entry. OpenCode still loads the plugin once:
 | `tips`            | `true`                              | Set to `false` to turn off tips.                                                                                                                                                                     |
 | `notices`         | `true`                              | Set to `false` to turn off the expiry messages and Desktop expiry notifications.                                                                                                                     |
 | `health`          | `true`                              | Set to `false` to turn off [cache health](#cache-health) tracking and warnings. They don't depend on `tips`.                                                                                         |
-| `compactionModel` |                                     | Token-priced model to suggest for compacting after the cache expires, or a list in order of preference. The plugin suggests the first one that fits the context and saves at least `minCost`.        |
+| `compactionModel` |                                     | Model to suggest for compacting after the cache expires, or a list in order of preference (token-priced models for token-priced sessions, or `gitlab/duo-chat-*` models for banded Duo sessions). The plugin suggests the first one that fits the context and saves at least `minCost`. |
 | `ttl`             |                                     | Cache lifetime, such as `"1h"`, or an object that maps model patterns to lifetimes. Overrides the model and provider `cache.ttl` without changing requests. See [Cache indicator](#cache-indicator). |
 | `contextCeiling`  | Where a higher price starts, if any | Context size for the cost tip. Setting it overrides the pricing tier but does not change OpenCode's compaction threshold.                                                                            |
 | `contextRatio`    | `0.8`                               | Share of the relevant threshold at which the compaction or cost tip appears.                                                                                                                         |
 | `minTokens`       | `50000`                             | Smallest context that a model-switch tip or an expiry message covers.                                                                                                                                |
-| `minCost`         | `0.1`                               | Smallest cost or cost difference, in USD, that a model-switch tip or an expiry message covers.                                                                                                       |
+| `minCost`         | `0.1`                               | Smallest cost or cost difference (in USD, or in GitLab Credits for banded Duo sessions) that a model-switch tip or an expiry message covers.                                                         |
 | `largeOutput`     | `20000`                             | Estimated tokens in a tool result at which the large-output tip appears.                                                                                                                             |
+| `duoPricing`      | `"banded"`                          | GitLab Duo pricing model: `"banded"` for graduated token bands (cache reads netted out) or `"flat"` for legacy per-call rates.                                                                       |
 
 Costs come from the model prices OpenCode knows, including cache and long-context prices. Without
 them, the indicator and tips leave the amounts out.
