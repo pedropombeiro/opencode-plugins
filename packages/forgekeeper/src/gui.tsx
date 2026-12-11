@@ -24,7 +24,9 @@ import {
   clientID,
   createFeedbackLoader,
   createLiveStatus,
+  createProbeCooldown,
   loadFeedback,
+  probeForgekeeper,
   type ForgeRpcClient,
 } from './client-core';
 import {
@@ -138,7 +140,8 @@ interface ServerForge {
   readonly inboxErrors: Record<string, string | undefined>;
   client(): ServerRef['client'];
   rpc(): ForgeRpc;
-  isMissing(): boolean;
+  isSupported(): boolean;
+  setSupported(value: boolean): void;
   dispose(): void;
 }
 
@@ -158,6 +161,7 @@ export default Plugin.define({
     const [version, setVersion] = createSignal(0);
     const bump = () => setVersion((value) => value + 1);
     const servers = new Map<string, ServerForge>();
+    const probeCooldown = createProbeCooldown();
 
     function serverFor(ref: ServerRef): ServerForge {
       const existing = servers.get(ref.id);
@@ -167,6 +171,7 @@ export default Plugin.define({
       const [inboxes, setInboxes] = createStore<Record<string, InboxState>>({});
       const [inboxErrors, setInboxErrors] = createStore<Record<string, string | undefined>>({});
       const optional = !ref.builtin;
+      let supported = ref.builtin;
       const liveClient = () => ctx.servers.get(ref.id)?.client ?? ref.client;
       const rpc = () => toForgeRpc(liveClient());
       const feedback = createFeedbackLoader({
@@ -195,13 +200,20 @@ export default Plugin.define({
         inboxErrors,
         client: liveClient,
         rpc,
-        isMissing: () => {
+        isSupported: () => {
           version();
-          if (ref.builtin) return false;
+          if (ref.builtin) return true;
 
-          return Boolean(connection.client?.missing() || feedback.missing());
+          return supported && !connection.client?.missing() && !feedback.missing();
+        },
+        setSupported: (next: boolean) => {
+          if (supported === next) return;
+
+          supported = next;
+          bump();
         },
         dispose: () => {
+          supported = false;
           feedback.invalidate();
           connection.dispose();
         },
@@ -264,7 +276,7 @@ export default Plugin.define({
         const place = { directory, key: sessionID };
 
         entry.connection.show(place);
-        void entry.feedback.reload(directory);
+        if (entry.isSupported()) void entry.feedback.reload(directory);
         onCleanup(() => entry.connection.hide(place));
       },
     );
@@ -492,9 +504,9 @@ export default Plugin.define({
       if (active) {
         const activeServer = ctx.servers.get(active.server.id) ?? active.server;
 
-        return serverFor(activeServer).isMissing()
-          ? undefined
-          : { server: activeServer, directory: directory ?? directoryOf(active) };
+        return serverFor(activeServer).isSupported()
+          ? { server: activeServer, directory: directory ?? directoryOf(active) }
+          : undefined;
       }
 
       for (const tab of ctx.tabs.list()) {
@@ -505,7 +517,7 @@ export default Plugin.define({
 
         const tabServer = ctx.servers.get(tabSession.server.id) ?? tabSession.server;
 
-        if (!serverFor(tabServer).isMissing()) {
+        if (serverFor(tabServer).isSupported()) {
           return { server: tabServer, directory: directory ?? tabDir };
         }
       }
@@ -518,12 +530,12 @@ export default Plugin.define({
 
       if (!target) {
         const active = current();
+        const unsupportedActive = active && !serverFor(active.server).isSupported();
 
         ctx.toast.show({
-          title:
-            active && serverFor(active.server).isMissing()
-              ? `Forgekeeper is not installed on ${active.server.name}.`
-              : 'Open a project session to run /forge-cleanup.',
+          title: unsupportedActive
+            ? `Forgekeeper is not installed on ${active.server.name}.`
+            : 'Open a project session to run /forge-cleanup.',
         });
         return;
       }
@@ -542,7 +554,7 @@ export default Plugin.define({
     function pill(session: MountedSession): ComposerPillView | undefined {
       const entry = serverFor(session.server);
 
-      if (entry.isMissing()) return undefined;
+      if (!entry.isSupported()) return undefined;
 
       const place = placeOf(session);
 
@@ -569,7 +581,7 @@ export default Plugin.define({
       at: 'session.header',
       render: (input) => {
         const ready = () => {
-          if (serverFor(input.session.server).isMissing()) return undefined;
+          if (!serverFor(input.session.server).isSupported()) return undefined;
 
           const place = placeOf(input.session);
 
@@ -777,7 +789,7 @@ export default Plugin.define({
             </div>
           </header>
           <Show
-            when={!entry().isMissing()}
+            when={entry().isSupported()}
             fallback={<div class="fk-muted">Forgekeeper is not installed on {server().name}.</div>}
           >
             <Show
@@ -957,7 +969,7 @@ export default Plugin.define({
         <div class="forgekeeper-panel">
           <header>
             <h2>Review updates{state().paused ? ' (monitoring paused)' : ''}</h2>
-            <Show when={!entry().isMissing()}>
+            <Show when={entry().isSupported()}>
               <ui.Button
                 size="small"
                 disabled={!items().some((item) => !item.read)}
@@ -1015,7 +1027,7 @@ export default Plugin.define({
             </Show>
           </header>
           <Show
-            when={!entry().isMissing()}
+            when={entry().isSupported()}
             fallback={<div class="fk-muted">Forgekeeper is not installed on {server().name}.</div>}
           >
             <Show when={entry().inboxErrors[directory()]}>
@@ -1458,7 +1470,7 @@ export default Plugin.define({
     const currentAvailable = () => {
       const session = current();
 
-      return Boolean(session && !serverFor(session.server).isMissing());
+      return Boolean(session && serverFor(session.server).isSupported());
     };
 
     ctx.add(Command, (): Command => ({
@@ -1527,9 +1539,9 @@ export default Plugin.define({
 
         if (requests.length === 0) {
           ctx.toast.show({
-            title: entry.isMissing()
-              ? `Forgekeeper is not installed on ${session.server.name}.`
-              : `No ${requestNoun(sessionForge(session.server, place))} for this session`,
+            title: entry.isSupported()
+              ? `No ${requestNoun(sessionForge(session.server, place))} for this session`
+              : `Forgekeeper is not installed on ${session.server.name}.`,
           });
           return;
         }
@@ -1559,94 +1571,154 @@ export default Plugin.define({
       run: () => openCleanup(),
     }));
 
+    function wireServer(
+      serverID: string,
+      entry: ServerForge,
+      serverClient: ServerRef['client'],
+      currentRpc: ForgeRpc,
+    ): () => void {
+      entry.setSupported(true);
+      entry.feedback.invalidate();
+      entry.connection.connect(currentRpc);
+      void entry.feedback.refresh();
+      const active = current();
+
+      if (active && active.server.id === serverID) {
+        const directory = directoryOf(active);
+
+        if (!entry.feedback.has(directory)) void entry.feedback.reload(directory);
+      }
+
+      const stops = [
+        currentRpc.events.on('sessionsCleanedUp', (event) => {
+          const { sessionIDs, archive } = event.data as EventData<'sessionsCleanedUp'>;
+
+          closeCleanedTabs(serverID, sessionIDs);
+          if (archive) {
+            for (const sessionID of sessionIDs) {
+              void serverClient.session.update({ sessionID, archived: true }).catch(() => {});
+            }
+          }
+        }),
+        currentRpc.events.on('feedbackChanged', (event) => {
+          const { directory } = event.data as EventData<'feedbackChanged'>;
+
+          if (entry.feedback.has(directory)) void entry.feedback.reload(directory);
+        }),
+        currentRpc.events.on('notice', (event) => {
+          const notice = event.data as EventData<'notice'>;
+
+          showNotice(notice, {
+            hasShown: (sessionID) =>
+              !!entry.connection.client?.hasShown(sessionID) ||
+              (!!event.location?.directory && entry.feedback.has(event.location.directory)),
+            openTab: (sessionID) => {
+              ctx.tabs.open({ server: serverID, id: sessionID });
+            },
+            toast: ({ title, message, variant }) => {
+              const sessionID = notice.sessionID;
+
+              ctx.toast.show({
+                title: title ?? message,
+                ...(title ? { description: message } : {}),
+                variant: variant === 'error' ? 'error' : 'default',
+                ...(sessionID
+                  ? {
+                      actions: [
+                        {
+                          label: 'Open session',
+                          run: () =>
+                            ctx.tabs.open({ server: serverID, id: sessionID }, { focus: true }),
+                        },
+                      ],
+                    }
+                  : {}),
+              });
+              void ctx.attention.notify({
+                title: title ?? 'Forgekeeper',
+                message,
+                variant: variant === 'error' ? 'error' : 'default',
+                ...(sessionID ? { session: { server: serverID, id: sessionID } } : {}),
+                id: `forgekeeper:${serverID}:${sessionID ?? ''}:${title ?? ''}:${message}`,
+              });
+            },
+          });
+        }),
+      ];
+
+      return () => {
+        for (const stop of stops) stop();
+        entry.feedback.invalidate();
+        entry.connection.dispose();
+      };
+    }
+
     createMemo(
       mapArray(
         () => ctx.servers.list(),
         (serverID) => {
+          let lastClient: ServerRef['client'] | undefined;
+
           createKeyed(
-            () => ctx.servers.get(serverID)?.client,
-            (serverClient) => {
+            () => {
+              const ref = ctx.servers.get(serverID);
+
+              if (!ref || ref.compatible === false) return undefined;
+              if (!ref.builtin && ref.connected === false) return undefined;
+
+              return { client: ref.client, builtin: ref.builtin };
+            },
+            ({ client: serverClient, builtin }) => {
               const ref = ctx.servers.get(serverID);
 
               if (!ref) return;
 
+              if (serverClient !== lastClient) {
+                lastClient = serverClient;
+                probeCooldown.reset(serverID);
+              }
+
               const entry = serverFor(ref);
               const currentRpc = toForgeRpc(serverClient);
 
-              entry.feedback.invalidate();
-              entry.connection.connect(currentRpc);
-              void entry.feedback.refresh();
-              const stops = [
-                currentRpc.events.on('sessionsCleanedUp', (event) => {
-                  const { sessionIDs, archive } = event.data as EventData<'sessionsCleanedUp'>;
+              if (builtin) {
+                onCleanup(wireServer(serverID, entry, serverClient, currentRpc));
+                return;
+              }
 
-                  closeCleanedTabs(serverID, sessionIDs);
-                  if (archive) {
-                    for (const sessionID of sessionIDs) {
-                      void serverClient.session
-                        .update({ sessionID, archived: true })
-                        .catch(() => {});
-                    }
-                  }
-                }),
-                currentRpc.events.on('feedbackChanged', (event) => {
-                  const { directory } = event.data as EventData<'feedbackChanged'>;
+              if (!probeCooldown.canProbe(serverID)) return;
 
-                  if (entry.feedback.has(directory)) void entry.feedback.reload(directory);
-                }),
-                currentRpc.events.on('notice', (event) => {
-                  const notice = event.data as EventData<'notice'>;
-
-                  showNotice(notice, {
-                    hasShown: (sessionID) =>
-                      !!entry.connection.client?.hasShown(sessionID) ||
-                      (!!event.location?.directory && entry.feedback.has(event.location.directory)),
-                    openTab: (sessionID) => {
-                      ctx.tabs.open({ server: serverID, id: sessionID });
-                    },
-                    toast: ({ title, message, variant }) => {
-                      const sessionID = notice.sessionID;
-
-                      ctx.toast.show({
-                        title: title ?? message,
-                        ...(title ? { description: message } : {}),
-                        variant: variant === 'error' ? 'error' : 'default',
-                        ...(sessionID
-                          ? {
-                              actions: [
-                                {
-                                  label: 'Open session',
-                                  run: () =>
-                                    ctx.tabs.open(
-                                      { server: serverID, id: sessionID },
-                                      { focus: true },
-                                    ),
-                                },
-                              ],
-                            }
-                          : {}),
-                      });
-                      void ctx.attention.notify({
-                        title: title ?? 'Forgekeeper',
-                        message,
-                        variant: variant === 'error' ? 'error' : 'default',
-                        ...(sessionID ? { session: { server: serverID, id: sessionID } } : {}),
-                        id: `forgekeeper:${serverID}:${sessionID ?? ''}:${title ?? ''}:${message}`,
-                      });
-                    },
-                  });
-                }),
-              ];
+              const controller = new AbortController();
+              let stopWired: (() => void) | undefined;
 
               onCleanup(() => {
-                for (const stop of stops) stop();
-                entry.feedback.invalidate();
-                entry.connection.dispose();
+                controller.abort();
+                stopWired?.();
+                stopWired = undefined;
+                entry.setSupported(false);
               });
+
+              void probeForgekeeper(currentRpc, { signal: controller.signal }).then((present) => {
+                if (controller.signal.aborted) return;
+
+                if (!present) {
+                  probeCooldown.record(serverID);
+                  entry.setSupported(false);
+                  return;
+                }
+
+                probeCooldown.reset(serverID);
+                stopWired = wireServer(serverID, entry, serverClient, currentRpc);
+              });
+            },
+            {
+              equals: (previous, next) =>
+                previous.client === next.client && previous.builtin === next.builtin,
             },
           );
 
           onCleanup(() => {
+            probeCooldown.reset(serverID);
             const entry = servers.get(serverID);
 
             if (!entry) return;
@@ -1659,6 +1731,7 @@ export default Plugin.define({
     );
 
     return () => {
+      probeCooldown.clear();
       for (const entry of servers.values()) entry.dispose();
       servers.clear();
     };
