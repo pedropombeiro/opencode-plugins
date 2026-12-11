@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.14.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.13.1...opencode-forgekeeper-6.14.0) (2026-12-11)
+
+
+### Features
+
+* **forgekeeper:** probe and gate remote servers in OpenCode Desktop ([#378](https://github.com/pedropombeiro/opencode-plugins/issues/378)) ([3c56195](https://github.com/pedropombeiro/opencode-plugins/commit/3c561955ab6d1290cc5cba0a00ef3ed59eaa03e0))
+
 ## [6.13.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.13.0...opencode-forgekeeper-6.13.1) (2026-12-10)
 
 
