@@ -61,7 +61,7 @@ export const ForgeSessionRpc = {
       output: { type: 'object', title: 'MonitoringStatus' },
     },
     feedback: {
-      input: { type: 'object', additionalProperties: false },
+      input: { type: 'object', properties: {}, additionalProperties: false },
       output: inboxState,
     },
     acknowledgeFeedback: {
@@ -155,7 +155,7 @@ export const ForgeSessionRpc = {
         required: ['clientID'],
         additionalProperties: false,
       },
-      output: { type: 'object', additionalProperties: false },
+      output: { type: 'object', properties: {}, additionalProperties: false },
     },
     // Looks the key up now and returns the result.
     refresh: {

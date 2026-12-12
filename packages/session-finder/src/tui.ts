@@ -14,9 +14,19 @@ import {
   type Alert,
 } from './present.ts';
 import { openRequested } from './route.ts';
-import { SessionSearchRpc, type OpenRequest, type SearchRequest } from './rpc.ts';
+import { SessionSearchRpc, type OpenRequest, type Output, type SearchRequest } from './rpc.ts';
 
 const SEARCH_TIMEOUT_MS = 120_000;
+
+type Assert<T extends true> = T;
+
+// The declared search output schema and the db Result must stay the same
+// shape: handlers type their return against the schema, and the TUI reads
+// rpc responses through a cast to db's Result. If either side drifts, this
+// alias stops compiling.
+export type SchemaResultWeld = Assert<
+  Result extends Output<'search'> ? (Output<'search'> extends Result ? true : never) : never
+>;
 
 export default {
   id: 'opencode-session-finder',

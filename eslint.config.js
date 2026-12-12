@@ -7,6 +7,29 @@ import unicornPlugin from 'eslint-plugin-unicorn';
 import importX from 'eslint-plugin-import-x';
 import { paddingLineAfterSinglelineIfReturn } from './eslint/padding-line-after-singleline-if-return.js';
 
+const noNegatedTernarySelectors = [
+  {
+    selector: 'ConditionalExpression[test.type="UnaryExpression"][test.operator="!"]',
+    message: 'Avoid negated ternary conditions; flip the condition and swap the branches.',
+  },
+  {
+    selector: 'ConditionalExpression[test.type="BinaryExpression"][test.operator=/^!==?$/]',
+    message: 'Avoid negated ternary conditions; flip the condition and swap the branches.',
+  },
+];
+
+// RPC and tool schemas live as object literals keyed `input`/`output`. One
+// without `properties` admits any object (or, with additionalProperties,
+// only an empty one) and hides the real payload shape, which is how a bare
+// `output: { type: 'object' }` shipped on the session-finder search method.
+// Schemas with a `title` are exempt: forgekeeper maps titled schemas onto TS
+// types through FromSchema's deserialize option. An intentional empty
+// payload declares `properties: {}` explicitly.
+const schemaShapeSelectors = ['input', 'output'].map((key) => ({
+  selector: `ObjectExpression > Property[key.name = '${key}'] > ObjectExpression:not(:has(Property[key.name = 'properties'])):not(:has(Property[key.name = 'title']))`,
+  message: `The ${key} schema must declare its properties; write the real fields, or properties: {} for an intentional empty payload.`,
+}));
+
 export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
@@ -97,17 +120,18 @@ export default tseslint.config(
           message: 'Use exec from packages/_shared/ instead of Bun.$.',
         },
       ],
-      'no-restricted-syntax': [
-        'error',
-        {
-          selector: 'ConditionalExpression[test.type="UnaryExpression"][test.operator="!"]',
-          message: 'Avoid negated ternary conditions; flip the condition and swap the branches.',
-        },
-        {
-          selector: 'ConditionalExpression[test.type="BinaryExpression"][test.operator=/^!==?$/]',
-          message: 'Avoid negated ternary conditions; flip the condition and swap the branches.',
-        },
-      ],
+      'no-restricted-syntax': ['error', ...noNegatedTernarySelectors],
+    },
+  },
+  {
+    // Scoped to package sources: build configs use `output:` for non-schema
+    // objects, such as vite's rollup output options. Test fixtures stub the
+    // rpc and tool maps with inline objects that are not contracts, so test
+    // files stay exempt.
+    files: ['packages/*/src/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}'],
+    rules: {
+      'no-restricted-syntax': ['error', ...noNegatedTernarySelectors, ...schemaShapeSelectors],
     },
   },
   {

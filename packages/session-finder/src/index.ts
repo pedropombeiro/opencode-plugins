@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { rejectReason, type SessionRef } from './match.ts';
 import { reply, waitForReply } from './pending.ts';
 import { LIMIT } from './present.ts';
-import { SessionSearchRpc, type OpenAction, type SearchRequest } from './rpc.ts';
+import { SessionSearchRpc, implement, type OpenAction } from './rpc.ts';
 import { runSearch } from './run.ts';
 import {
   OPEN_DESCRIPTION,
@@ -50,31 +50,31 @@ export default {
     const get = ctx.session.get as unknown as SessionGet;
     const database = databaseOption(ctx.options);
 
-    const rpc = await ctx.rpc.register(SessionSearchRpc, {
-      handled: async (input) => {
-        const { requestID, action } = input as { requestID: string; action: OpenAction };
+    const rpc = await ctx.rpc.register(
+      SessionSearchRpc,
+      implement({
+        handled: async (input) => {
+          reply(input.requestID, input.action);
+          return {};
+        },
+        search: async (input, context) => {
+          const result = await runSearch(
+            {
+              query: input.query,
+              database,
+              limit: input.limit ?? LIMIT,
+              excerpts: 1,
+              currentSessionID: input.sessionID,
+              cwd: input.directory ?? ctx.location.directory,
+              titles: input.titles ?? false,
+            },
+            context?.signal,
+          );
 
-        reply(requestID, action);
-        return {};
-      },
-      search: async (input, { signal }) => {
-        const request = input as SearchRequest;
-        const result = await runSearch(
-          {
-            query: request.query,
-            database,
-            limit: request.limit ?? LIMIT,
-            excerpts: 1,
-            currentSessionID: request.sessionID,
-            cwd: request.directory ?? ctx.location.directory,
-            titles: request.titles ?? false,
-          },
-          signal,
-        );
-
-        return result;
-      },
-    });
+          return result;
+        },
+      }),
+    );
 
     const tools = await ctx.tool.transform((editor) => {
       editor.add({
