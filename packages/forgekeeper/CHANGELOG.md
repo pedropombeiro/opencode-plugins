@@ -1,5 +1,20 @@
 # Changelog
 
+## [6.15.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.14.0...opencode-forgekeeper-6.15.0) (2026-12-12)
+
+
+### Features
+
+* **forgekeeper:** add server-side /forge-prune command ([#399](https://github.com/pedropombeiro/opencode-plugins/issues/399)) ([685c2bb](https://github.com/pedropombeiro/opencode-plugins/commit/685c2bb756db746ff3a3aebf82cd1a3639c27e05))
+* **forgekeeper:** show status pill and footer for issue-only sessions ([#389](https://github.com/pedropombeiro/opencode-plugins/issues/389)) ([01d23ec](https://github.com/pedropombeiro/opencode-plugins/commit/01d23ec9bab376e16e319691b485f63d48762aae))
+
+
+### Bug Fixes
+
+* **forgekeeper:** preserve issue status on transient lookup errors ([#400](https://github.com/pedropombeiro/opencode-plugins/issues/400)) ([ac87690](https://github.com/pedropombeiro/opencode-plugins/commit/ac8769095525867780623de7693bdb7313513a14))
+* **forgekeeper:** refresh and retire closed issues in mixed and idle sessions ([#398](https://github.com/pedropombeiro/opencode-plugins/issues/398)) ([3516642](https://github.com/pedropombeiro/opencode-plugins/commit/35166428a40c6c8c0db2d385596fd862770ddb8b))
+* **forgekeeper:** retry cold remote locations after desktop probe succeeds ([#380](https://github.com/pedropombeiro/opencode-plugins/issues/380)) ([923ad1e](https://github.com/pedropombeiro/opencode-plugins/commit/923ad1e3664781ba30ea79ce52fc58a1cbe9eab0))
+
 ## [6.14.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.13.1...opencode-forgekeeper-6.14.0) (2026-12-11)
 
 
