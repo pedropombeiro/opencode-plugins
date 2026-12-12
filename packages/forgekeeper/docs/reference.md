@@ -125,9 +125,10 @@ change the current targets with `operation`:
 
 The server normalizes and deduplicates the URLs, which can come from different projects.
 
-Operation `prune` takes no URLs. The server looks up each target's PR/MR or issue state,
-removes the targets that merged or closed, and keeps and reports the targets it could not
-check. Removed targets move to the front of a retired list instead of disappearing, so the
+Operation `prune` takes no URLs. You can also run `/forge-prune` directly without a model call
+from any OpenCode client, including the web and mobile apps. The server looks up each target's
+PR/MR or issue state, removes the targets that merged or closed, and keeps and reports the
+targets it could not check. Removed targets move to the front of a retired list instead of disappearing, so the
 most recently closed references stay visible when older ones collapse into `+N`. Their
 references stay in the title prefix under the retired mark `✓` after the active ones and
 their `○` mark, such as `[○ !101, ✓ !456, !789]`. Setting a retired URL as a target again
@@ -294,15 +295,16 @@ when a remote server restarts, re-authenticates, or reconnects. It uses OpenCode
 experimental GUI plugin API, which may change between releases. Settings > Extensions >
 Plugins can turn it off without affecting the server part.
 
-### Web app
+### Web and mobile apps
 
-The OpenCode web app runs no terminal or desktop plugin parts, so it has no footer, panels,
-toasts, or `/forge-status`, `/forge-open`, `/forge-feedback`, and `/forge-cleanup`. Monitoring
-doesn't depend on them: the server watches
+The OpenCode web and mobile apps run no terminal or desktop plugin parts, so they have no
+footer, panels, toasts, or `/forge-status`, `/forge-open`, `/forge-feedback`, and
+`/forge-cleanup`. The server-side `/forge-detach` and `/forge-prune` commands work there without
+a model call. Monitoring doesn't depend on client parts: the server watches
 [discovered sessions](#which-sessions-the-server-watches) without a client. To see updates in the
-web app, set `delivery.reviews` and
+web or mobile app, set `delivery.reviews` and
 `delivery.lifecycle` to `summary`. With `passive`, ask the assistant which tracked requests
-have unread feedback. The web app doesn't show an unsolicited notice.
+have unread feedback. These apps don't show unsolicited plugin notices.
 
 The server caches each session's status and polls every 2 minutes while a CLI shows an open
 PR/MR, or every 30 seconds while an automated review runs or new review feedback waits for
@@ -1552,7 +1554,7 @@ If you set options for `opencode-forgekeeper` 2.x, also see
 
 - `src/index.ts` wires the server: the forge catalogs from the options, with a shared
   concurrency limit for status, and title lookups.
-- `src/server.ts` registers the tool, `/forge-detach`, the agent guidance, title
+- `src/server.ts` registers the tool, `/forge-detach`, `/forge-prune`, the agent guidance, title
   reconciliation, and the RPC.
 - `src/status-server.ts` connects the status service to sessions, storage, notifications,
   and RPC events. `src/status-service.ts` holds the leases and decides which keys poll.

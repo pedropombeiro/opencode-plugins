@@ -26,6 +26,7 @@ import {
   projectA,
   projectB,
   ProviderMessage,
+  quiet,
   settle,
   StatusForge,
   textOf,
@@ -335,10 +336,10 @@ describe('PR/MR status lifecycle', () => {
     await app.cleanup();
   });
 
-  test('registers forge-detach and removes or clears session targets', async () => {
+  test('registers forge-detach and forge-prune and updates session targets without a model call', async () => {
     const off = await harness();
 
-    expect(off.commandNames()).toEqual(['forge-detach']);
+    expect(off.commandNames()).toEqual(['forge-detach', 'forge-prune']);
     const first = 'https://gitlab.com/group/project/-/merge_requests/1';
     const second = 'https://gitlab.com/group/project/-/merge_requests/2';
 
@@ -348,11 +349,34 @@ describe('PR/MR status lifecycle', () => {
     expect(off.entries()['forgekeeper-session-target']).not.toContain(first);
     expect(await off.runCommand('forge-detach')).toEqual([]);
     expect(off.entries()['forgekeeper-session-target']).toBe('Current session target: none.');
+    await expect(off.runCommand('forge-prune')).rejects.toThrow('forge access');
     await off.cleanup();
-    const { app } = await watchedFeedback();
 
-    expect(app.commandNames()).toEqual(['forge-detach']);
-    await app.cleanup();
+    const forge = new StatusForge('github');
+    const ghIssue = 'https://github.com/owner/repo/issues/10';
+    const ghPr = 'https://github.com/owner/repo/pull/11';
+
+    forge.issues.set('owner/repo#10', { forge: 'github', open: false, url: ghIssue });
+    forge.setPR('owner/repo', '11', { state: 'opened' });
+    const app = await harness({ status: forge, pluginOptions: quiet });
+
+    try {
+      expect(app.commandNames()).toEqual(['forge-detach', 'forge-prune']);
+      await app.set({ targets: [ghIssue, ghPr] });
+      await expect(app.runCommand('forge-prune', ghIssue)).rejects.toThrow(
+        '/forge-prune takes no arguments.',
+      );
+      expect(await app.runCommand('forge-prune')).toEqual([]);
+      expect(await app.target('one')).toMatchObject({ url: ghPr });
+      expect(app.sessions.get('one')?.title).toBe('[○ #11, ✓ #10] Review changes');
+      expect(app.notices()).toContainEqual({
+        sessionID: 'one',
+        variant: 'info',
+        message: expect.stringContaining(`Removed merged or closed targets: ${ghIssue}`),
+      });
+    } finally {
+      await app.cleanup();
+    }
   });
 
   test('delivers pending feedback at startup when automation recovery fails', async () => {
