@@ -738,6 +738,27 @@ describe('cleanupCandidates & cleanupSessions', () => {
       },
     });
     expect(retiredClosedIssue.issueStates).toBeUndefined();
+
+    const openIssueWithStatus = await resolveLookupCleanupReady(
+      { kind: 'none', reason: 'The session target is not an MR' },
+      [{ url: glIssueUrl('11') }, { url: glIssueUrl('12') }, { url: ghIssueUrl('13') }],
+      async (ref) => {
+        if (ref.forge === 'github') return makeGhIssue(ref.iid, true);
+        if (ref.iid === '11') return { ...makeGlIssue(true), status: ' In dev ' };
+
+        return { ...makeGlIssue(true), status: '   ' };
+      },
+    );
+
+    expect(openIssueWithStatus.lookup).toEqual({
+      kind: 'none',
+      reason: 'The session target is not an MR',
+      issues: [
+        { url: glIssueUrl('11'), open: true, status: 'In dev' },
+        { url: glIssueUrl('12'), open: true },
+        { url: ghIssueUrl('13'), open: true },
+      ],
+    });
   });
 
   test('pruneForeignInboxSession prunes only when foreign instance is not active', async () => {

@@ -21,9 +21,10 @@ import {
   requestNoun,
   requestPlural,
   sharedForge,
+  shortReference,
   traitsOf,
 } from './forges';
-import { snapshotForge, type Snapshot } from './store';
+import { snapshotForge, type IssueTargetStatus, type Snapshot } from './store';
 
 export type { MergeNextStep, Tone };
 export type Segment = Indicator;
@@ -182,14 +183,61 @@ function targetsSummary(requests: ReviewRequest[]): Segment[] {
   return segments;
 }
 
+export function issueState(issue: IssueTargetStatus): { text: string; tone: Tone } {
+  if (issue.open === false) return { text: 'closed', tone: 'success' };
+  if (issue.open === true) return { text: issue.status?.trim() || 'open', tone: 'muted' };
+
+  return { text: 'unavailable', tone: 'warning' };
+}
+
+const issueLink = (issue: IssueTargetStatus): Segment => ({
+  text: shortReference(issue.url) ?? 'issue',
+  tone: 'muted',
+  url: issue.url,
+  essential: true,
+});
+
+function issueSegments(issues: readonly IssueTargetStatus[]): Segment[] {
+  if (issues.length === 1) {
+    const [issue] = issues;
+    const state = issueState(issue);
+
+    return [issueLink(issue), { text: state.text, tone: state.tone, essential: true }];
+  }
+
+  const segments: Segment[] = [{ text: `${issues.length} issues`, tone: 'muted', essential: true }];
+  const open = issues.filter((issue) => issue.open === true).length;
+  const closed = issues.filter((issue) => issue.open === false).length;
+  const unavailable = issues.length - open - closed;
+
+  if (open) segments.push({ text: `${open} open`, tone: 'muted' });
+  if (closed) {
+    segments.push({
+      text: `${closed} closed`,
+      tone: open === 0 && unavailable === 0 ? 'success' : 'muted',
+    });
+  }
+
+  if (unavailable) {
+    segments.push({ text: `${unavailable} unavailable`, tone: 'warning', essential: true });
+  }
+
+  return segments;
+}
+
 export function footerSegments(snapshot: Snapshot, defaultForge?: ForgeKind): Segment[] {
   const { lookup, error } = snapshot;
   const stale: Segment[] = error ? [{ text: 'stale', tone: 'warning', essential: true }] : [];
 
-  // Without a PR/MR to show, only explicit PR/MR targets warn. A failed
-  // branch lookup, such as in a new session, may concern no PR/MR at all;
-  // /forge-status still explains it.
+  // Without a PR/MR to show, issue-only sessions show their tracked issues, and
+  // only explicit PR/MR targets warn on failure. A failed branch lookup, such
+  // as in a new session, may concern no PR/MR at all; /forge-status still
+  // explains it.
   if (!lookup || lookup.kind === 'none' || lookup.requests.length === 0) {
+    if (lookup?.kind === 'none' && lookup.issues?.length) {
+      return [...issueSegments(lookup.issues), ...stale];
+    }
+
     const noun = requestNoun(snapshotForge(snapshot, defaultForge));
 
     return snapshot.targeted && (error || lookup?.explicitTarget)
@@ -370,10 +418,17 @@ export function detailsMessage(
     lines.push(error ? `Could not look up the ${noun}.` : 'No data yet.');
   } else if (lookup.kind === 'none') {
     if (lookup.issues?.length) {
-      for (const { url, open, retired } of lookup.issues) {
+      for (const { url, open, status, retired } of lookup.issues) {
         let state = 'unavailable';
 
-        if (open !== undefined) state = open ? 'open' : 'closed';
+        if (open === true) {
+          const detail = status?.trim();
+
+          state = detail ? `open (${detail})` : 'open';
+        } else if (open === false) {
+          state = 'closed';
+        }
+
         lines.push(`Issue ${state}${retired ? ' (retired target)' : ''}: ${url}`);
       }
     } else {

@@ -200,14 +200,21 @@ Forgekeeper uses these patterns to infer a related issue from a targeted PR/MR's
 
 ## Status footer
 
-The server looks up only the session's explicit PR/MR targets. It ignores references in
-the title and the checked-out branch. Issue-only sessions and the home screen show no
-PR/MR status.
+The server looks up only the session's explicit targets. It ignores references in the title and
+the checked-out branch. The home screen shows no PR/MR or issue status.
 
-Without a PR/MR to show, the footer stays empty, even when a lookup fails, such as in a new
-session before the server answers. It shows `PR/MR status unavailable` only when none of
-the session's explicit PR/MR targets can be looked up or found. `/forge-status` explains
+Without a PR/MR or issue target to show, the footer stays empty, even when a lookup fails, such
+as in a new session before the server answers. It shows `PR/MR status unavailable` only when
+none of the session's explicit PR/MR targets can be looked up or found. `/forge-status` explains
 why.
+
+For an issue-only session, the footer shows each tracked issue's reference and state:
+
+- One issue shows `#42 · In dev` on GitLab when a workflow status is set, `#42 · open` when
+  open without a workflow status (including GitHub), `#42 · closed` when closed, or
+  `#42 · unavailable` when the lookup fails. Click the issue reference to open it in the
+  browser, or click the state to open the status dialog.
+- Several issues show counts, such as `2 issues · 1 open · 1 closed`.
 
 The server runs at most four `glab` or `gh` commands at once for status and review
 feedback, across all sessions. When some target lookups fail, the footer shows the others
@@ -263,9 +270,10 @@ a confirmed closed issue even if the server did not see it open.
 
 OpenCode Desktop loads Forgekeeper's desktop part, so it matches the terminal UI:
 
-- A pill above the composer shows the footer's indicators and the session's update count.
-  Its menu opens the PR/MR and pipeline links, the status panel, the inbox panel, and
-  **Clean up session** when all tracked PRs/MRs have merged or tracked issues have closed.
+- A pill above the composer shows the footer's indicators (for PR/MR or issue-only sessions)
+  and the session's update count. Its menu opens the PR/MR, pipeline, or issue links, the
+  status panel, the inbox panel, and **Clean up session** when all tracked PRs/MRs have merged
+  or tracked issues have closed.
 - `/forge-status` opens a side panel with the status dialog's details, a refresh action, and
   a **Clean up session** action when the session is eligible.
 - `/forge-feedback` opens a side panel with the active session's updates. Each update offers its

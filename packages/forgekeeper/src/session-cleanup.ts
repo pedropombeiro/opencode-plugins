@@ -1382,8 +1382,14 @@ async function lookupIssues(
       const issue = await Promise.resolve()
         .then(() => load(ref))
         .catch(() => undefined);
+      const status = issue?.forge === 'gitlab' ? issue.status?.trim() || undefined : undefined;
 
-      return { url, ...(issue ? { open: issue.open } : {}), ...(retired ? { retired } : {}) };
+      return {
+        url,
+        ...(issue ? { open: issue.open } : {}),
+        ...(status ? { status } : {}),
+        ...(retired ? { retired } : {}),
+      };
     }),
   );
 }

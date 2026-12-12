@@ -10,6 +10,7 @@ export interface CleanupReady {
 export interface IssueTargetStatus {
   url: string;
   open?: boolean;
+  status?: string;
   retired?: boolean;
 }
 

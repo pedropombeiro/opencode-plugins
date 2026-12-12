@@ -613,4 +613,93 @@ describe('responsiveFooterSegments', () => {
     ]);
     expect(fit(35)).toEqual(['!4281', 'CI ✓', '2 threads']);
   });
+
+  test('renders issue-only sessions in footerSegments, responsiveFooterSegments, and detailsMessage', () => {
+    const glUrl = 'https://gitlab.com/group/project/-/issues/42';
+    const ghUrl = 'https://github.com/owner/repo/issues/7';
+    const issueSnapshot = (
+      issues: NonNullable<Extract<Snapshot['lookup'], { kind: 'none' }>['issues']>,
+      extra: Partial<Snapshot> = {},
+    ): Snapshot => ({
+      loading: false,
+      lookup: { kind: 'none', reason: 'The session target is not an MR', issues },
+      ...extra,
+    });
+
+    const openGl = issueSnapshot([{ url: glUrl, open: true, status: 'In dev' }]);
+
+    expect(footerSegments(openGl)).toEqual([
+      { text: '#42', tone: 'muted', url: glUrl, essential: true },
+      { text: 'In dev', tone: 'muted', essential: true },
+    ]);
+    expect(detailsMessage(openGl)).toContain(`Issue open (In dev): ${glUrl}`);
+
+    const blankStatus = issueSnapshot([{ url: glUrl, open: true, status: '   ' }]);
+
+    expect(text(blankStatus)).toBe('#42 · open');
+    expect(detailsMessage(blankStatus)).toContain(`Issue open: ${glUrl}`);
+
+    expect(footerSegments(issueSnapshot([{ url: ghUrl, open: true }]))).toEqual([
+      { text: '#7', tone: 'muted', url: ghUrl, essential: true },
+      { text: 'open', tone: 'muted', essential: true },
+    ]);
+
+    expect(footerSegments(issueSnapshot([{ url: glUrl, open: false }]))).toEqual([
+      { text: '#42', tone: 'muted', url: glUrl, essential: true },
+      { text: 'closed', tone: 'success', essential: true },
+    ]);
+
+    expect(footerSegments(issueSnapshot([{ url: glUrl }]))).toEqual([
+      { text: '#42', tone: 'muted', url: glUrl, essential: true },
+      { text: 'unavailable', tone: 'warning', essential: true },
+    ]);
+
+    expect(
+      footerSegments(issueSnapshot([{ url: 'https://example.com/custom', open: true }])),
+    ).toEqual([
+      { text: 'issue', tone: 'muted', url: 'https://example.com/custom', essential: true },
+      { text: 'open', tone: 'muted', essential: true },
+    ]);
+
+    expect(
+      text(
+        issueSnapshot([{ url: glUrl, open: true, status: 'In dev' }], {
+          error: { kind: 'request', message: 'timeout', at: 0 },
+        }),
+      ),
+    ).toBe('#42 · In dev · stale');
+
+    const mixed = issueSnapshot([
+      { url: glUrl, open: true, status: 'In dev' },
+      { url: ghUrl, open: false },
+    ]);
+
+    expect(footerSegments(mixed)).toEqual([
+      { text: '2 issues', tone: 'muted', essential: true },
+      { text: '1 open', tone: 'muted' },
+      { text: '1 closed', tone: 'muted' },
+    ]);
+    expect(responsiveFooterSegments(mixed, 10).map((segment) => segment.text)).toEqual([
+      '2 issues',
+    ]);
+
+    const allClosed = issueSnapshot([
+      { url: glUrl, open: false },
+      { url: ghUrl, open: false },
+    ]);
+
+    expect(footerSegments(allClosed)).toEqual([
+      { text: '2 issues', tone: 'muted', essential: true },
+      { text: '2 closed', tone: 'success' },
+    ]);
+
+    const partialUnavailable = issueSnapshot([{ url: glUrl, open: true }, { url: ghUrl }]);
+
+    expect(footerSegments(partialUnavailable)).toEqual([
+      { text: '2 issues', tone: 'muted', essential: true },
+      { text: '1 open', tone: 'muted' },
+      { text: '1 unavailable', tone: 'warning', essential: true },
+    ]);
+    expect(responsiveFooterSegments(openGl, 5).map((segment) => segment.text)).toEqual(['#42']);
+  });
 });

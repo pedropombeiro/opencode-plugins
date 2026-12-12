@@ -1,9 +1,11 @@
 import type { ComposerPillTone, ComposerPillView } from '@opencode/plugin/gui';
 import type { ForgeKind } from './forge';
-import { requestNoun } from './forges';
-import { footerSegments, type Segment, type Tone } from './format';
+import { requestNoun, shortReference } from './forges';
+import { footerSegments, issueState, type Segment, type Tone } from './format';
 import { cleanupReadyOf } from './session-cleanup';
-import { snapshotForge, type Snapshot } from './store';
+import { snapshotForge, type IssueTargetStatus, type Snapshot } from './store';
+
+type PillRows = NonNullable<ComposerPillView['rows']>;
 
 export function statusPill(
   snapshot: Snapshot,
@@ -17,7 +19,11 @@ export function statusPill(
 
   if (!segments.length && !updates && !cleanupOnly) return undefined;
 
+  const issues = snapshot.lookup?.kind === 'none' ? snapshot.lookup.issues : undefined;
+  const issueOnly = !!issues?.length || (cleanupOnly && ready?.kind === 'closed-issues');
   const noun = requestNoun(snapshotForge(snapshot, defaultForge));
+  const title = issueOnly ? 'Issue status' : `${noun} status`;
+  const detailsLabel = issueOnly ? 'Show issue status' : `Show ${noun} status`;
   const firstStatus = segments.findIndex((segment) => !segment.essential || !segment.url);
   const referenceCount = firstStatus < 0 ? segments.length : Math.max(1, firstStatus);
   const pending =
@@ -28,6 +34,23 @@ export function statusPill(
     ...segments.map((segment) => segment.tone),
     ...(cleanupOnly ? (['success'] as const) : []),
   ];
+  const summaryRows: PillRows =
+    issues && issues.length > 1
+      ? multiIssueRows(issues, Boolean(snapshot.error), actions.external)
+      : segments.map((segment, index) => {
+          const tone = rowTone(segment.tone);
+
+          return {
+            id: `segment-${index}`,
+            label:
+              segment.text.startsWith('awaiting ') && pending?.length
+                ? `awaiting ${pending.map((username) => `@${username}`).join(', ')}`
+                : segment.text,
+            ...(segment.url ? { icon: 'outline-arrow-up-right' as const } : {}),
+            ...(tone ? { tone } : {}),
+            ...(segment.url ? { run: () => actions.external(segment.url!) } : {}),
+          };
+        });
 
   return {
     icon: 'review',
@@ -45,31 +68,12 @@ export function statusPill(
       .filter(Boolean)
       .join(' · '),
     tone: pillTone(tones),
-    title: `${noun} status`,
+    title,
     rows: [
-      ...segments.map((segment, index) => {
-        let tone: 'success' | 'warning' | 'danger' | undefined;
-
-        if (segment.tone === 'success' || segment.tone === 'warning') {
-          tone = segment.tone;
-        } else if (segment.tone === 'error') {
-          tone = 'danger';
-        }
-
-        return {
-          id: `segment-${index}`,
-          label:
-            segment.text.startsWith('awaiting ') && pending?.length
-              ? `awaiting ${pending.map((username) => `@${username}`).join(', ')}`
-              : segment.text,
-          ...(segment.url ? { icon: 'outline-arrow-up-right' as const } : {}),
-          ...(tone ? { tone } : {}),
-          ...(segment.url ? { run: () => actions.external(segment.url!) } : {}),
-        };
-      }),
+      ...summaryRows,
       {
         id: 'details',
-        label: `Show ${noun} status`,
+        label: detailsLabel,
         icon: 'status',
         run: actions.status,
       },
@@ -96,6 +100,36 @@ export function statusPill(
         : []),
     ],
   };
+}
+
+function rowTone(tone: Tone): 'success' | 'warning' | 'danger' | undefined {
+  if (tone === 'success' || tone === 'warning') return tone;
+  if (tone === 'error') return 'danger';
+
+  return undefined;
+}
+
+function multiIssueRows(
+  issues: readonly IssueTargetStatus[],
+  stale: boolean,
+  external: (url: string) => void,
+): PillRows {
+  return [
+    ...issues.map((issue, index) => {
+      const state = issueState(issue);
+      const tone = rowTone(state.tone);
+      const ref = shortReference(issue.url) ?? 'issue';
+
+      return {
+        id: `issue-${index}`,
+        label: `${ref} · ${state.text}`,
+        icon: 'outline-arrow-up-right' as const,
+        ...(tone ? { tone } : {}),
+        run: () => external(issue.url),
+      };
+    }),
+    ...(stale ? [{ id: 'stale', label: 'stale', tone: 'warning' as const }] : []),
+  ];
 }
 
 function priority(segment: Segment): number {
