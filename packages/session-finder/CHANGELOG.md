@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.3](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-session-finder-1.5.2...opencode-session-finder-1.5.3) (2026-12-12)
+
+
+### Bug Fixes
+
+* **session-finder:** make the schema weld fail compilation on drift ([#394](https://github.com/pedropombeiro/opencode-plugins/issues/394)) ([26a7fee](https://github.com/pedropombeiro/opencode-plugins/commit/26a7fee5939841cf289d405afea9613b0fde787b))
+
 ## [1.5.2](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-session-finder-1.5.1...opencode-session-finder-1.5.2) (2026-12-11)
 
 
