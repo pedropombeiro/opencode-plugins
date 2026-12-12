@@ -37,6 +37,7 @@ export type Lookup =
       sessionTarget?: string;
       explicitTarget?: boolean;
       requests: ReviewRequest[];
+      issues?: IssueTargetStatus[];
       failed?: { url: string; reason: string }[];
       cleanupReady?: CleanupReady;
       forge?: ForgeScope;
@@ -137,14 +138,18 @@ export const unresolved = (lookup: Lookup | undefined) =>
 // Issue targets the session still tracks (not retired), so their open/closed
 // and workflow state keeps polling while the session is visible.
 export const activeIssueLookup = (lookup: Lookup | undefined) =>
-  lookup?.kind === 'none' && !!lookup.issues?.some((issue) => !issue.retired);
+  !!lookup?.issues?.some((issue) => !issue.retired);
+
+// Active tracked issues confirmed open, so discovered sessions keep polling
+// until they close.
+export const openIssueLookup = (lookup: Lookup | undefined) =>
+  !!lookup?.issues?.some((issue) => !issue.retired && issue.open === true);
 
 // An issue lookup that has not resolved every tracked issue yet: the load
 // failed and no previous status covered it, so the result is incomplete and
 // worth a backoff retry.
 export const pendingIssueLookup = (lookup: Lookup | undefined) =>
-  lookup?.kind === 'none' &&
-  !!lookup.issues?.some((issue) => !issue.retired && issue.open === undefined);
+  !!lookup?.issues?.some((issue) => !issue.retired && issue.open === undefined);
 
 export function createStatusStore(options: StoreOptions) {
   const now = options.now ?? Date.now;

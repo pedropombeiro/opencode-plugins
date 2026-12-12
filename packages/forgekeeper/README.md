@@ -48,11 +48,12 @@ Forgekeeper title prefix and PR/MR status. The agent can also clear all targets 
 `set_session_target({ operation: "prune" })`. Pruned targets move to a retired list, newest
 first, that keeps their references in the prefix under `✓` after active `○` targets, such as
 `[○ !101, ✓ !456]`. Child sessions aren't renamed. At startup, the server updates older title
-prefixes when your mark settings change and, when status is enabled, runs a batched forge check
-(cooldown-gated per session) to retire merged or closed active targets automatically. It leaves
-sessions it has no record for, archived sessions (until unarchived), and targets with unread
-inbox or pending lifecycle updates alone. Sessions whose targets are all retired remain eligible
-for `/forge-cleanup`.
+prefixes when your mark settings change. When status is enabled, the server also runs a batched
+forge check at startup and every 15 minutes (cooldown-gated per session) to retire merged or
+closed active targets automatically. It leaves sessions it has no record for, archived sessions
+(until unarchived), targets explicitly attached while already closed in the current server
+session, and targets with unread inbox or pending lifecycle updates alone. Sessions whose
+targets are all retired remain eligible for `/forge-cleanup`.
 
 See the reference for [target rules](https://github.com/pedropombeiro/opencode-plugins/blob/main/packages/forgekeeper/docs/reference.md#session-targets).
 
@@ -77,8 +78,9 @@ For example, this footer tracks four MRs, with one conflict and two already merg
 
 When all PRs/MRs for a session merge, or all tracked issues for an issue-only session close,
 Forgekeeper shows an inline reminder in the session and offers **Clean up session** in the
-status dialog and panel. Issue-only sessions check their issue status when opened, after a turn
-ends, when targets change, or on manual refresh.
+status dialog and panel. Tracked issues refresh on the normal polling interval when visible or
+recently active, during PR/MR lookups in mixed sessions, after a turn ends, when targets change,
+on periodic sweeps, and on manual refresh.
 
 ![Forgekeeper resumes an OpenCode session when a PR merges, then archives it with the cleanup command.](https://raw.githubusercontent.com/pedropombeiro/opencode-plugins/main/packages/forgekeeper/images/demo-merge.gif)
 

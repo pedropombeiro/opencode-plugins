@@ -468,4 +468,54 @@ describe('createStatusService', () => {
     expect(observedApprovals).toEqual([[mrB.url]]);
     await service.dispose();
   });
+
+  test('keeps discovered issue-only and mixed sessions polling while an issue is open or pending, and stops once closed', async () => {
+    const app = harness();
+    const issueUrl = 'https://github.com/owner/repo/issues/10';
+
+    app.lookups.set('issue', {
+      kind: 'none',
+      reason: 'The session target is not a PR',
+      issues: [{ url: issueUrl }],
+    });
+    app.service.discover(['issue']);
+    await app.advance(0);
+    expect(app.service.polling('issue')).toBe(true);
+
+    app.lookups.set('issue', {
+      kind: 'none',
+      reason: 'The session target is not a PR',
+      issues: [{ url: issueUrl, open: true }],
+    });
+    await app.advance(200);
+    expect(app.service.polling('issue')).toBe(true);
+
+    app.lookups.set('issue', {
+      kind: 'none',
+      reason: 'The session target is not a PR',
+      issues: [{ url: issueUrl, open: false }],
+    });
+    await app.advance(100);
+    expect(app.service.polling('issue')).toBe(false);
+
+    app.lookups.set('mixed', {
+      kind: 'found',
+      explicitTarget: true,
+      requests: [mr({ state: 'merged' })],
+      issues: [{ url: issueUrl, open: true }],
+    });
+    app.service.discover(['mixed']);
+    await app.advance(0);
+    expect(app.service.polling('mixed')).toBe(true);
+
+    app.lookups.set('mixed', {
+      kind: 'found',
+      explicitTarget: true,
+      requests: [mr({ state: 'merged' })],
+      issues: [{ url: issueUrl, open: false }],
+    });
+    await app.advance(100);
+    expect(app.service.polling('mixed')).toBe(false);
+    await app.service.dispose();
+  });
 });

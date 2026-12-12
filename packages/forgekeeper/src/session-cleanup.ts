@@ -1425,9 +1425,25 @@ export async function resolveLookupCleanupReady(
     const targetKey = JSON.stringify(
       mergeRequests.map((entry) => refIdentity('merge-request', entry.ref)).sort(),
     );
+    const settledIssues =
+      issues.length > 0 ? await lookupIssues(issues, loadIssue, false) : undefined;
+    const issueStates = settledIssues
+      ? new Map(
+          settledIssues.flatMap(({ url, open }) =>
+            open === undefined ? [] : [[url, open] as const],
+          ),
+        )
+      : undefined;
+    const withIssues = <T extends Lookup>(value: T): T =>
+      settledIssues?.length ? { ...value, issues: settledIssues } : value;
 
     if (lookup.kind !== 'found' || !lookup.explicitTarget) {
-      return { lookup, targetKey, complete: false };
+      return {
+        lookup,
+        targetKey,
+        complete: false,
+        ...(issueStates ? { issueStates } : {}),
+      };
     }
 
     const complete = !lookup.failed?.length && lookup.requests.length === mergeRequests.length;
@@ -1443,16 +1459,17 @@ export async function resolveLookupCleanupReady(
       };
 
       return {
-        lookup: { ...lookup, cleanupReady },
+        lookup: withIssues({ ...lookup, cleanupReady }),
         targetKey,
         complete: true,
+        ...(issueStates ? { issueStates } : {}),
       };
     }
 
-    const next = { ...lookup };
+    const next = withIssues({ ...lookup });
 
     delete next.cleanupReady;
-    return { lookup: next, targetKey, complete };
+    return { lookup: next, targetKey, complete, ...(issueStates ? { issueStates } : {}) };
   }
 
   if (unknown > 0) return { lookup, complete: true };

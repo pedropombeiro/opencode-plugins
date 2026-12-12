@@ -28,7 +28,12 @@ import { linkedPermissionDenial } from './linked-permission';
 import { linkedOwner } from './linked-session';
 import { ForgeSessionRpc, implement } from './rpc';
 import { closedTargetUrls } from './session-cleanup';
-import { isOwnedLiveRoot, runStartupSweep, type SweepSession } from './startup-sweep';
+import {
+  isOwnedLiveRoot,
+  PERIODIC_SWEEP_INTERVAL,
+  runStartupSweep,
+  type SweepSession,
+} from './startup-sweep';
 import { scanAll } from './status-server-helpers';
 import { setupStatus, type Status, type StatusDependencies } from './status-server';
 import { summaryPrefix } from './summary-delivery';
@@ -616,7 +621,9 @@ export async function setupServer(
           throw new Error('Pruning needs forge access, which this checkout does not have.');
         pruned = await closedTargetUrls(state.targets, catalog, ctx.location.directory, {
           now: status?.now,
-          observe: (states) => watcher?.observeStates(states, sessionID),
+          observe: (states) => {
+            void watcher?.observeStates(states, sessionID);
+          },
         });
         result = applyTargetChange(
           state.targets,
@@ -1165,51 +1172,77 @@ export async function setupServer(
     }
   ).list?.bind(ctx.session);
 
-  const sweepTask = runStartupSweep({
-    directory: ctx.location.directory,
-    marks,
-    storage: ctx.storage,
-    listSessions,
-    getSession: (sessionID) => ctx.session.get({ sessionID }),
-    forges: watcher ? status?.forges : undefined,
-    inboxItems: watcher ? async () => (await watcher.feedbackState()).items : undefined,
-    watchLifecycle: settings.watch.lifecycle,
-    updateTitle: (sessionID) => schedule(sessionID),
-    retireTargets: async (sessionID, urls) => {
-      const count = await retireTargets(sessionID, urls);
+  let activeSweep: Promise<void> | undefined;
+  const runSweep = (periodic: boolean): Promise<void> => {
+    if (closing || activeSweep) return activeSweep ?? Promise.resolve();
 
-      // Refresh the retired-only cleanup status even if publication sees no
-      // state change. Leave remaining active targets on their normal schedule.
-      if (count > 0 && !closing && (await readState(sessionID)).targets.length === 0) {
-        await watcher?.service.recheck(sessionID);
-      }
+    const task = (async () => {
+      if (periodic && watcher && (await watcher.feedbackState()).paused) return;
 
-      return count;
-    },
-    observe: (states) => watcher?.observeStates(states),
-    onRetired: async ({ targets, sessions }) => {
-      const targetWord = targets === 1 ? 'target' : 'targets';
-      const scope = sessions === 1 ? 'in 1 session' : `across ${sessions} sessions`;
+      await runStartupSweep({
+        directory: ctx.location.directory,
+        marks,
+        storage: ctx.storage,
+        listSessions,
+        getSession: (sessionID) => ctx.session.get({ sessionID }),
+        forges: watcher ? status?.forges : undefined,
+        inboxItems: watcher ? async () => (await watcher.feedbackState()).items : undefined,
+        watchLifecycle: settings.watch.lifecycle,
+        skipRetire: (sessionID, url) => watcher?.isAttached(sessionID, url) ?? false,
+        updateTitle: (sessionID) => schedule(sessionID),
+        retireTargets: async (sessionID, urls) => {
+          const count = await retireTargets(sessionID, urls);
 
-      await rpc.events.emit('notice', {
-        message: `Retired ${targets} merged or closed ${targetWord} ${scope}.`,
-        variant: 'info',
+          // Refresh the retired-only cleanup status even if publication sees no
+          // state change. Leave remaining active targets on their normal schedule.
+          if (count > 0 && !closing && (await readState(sessionID)).targets.length === 0) {
+            await watcher?.service.recheck(sessionID);
+          }
+
+          return count;
+        },
+        observe: (states) => {
+          void watcher?.observeStates(states);
+        },
+        onRetired: async ({ targets, sessions }) => {
+          const targetWord = targets === 1 ? 'target' : 'targets';
+          const scope = sessions === 1 ? 'in 1 session' : `across ${sessions} sessions`;
+
+          await rpc.events.emit('notice', {
+            message: `Retired ${targets} merged or closed ${targetWord} ${scope}.`,
+            variant: 'info',
+          });
+        },
+        onPreviousMarks: (stored) => {
+          previousMarks = stored;
+        },
+        isClosing: () => closing,
+        signal: controller.signal,
+        now: status?.now,
       });
-    },
-    onPreviousMarks: (stored) => {
-      previousMarks = stored;
-    },
-    isClosing: () => closing,
-    signal: controller.signal,
-    now: status?.now,
-  });
+    })()
+      .catch(() => {})
+      .finally(() => {
+        if (activeSweep === task) activeSweep = undefined;
+      });
+
+    activeSweep = task;
+    return task;
+  };
+
+  void runSweep(false);
+  const sweepTimer =
+    watcher && status?.forges
+      ? setInterval(() => void runSweep(true), status.sweepInterval ?? PERIODIC_SWEEP_INTERVAL)
+      : undefined;
 
   // Stops new work, waits for running title updates and target changes, then
   // stops the status watchers.
   return async () => {
     closing = true;
+    if (sweepTimer) clearInterval(sweepTimer);
     controller.abort();
-    await drain([...pending.tasks(), sweepTask], DRAIN_TIME);
+    await drain([...pending.tasks(), ...(activeSweep ? [activeSweep] : [])], DRAIN_TIME);
     await watcher?.dispose();
     await commands?.dispose();
     await tools.dispose();

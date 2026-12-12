@@ -5,6 +5,7 @@ import { FETCH_INTERVAL, SETTLE_TIME } from './human-review-watch';
 import { SUMMARY_MAX_TOKENS } from './review-summary';
 import { PENDING_TARGET_TTL_MS } from './server';
 import { cleanupWatchKey } from './session-cleanup';
+import { DEFAULT_TITLE_MARKS } from './target';
 import {
   defaultSessions,
   duoComment,
@@ -2051,6 +2052,165 @@ describe('shared target observations', () => {
       await settle();
       expect(await app.target('two')).toEqual({});
       expect(await app.target('one')).toMatchObject({ url: mr });
+    } finally {
+      await app.cleanup();
+    }
+  });
+
+  test('looks up and retires a GitHub issue tracked alongside a PR when the PR merges and auto-closes it', async () => {
+    const ghIssue = 'https://github.com/owner/repo/issues/10';
+    const ghPr = 'https://github.com/owner/repo/pull/11';
+    const forge = new StatusForge('github');
+
+    forge.issues.set('owner/repo#10', { forge: 'github', open: true, url: ghIssue });
+    forge.setPR('owner/repo', '11', { state: 'opened' });
+    const app = await harness({
+      status: forge,
+      pluginOptions: { ...quiet, delivery: { lifecycle: 'resume' } },
+    });
+
+    try {
+      await app.set({ targets: [ghIssue, ghPr] });
+      await app.watch(['one'], 'one');
+      await settle();
+      expect(forge.issueReadTargets).toContain('owner/repo#10');
+      expect(app.sessions.get('one')?.title).toBe('[○ #10, #11] Review changes');
+
+      forge.setPR('owner/repo', '11', { state: 'merged' });
+      forge.issues.set('owner/repo#10', { forge: 'github', open: false, url: ghIssue });
+      await app.refresh('one');
+      await settle();
+      expect(await app.target('one')).toEqual({});
+      expect(app.sessions.get('one')?.title).toBe('[✓ #11, #10] Review changes');
+    } finally {
+      await app.cleanup();
+    }
+  });
+
+  test('retires a pre-existing closed GitHub issue automatically on lookup without a prior open baseline', async () => {
+    const ghIssue = 'https://github.com/owner/repo/issues/104';
+    const ghPr = 'https://github.com/owner/repo/pull/105';
+    const forge = new StatusForge('github');
+    const sessions = defaultSessions();
+
+    sessions.get('one')!.title = '[○ #104, ✓ #105] Review changes';
+    forge.issues.set('owner/repo#104', { forge: 'github', open: false, url: ghIssue });
+    const now = 10_000;
+    const storage = new Map<string, unknown>([
+      [
+        'sessions/one',
+        {
+          targets: [{ url: ghIssue }],
+          retired: [{ url: ghPr }],
+          prefix: '[○ #104, ✓ #105]',
+        },
+      ],
+      // Put the session in startup-sweep cooldown so startup sweep does not retire it first.
+      ['title-sweep/%2Frepo', { marks: DEFAULT_TITLE_MARKS, checked: { one: now } }],
+    ]);
+    const app = await harness({
+      status: forge,
+      sessions,
+      storage,
+      now: () => now,
+      pluginOptions: quiet,
+    });
+
+    try {
+      await settle();
+      expect(await app.target('one')).toMatchObject({ url: ghIssue });
+
+      await app.watch(['one'], 'one');
+      await settle();
+      expect(await app.target('one')).toEqual({});
+      expect(app.sessions.get('one')?.title).toBe('[✓ #104, #105] Review changes');
+    } finally {
+      await app.cleanup();
+    }
+  });
+
+  test('discovers recent issue-only sessions without an open tab and retires their issue when it closes', async () => {
+    const ghIssue = 'https://github.com/owner/repo/issues/106';
+    const forge = new StatusForge('github');
+
+    forge.issues.set('owner/repo#106', { forge: 'github', open: true, url: ghIssue });
+    const now = Date.now();
+    const app = await harness({
+      status: forge,
+      activity: now - 60_000,
+      now: () => now,
+      pluginOptions: quiet,
+    });
+
+    try {
+      await app.set({ target: ghIssue });
+      await settle();
+      expect(await app.monitoringStatus('one')).toMatchObject({
+        discovered: true,
+        leased: false,
+        polling: true,
+      });
+
+      forge.issues.set('owner/repo#106', { forge: 'github', open: false, url: ghIssue });
+      await app.refresh('one');
+      await settle();
+      expect(await app.target('one')).toEqual({});
+      expect(app.sessions.get('one')?.title).toBe('[✓ #106] Review changes');
+      expect((await app.monitoringStatus('one')).discovered).toBe(false);
+    } finally {
+      await app.cleanup();
+    }
+  });
+
+  test('runs periodic batched sweeps for older idle sessions, skips when paused, and preserves newly attached closed issues', async () => {
+    const idleIssue = 'https://github.com/owner/repo/issues/201';
+    const attachedIssue = 'https://github.com/owner/repo/issues/202';
+    const forge = new StatusForge('github');
+    const sessions = defaultSessions();
+
+    sessions.get('one')!.title = '[○ #201] Review changes';
+    sessions.get('two')!.title = 'Other session';
+    forge.issues.set('owner/repo#201', { forge: 'github', open: true, url: idleIssue });
+    forge.issues.set('owner/repo#202', { forge: 'github', open: false, url: attachedIssue });
+    let clock = 10_000;
+    const storage = new Map<string, unknown>([
+      ['sessions/one', { targets: [{ url: idleIssue }], prefix: '[○ #201]' }],
+    ]);
+    const app = await harness({
+      status: forge,
+      sessions,
+      storage,
+      sessionList: true,
+      now: () => clock,
+      sweepInterval: 30,
+      pluginOptions: quiet,
+    });
+
+    try {
+      await settle();
+      expect(await app.target('one')).toMatchObject({ url: idleIssue });
+
+      // Explicitly attach an already-closed issue in session two during this instance.
+      await app.set({ target: attachedIssue }, 'two');
+      await settle();
+
+      // Pause monitoring, close session one's issue, and advance past cooldown.
+      await app.pauseFeedback(true);
+      forge.issues.set('owner/repo#201', { forge: 'github', open: false, url: idleIssue });
+      clock += 20 * 60_000;
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      await settle();
+      expect(await app.target('one')).toMatchObject({ url: idleIssue });
+
+      // Unpause: the next periodic sweep retires session one's closed issue,
+      // but leaves session two's newly attached closed issue active.
+      await app.pauseFeedback(false);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      await settle();
+      expect(await app.target('one')).toEqual({});
+      expect(app.sessions.get('one')?.title).toBe('[✓ #201] Review changes');
+      expect(await app.target('two')).toMatchObject({ url: attachedIssue });
+      expect(app.sessions.get('two')?.title).toBe('[○ #202] Other session');
     } finally {
       await app.cleanup();
     }
