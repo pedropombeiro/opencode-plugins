@@ -21,6 +21,7 @@ export type Lookup =
       kind: 'none';
       reason: string;
       issues?: IssueTargetStatus[];
+      failed?: { url: string; reason: string }[];
       explicitTarget?: boolean;
       cleanupReady?: CleanupReady;
       forge?: ForgeScope;
@@ -145,11 +146,12 @@ export const activeIssueLookup = (lookup: Lookup | undefined) =>
 export const openIssueLookup = (lookup: Lookup | undefined) =>
   !!lookup?.issues?.some((issue) => !issue.retired && issue.open === true);
 
-// An issue lookup that has not resolved every tracked issue yet: the load
-// failed and no previous status covered it, so the result is incomplete and
-// worth a backoff retry.
+// An issue lookup that has not resolved every tracked issue yet: a load
+// failed or returned nothing, so the result is incomplete and worth a
+// backoff retry.
 export const pendingIssueLookup = (lookup: Lookup | undefined) =>
-  !!lookup?.issues?.some((issue) => !issue.retired && issue.open === undefined);
+  !!lookup?.issues?.some((issue) => !issue.retired && issue.open === undefined) ||
+  (lookup?.kind === 'none' && !!lookup.failed?.length && activeIssueLookup(lookup));
 
 export function createStatusStore(options: StoreOptions) {
   const now = options.now ?? Date.now;

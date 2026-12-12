@@ -1,7 +1,7 @@
 import type { ComposerPillTone, ComposerPillView } from '@opencode/plugin/gui';
 import type { ForgeKind } from './forge';
 import { requestNoun, shortReference } from './forges';
-import { footerSegments, issueState, type Segment, type Tone } from './format';
+import { footerSegments, hasStaleIssues, issueState, type Segment, type Tone } from './format';
 import { cleanupReadyOf } from './session-cleanup';
 import { snapshotForge, type IssueTargetStatus, type Snapshot } from './store';
 
@@ -23,7 +23,7 @@ export function statusPill(
   // session's targets, so they must not read as active or block the
   // closed-issues cleanup state.
   const issues =
-    snapshot.lookup?.kind === 'none'
+    snapshot.lookup?.kind === 'none' && !snapshot.lookup.explicitTarget
       ? snapshot.lookup.issues?.filter((issue) => !issue.retired)
       : undefined;
   const issueOnly = !!issues?.length || (cleanupOnly && ready?.kind === 'closed-issues');
@@ -42,7 +42,7 @@ export function statusPill(
   ];
   const summaryRows: PillRows =
     issues && issues.length > 1
-      ? multiIssueRows(issues, Boolean(snapshot.error), actions.external)
+      ? multiIssueRows(issues, hasStaleIssues(snapshot), actions.external)
       : segments.map((segment, index) => {
           const tone = rowTone(segment.tone);
 

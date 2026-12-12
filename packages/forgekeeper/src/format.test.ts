@@ -717,5 +717,71 @@ describe('responsiveFooterSegments', () => {
       { text: '#42', tone: 'muted', url: glUrl, essential: true },
       { text: 'In dev', tone: 'muted', essential: true },
     ]);
+
+    const partialFailedCached: Snapshot = {
+      loading: false,
+      lookup: {
+        kind: 'none',
+        reason: 'No session target is a PR/MR',
+        issues: [
+          { url: glUrl, open: true, status: 'In dev' },
+          { url: ghUrl, open: false },
+        ],
+        failed: [{ url: glUrl, reason: 'timeout' }],
+      },
+    };
+
+    expect(footerSegments(partialFailedCached)).toEqual([
+      { text: '2 issues', tone: 'muted', essential: true },
+      { text: '1 open', tone: 'muted' },
+      { text: '1 closed', tone: 'muted' },
+      { text: 'stale', tone: 'warning', essential: true },
+    ]);
+    expect(detailsMessage(partialFailedCached)).toContain(`Unavailable: ${glUrl} (timeout)`);
+
+    // When a later full refresh fails, snapshot.error supersedes the older partial lookup.failed.
+    const fullFailureAfterPartial: Snapshot = {
+      ...partialFailedCached,
+      error: { kind: 'request', message: '502 Bad Gateway', at: 0 },
+    };
+
+    expect(detailsMessage(fullFailureAfterPartial)).not.toContain(`Unavailable: ${glUrl}`);
+    expect(detailsMessage(fullFailureAfterPartial)).toContain('502 Bad Gateway');
+
+    // A mixed session with an unresolved explicit MR target keeps showing MR unavailable
+    // even when lookup.issues carries cached issue status.
+    const unresolvedMixedMr: Snapshot = {
+      loading: false,
+      targeted: true,
+      forge: 'gitlab',
+      lookup: {
+        kind: 'none',
+        explicitTarget: true,
+        reason: 'Could not find MR',
+        forge: 'gitlab',
+        issues: [{ url: glUrl, open: true, status: 'In dev' }],
+      },
+    };
+
+    expect(footerSegments(unresolvedMixedMr)).toEqual([
+      { text: 'MR status unavailable', tone: 'warning' },
+    ]);
+    expect(detailsMessage(unresolvedMixedMr)).toContain('No MR lookup: Could not find MR.');
+
+    // A first-time failure (no cached status) shows `unavailable`, not `unavailable · stale`.
+    const firstTimeFailed: Snapshot = {
+      loading: false,
+      lookup: {
+        kind: 'none',
+        reason: 'The session target is not an MR',
+        issues: [{ url: glUrl }],
+        failed: [{ url: glUrl, reason: 'rate limited' }],
+      },
+    };
+
+    expect(footerSegments(firstTimeFailed)).toEqual([
+      { text: '#42', tone: 'muted', url: glUrl, essential: true },
+      { text: 'unavailable', tone: 'warning', essential: true },
+    ]);
   });
 });

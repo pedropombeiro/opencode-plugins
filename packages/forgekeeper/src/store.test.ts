@@ -545,6 +545,47 @@ describe('createStatusStore', () => {
     expect(pending()).toEqual([]);
   });
 
+  test('retries partially failed issue lookups with backoff', async () => {
+    let calls = 0;
+    const { store, pending, advance } = harness(async () => {
+      calls++;
+      return {
+        kind: 'none',
+        reason: 'No PR/MR',
+        issues: [
+          { url: 'https://github.com/a/b/issues/1', open: true },
+          { url: 'https://github.com/a/b/issues/2', open: false },
+        ],
+        ...(calls < 2
+          ? { failed: [{ url: 'https://github.com/a/b/issues/1', reason: 'timeout' }] }
+          : {}),
+      };
+    });
+    const release = store.acquire('/a');
+
+    await store.refresh('/a');
+    expect(pending()).toEqual([200]);
+
+    await advance(200);
+    expect(calls).toBe(2);
+    expect(pending()).toEqual([100]);
+    release();
+  });
+
+  test('does not keep polling failed lookups when all issues are retired', async () => {
+    const { store, pending } = harness(async () => ({
+      kind: 'none',
+      reason: 'The session target is retired',
+      issues: [{ url: 'https://github.com/a/b/issues/1', open: false, retired: true }],
+      failed: [{ url: 'https://github.com/a/b/issues/1', reason: 'offline' }],
+    }));
+    const release = store.acquire('/a');
+
+    await store.refresh('/a');
+    expect(pending()).toEqual([]);
+    release();
+  });
+
   test('reloads after an invalidation during a load', async () => {
     let resolve: (lookup: Lookup) => void = () => {};
     let calls = 0;

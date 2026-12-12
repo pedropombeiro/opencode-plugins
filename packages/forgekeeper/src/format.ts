@@ -225,6 +225,20 @@ function issueSegments(issues: readonly IssueTargetStatus[]): Segment[] {
   return segments;
 }
 
+export function hasStaleIssues(snapshot: Snapshot): boolean {
+  if (snapshot.error) return true;
+
+  const lookup = snapshot.lookup;
+
+  if (lookup?.kind !== 'none' || !lookup.failed?.length || !lookup.issues?.length) return false;
+
+  const failed = new Set(lookup.failed.map(({ url }) => url));
+
+  return lookup.issues.some(
+    (issue) => !issue.retired && issue.open !== undefined && failed.has(issue.url),
+  );
+}
+
 export function footerSegments(snapshot: Snapshot, defaultForge?: ForgeKind): Segment[] {
   const { lookup, error } = snapshot;
   const stale: Segment[] = error ? [{ text: 'stale', tone: 'warning', essential: true }] : [];
@@ -237,10 +251,16 @@ export function footerSegments(snapshot: Snapshot, defaultForge?: ForgeKind): Se
     // Retired issues left the session's targets; only active ones render, so
     // an all-retired snapshot keeps the closed-issues cleanup pill reachable.
     const activeIssues =
-      lookup?.kind === 'none' ? lookup.issues?.filter((issue) => !issue.retired) : undefined;
+      lookup?.kind === 'none' && !lookup.explicitTarget
+        ? lookup.issues?.filter((issue) => !issue.retired)
+        : undefined;
 
     if (activeIssues?.length) {
-      return [...issueSegments(activeIssues), ...stale];
+      const issueStale: Segment[] = hasStaleIssues(snapshot)
+        ? [{ text: 'stale', tone: 'warning', essential: true }]
+        : [];
+
+      return [...issueSegments(activeIssues), ...issueStale];
     }
 
     const noun = requestNoun(snapshotForge(snapshot, defaultForge));
@@ -422,7 +442,7 @@ export function detailsMessage(
   if (!lookup) {
     lines.push(error ? `Could not look up the ${noun}.` : 'No data yet.');
   } else if (lookup.kind === 'none') {
-    if (lookup.issues?.length) {
+    if (!lookup.explicitTarget && lookup.issues?.length) {
       for (const { url, open, status, retired } of lookup.issues) {
         let state = 'unavailable';
 
@@ -435,6 +455,11 @@ export function detailsMessage(
         }
 
         lines.push(`Issue ${state}${retired ? ' (retired target)' : ''}: ${url}`);
+      }
+
+      if (!error) {
+        for (const { url, reason } of lookup.failed ?? [])
+          lines.push(`Unavailable: ${url} (${reason})`);
       }
     } else {
       lines.push(`No ${noun} lookup: ${lookup.reason}.`);
