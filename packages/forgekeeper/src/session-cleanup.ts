@@ -1504,7 +1504,7 @@ export async function resolveLookupCleanupReady(
 
     if (lookup.kind !== 'found' || !lookup.explicitTarget) {
       return {
-        lookup,
+        lookup: withIssues(lookup),
         targetKey,
         complete: false,
         ...(issueStates ? { issueStates } : {}),
@@ -1646,16 +1646,6 @@ export async function resolveLookupCleanupReady(
         retiredTargets.issues.map((entry) => refIdentity('issue', entry.ref)).sort(),
       );
       const batch = await lookupIssues(retiredTargets.issues, loadIssue, true, previousIssues);
-
-      if (
-        batch.error !== undefined &&
-        !batch.anyFresh &&
-        batch.reusedSameTargets &&
-        options?.previous?.kind === 'none'
-      ) {
-        throw batch.error;
-      }
-
       const complete =
         batch.failed.length === 0 && batch.issues.every(({ open }) => open !== undefined);
       const next: Extract<Lookup, { kind: 'none' }> = {
@@ -1664,7 +1654,7 @@ export async function resolveLookupCleanupReady(
         ...(batch.failed.length ? { failed: batch.failed } : {}),
       };
 
-      if (complete && batch.issues.every(({ open }) => open === false)) {
+      if (batch.issues.every(({ open }) => open === false)) {
         const cleanupReady: CleanupReady = {
           kind: 'closed-issues',
           reason:
@@ -1676,7 +1666,7 @@ export async function resolveLookupCleanupReady(
         return {
           lookup: { ...next, cleanupReady },
           targetKey,
-          complete: true,
+          complete,
         };
       }
 

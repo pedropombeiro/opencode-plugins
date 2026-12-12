@@ -840,7 +840,7 @@ export default {
       const issueOnly = createMemo(() => {
         const lookup = snapshot().lookup;
 
-        return lookup?.kind === 'none' && !!lookup.issues?.length;
+        return lookup?.kind === 'none' && !lookup.explicitTarget && !!lookup.issues?.length;
       });
       const items = createMemo(() =>
         props.place.directory === feedbackDirectory()

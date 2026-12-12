@@ -524,6 +524,27 @@ describe('Desktop status pill', () => {
       'Show issue status',
     ]);
 
+    const unresolvedMixedMr = statusPill(
+      {
+        loading: false,
+        targeted: true,
+        forge: 'gitlab',
+        lookup: {
+          kind: 'none',
+          explicitTarget: true,
+          reason: 'Could not find MR',
+          forge: 'gitlab',
+          issues: [{ url: glUrl, open: true, status: 'In dev' }],
+        },
+      },
+      undefined,
+      withCleanup,
+    )!;
+
+    expect(unresolvedMixedMr.label).toBe('MR status unavailable');
+    expect(unresolvedMixedMr.title).toBe('MR status');
+    expect(unresolvedMixedMr.tone).toBe('warning');
+
     const allClosed = statusPill(
       {
         loading: false,

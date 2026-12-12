@@ -23,7 +23,7 @@ export function statusPill(
   // session's targets, so they must not read as active or block the
   // closed-issues cleanup state.
   const issues =
-    snapshot.lookup?.kind === 'none'
+    snapshot.lookup?.kind === 'none' && !snapshot.lookup.explicitTarget
       ? snapshot.lookup.issues?.filter((issue) => !issue.retired)
       : undefined;
   const issueOnly = !!issues?.length || (cleanupOnly && ready?.kind === 'closed-issues');

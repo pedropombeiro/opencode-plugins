@@ -816,6 +816,7 @@ describe('cleanupCandidates & cleanupSessions', () => {
       kind: 'none',
       explicitTarget: true,
       reason: 'Could not resolve MR',
+      issues: [{ url: ghIssueUrl('13'), open: false }],
     });
     expect(mixedUnresolvedMr.issueStates).toEqual(new Map([[ghIssueUrl('13'), false]]));
 
@@ -941,29 +942,38 @@ describe('cleanupCandidates & cleanupSessions', () => {
       failed: [{ url: glIssueUrl('10'), reason: 'timeout' }],
     });
 
-    // Full transient failure on an already-retired issue lookup throws to preserve it.
-    await expect(
-      resolveLookupCleanupReady(
-        { kind: 'none', reason: 'No session target is set' },
-        [],
-        async () => {
-          throw new Error('offline');
+    // Transient failure on an already-retired issue lookup does not throw (avoiding
+    // a backoff polling loop on retired sessions) and preserves cleanupReady with complete: false.
+    const retiredFailedAgain = await resolveLookupCleanupReady(
+      { kind: 'none', reason: 'No session target is set' },
+      [],
+      async () => {
+        throw new Error('offline');
+      },
+      {
+        retired: [{ url: glIssueUrl('10') }],
+        previous: {
+          kind: 'none',
+          reason: 'The session target is retired',
+          forge: 'gitlab',
+          issues: [{ url: glIssueUrl('10'), open: false, retired: true }],
+          cleanupReady: { kind: 'closed-issues', reason: 'Tracked issue closed' },
         },
-        {
-          retired: [{ url: glIssueUrl('10') }],
-          previous: {
-            kind: 'none',
-            reason: 'The session target is retired',
-            forge: 'gitlab',
-            issues: [{ url: glIssueUrl('10'), open: false, retired: true }],
-            cleanupReady: { kind: 'closed-issues', reason: 'Tracked issue closed' },
-          },
-        },
-      ),
-    ).rejects.toThrow('offline');
+      },
+    );
 
-    // Transitioning active -> retired during a failure preserves the status with retired: true
-    // instead of throwing (which would keep the old active lookup).
+    expect(retiredFailedAgain.lookup).toEqual({
+      kind: 'none',
+      reason: 'The session target is retired',
+      forge: 'gitlab',
+      issues: [{ url: glIssueUrl('10'), open: false, retired: true }],
+      failed: [{ url: glIssueUrl('10'), reason: 'offline' }],
+      cleanupReady: { kind: 'closed-issues', reason: 'Tracked issue closed' },
+    });
+    expect(retiredFailedAgain.complete).toBe(false);
+
+    // Transitioning active -> retired during a failure preserves the closed status
+    // and cleanupReady with retired: true while marking complete: false.
     const retiringOnFailure = await resolveLookupCleanupReady(
       { kind: 'none', reason: 'No session target is set' },
       [],
@@ -986,6 +996,7 @@ describe('cleanupCandidates & cleanupSessions', () => {
       forge: 'gitlab',
       issues: [{ url: glIssueUrl('10'), open: false, retired: true }],
       failed: [{ url: glIssueUrl('10'), reason: 'offline' }],
+      cleanupReady: { kind: 'closed-issues', reason: 'Tracked issue closed' },
     });
     expect(retiringOnFailure.complete).toBe(false);
 
