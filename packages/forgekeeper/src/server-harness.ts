@@ -103,6 +103,7 @@ export interface Options {
   directory?: string;
   projectID?: string;
   activity?: number;
+  sweepInterval?: number;
   ignoreServerArchive?: boolean;
   permissionDecision?: (input: {
     sessionID: string;
@@ -820,6 +821,7 @@ export async function harness(options: Options = {}) {
             }))),
         ...(options.linkedNote ? { linkedNote: options.linkedNote } : {}),
         ...(options.now ? { now: options.now } : {}),
+        ...(options.sweepInterval === undefined ? {} : { sweepInterval: options.sweepInterval }),
         reviewClaims,
         ...(options.reviewerID ? { reviewerID: options.reviewerID } : {}),
         viewerID: options.viewerID ?? (async () => 'me'),

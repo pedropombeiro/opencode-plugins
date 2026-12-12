@@ -6,7 +6,14 @@ import {
 import type { ReviewRequest } from './forge';
 import { parseUrl, traitsOf, type ForgeScope } from './forges';
 import { HOME, LEASE_TIME } from './rpc';
-import { createStatusStore, unresolved, type Lookup, type Snapshot } from './store';
+import {
+  createStatusStore,
+  openIssueLookup,
+  pendingIssueLookup,
+  unresolved,
+  type Lookup,
+  type Snapshot,
+} from './store';
 import { sameRef } from './target';
 
 // A status key is a session ID, or HOME for the checkout outside a session.
@@ -145,7 +152,9 @@ export function createStatusService(options: StatusServiceOptions) {
   // Explicit targets that a lookup couldn't resolve, all or some of them, may
   // become available, so the session keeps being looked up.
   const retrying = (lookup: Lookup | undefined) =>
-    unresolved(lookup) || (lookup?.kind === 'found' && !!lookup.failed?.length);
+    unresolved(lookup) ||
+    pendingIssueLookup(lookup) ||
+    (lookup?.kind === 'found' && !!lookup.failed?.length);
 
   const liveLeases = (key: string) =>
     [...(leases.get(key)?.values() ?? [])].filter((lease) => lease.until > now());
@@ -155,12 +164,14 @@ export function createStatusService(options: StatusServiceOptions) {
     if (disposed) return;
 
     const live = liveLeases(key);
+    const lookup = store.get(key).lookup;
     const wanted =
       (discovered.has(key) &&
         owns(key) &&
         (unknown(key) ||
-          retrying(store.get(key).lookup) ||
-          targets(key, store.get(key).lookup).some((request) => request.state === 'opened'))) ||
+          retrying(lookup) ||
+          targets(key, lookup).some((request) => request.state === 'opened') ||
+          openIssueLookup(lookup))) ||
       (live.length > 0 && (live.some((lease) => lease.visible) || unknown(key) || needsWatch(key)));
     const release = holds.get(key);
 

@@ -138,10 +138,12 @@ eligible for `/forge-cleanup`.
 
 At startup, the server reconciles stored prefixes for live root sessions in the current
 directory when your mark settings change (a per-directory watermark skips this scan on steady
-restarts). When status is enabled, startup also runs a batched forge check across active
-targets (up to 100 unique URLs per startup, with a one-hour per-session cooldown) to retire
-merged or closed targets automatically. A live status check also retires a PR/MR when it
-observes a merge or close, or an issue when it observes a close in an issue-only session.
+restarts). When status is enabled, the server also runs a batched forge check at startup and
+every 15 minutes while monitoring is not paused (up to 100 unique URLs per sweep, with a
+15-minute per-session cooldown) to retire merged or closed targets automatically. A live status
+check also looks up explicit issue targets tracked alongside PRs/MRs and retires a PR/MR when it
+observes a merge or close, or an issue when it observes a close (including pre-existing stored
+issue targets, unless explicitly attached while already closed in the current server instance).
 Pending lifecycle work and unread `/forge-feedback` items delay automatic retirement. A
 merge update that reached the session through `resume` or `summary` does not block it.
 Only sessions with a record the
@@ -261,11 +263,11 @@ opens the status dialog. These commands are also available from the command pale
 
 When a session becomes eligible for cleanup, Forgekeeper shows a reminder banner above the
 composer, emits a one-time notice toast, and offers **Clean up session** (`ctrl+d`) in the
-status dialog. Issue-only sessions check their issues when opened, after a turn ends, when
-targets change, or when another session observes a state change. They do not use the
-background PR/MR polling timer. `/forge-status` and its
-**Refresh** action check each tracked issue and show its state. A manual refresh can retire
-a confirmed closed issue even if the server did not see it open.
+status dialog. Issue-only sessions poll on the normal interval while visible or recently active
+(discovered), and also check their issues after a turn ends, when targets change, when another
+session observes a state change, and during periodic batched sweeps. `/forge-status` and its
+**Refresh** action check each tracked issue and show its state. A manual refresh can also
+retire an issue that was explicitly attached while already closed.
 
 ### Desktop app
 
@@ -339,7 +341,7 @@ resumes, and once per day to recover missed events. Session events and target ch
 the affected entry. Every 5 minutes the server expires old entries and retries failed reads
 without rereading other sessions' conversations.
 A session qualifies when it is a non-archived root session in the
-checkout, has an explicit PR/MR target, and has a user message in the last 72 hours.
+checkout, has an explicit PR/MR or issue target, and has a user message in the last 72 hours.
 A compaction drops earlier messages from the session's context, so when the context has no
 user message, the newest compaction counts instead, since compactions run only during
 turns. Viewing a tab, changing its title, or receiving a background notification does not
@@ -1555,7 +1557,7 @@ If you set options for `opencode-forgekeeper` 2.x, also see
 - `src/index.ts` wires the server: the forge catalogs from the options, with a shared
   concurrency limit for status, and title lookups.
 - `src/server.ts` registers the tool, `/forge-detach`, `/forge-prune`, the agent guidance, title
-  reconciliation, and the RPC.
+  reconciliation, periodic target sweeps, and the RPC.
 - `src/status-server.ts` connects the status service to sessions, storage, notifications,
   and RPC events. `src/status-service.ts` holds the leases and decides which keys poll.
 - `src/target.ts` parses, normalizes, changes, and formats session targets, and matches

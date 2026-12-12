@@ -9,7 +9,8 @@ import { scanAll } from './status-server-helpers';
 import { targetsPrefix, type Target, type TitleMarks } from './target';
 
 export const SWEEP_STORE_PREFIX = 'title-sweep/';
-export const REFRESH_COOLDOWN_MS = 60 * 60_000;
+export const REFRESH_COOLDOWN_MS = 15 * 60_000;
+export const PERIODIC_SWEEP_INTERVAL = 15 * 60_000;
 export const STARTUP_REFRESH_MAX_TARGETS = 100;
 
 export type StoredSessionRecord = {
@@ -50,6 +51,7 @@ export interface StartupSweepDependencies {
   forges?: ForgeCatalog;
   inboxItems?: () => Promise<readonly RetirementInboxItem[]>;
   watchLifecycle?: boolean;
+  skipRetire?: (sessionID: string, url: string) => boolean;
   updateTitle: (sessionID: string) => Promise<void>;
   retireTargets: (sessionID: string, closedUrls: ReadonlySet<string>) => Promise<number>;
   onRetired?: (summary: { targets: number; sessions: number }) => Promise<void> | void;
@@ -479,7 +481,10 @@ export async function runStartupSweep(deps: StartupSweepDependencies): Promise<v
         if (deps.isClosing()) return;
 
         const hasUnchecked = candidate.targets.some((target) => uncheckedSet.has(target.url));
-        const candidateClosed = candidate.targets.filter((target) => closedSet.has(target.url));
+        const candidateClosed = candidate.targets.filter(
+          (target) =>
+            closedSet.has(target.url) && !deps.skipRetire?.(candidate.sessionID, target.url),
+        );
         let retirable = new Set<string>();
         let deferred = false;
 

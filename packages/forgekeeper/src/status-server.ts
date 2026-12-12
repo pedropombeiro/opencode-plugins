@@ -117,6 +117,8 @@ export interface StatusDependencies extends SummaryDependencies, AutomationDepen
     request: ReviewRequest,
     directory: string,
   ) => Promise<ReviewRequestHistory | undefined>;
+  // Interval between periodic batched target sweeps, in milliseconds.
+  sweepInterval?: number;
 }
 
 export interface StatusHost {
@@ -205,9 +207,9 @@ export async function setupStatus(
   let getLookup: (sessionID: string) => Snapshot | undefined = () => undefined;
 
   function observeStates(states: readonly TargetState[], sessionID?: string, cached = false) {
-    if (closing || !states.length) return;
+    if (closing || !states.length) return Promise.resolve();
 
-    void tracked(
+    return tracked(
       observed
         .observe(states, { directory, sessionID, cached })
         .catch((error) => reportOnce('observed-targets', 'Could not share target state', error)),
@@ -223,7 +225,7 @@ export async function setupStatus(
     const issue = await load();
 
     if (issue)
-      observeStates(
+      await observeStates(
         [{ key: targetStateKey(true, ref), state: issue.open ? 'opened' : 'closed', at }],
         sessionID,
         true,
@@ -240,7 +242,8 @@ export async function setupStatus(
     const request = await load();
     const state = request && targetState(request.state);
 
-    if (state) observeStates([{ key: targetStateKey(false, ref), state, at }], sessionID, true);
+    if (state)
+      await observeStates([{ key: targetStateKey(false, ref), state, at }], sessionID, true);
     return request;
   }
 
@@ -524,6 +527,15 @@ export async function setupStatus(
   const settledLookups = new Map<string, Lookup>();
   const retirementQueue = createKeyedQueue();
 
+  function clearAttached(sessionID: string, url: string) {
+    const entries = attached.get(sessionID);
+
+    if (!entries) return;
+
+    entries.delete(canonicalTargetKey(url));
+    if (!entries.size) attached.delete(sessionID);
+  }
+
   function rememberClosed(sessionID: string, urls: readonly string[]) {
     if (!host.retireTargets || closing || foreign.has(sessionID) || !urls.length) return;
 
@@ -670,7 +682,9 @@ export async function setupStatus(
         if (toRecheck.length) {
           const { closed, unchecked } = await closedTargetUrls(toRecheck, deps.forges, directory, {
             now,
-            observe: (states) => observeStates(states, sessionID),
+            observe: (states) => {
+              void observeStates(states, sessionID);
+            },
           });
 
           if (!current()) return;
@@ -1422,7 +1436,10 @@ export async function setupStatus(
           if (
             record?.changedAt !== undefined &&
             record.state !== 'opened' &&
-            (since === undefined || record.changedAt > since)
+            (since === undefined ||
+              (record.changedAt > since &&
+                record.openedAt !== undefined &&
+                record.openedAt >= since))
           )
             rememberClosed(sessionID, [url]);
         }),
@@ -1430,9 +1447,15 @@ export async function setupStatus(
 
       if (getLookup(sessionID)?.lookup !== lookup) return;
 
+      const requests = freshRequests(lookup);
+
+      for (const { url, state } of requests) {
+        if (state === 'opened') clearAttached(sessionID, url);
+      }
+
       rememberClosed(
         sessionID,
-        freshRequests(lookup)
+        requests
           .filter(
             ({ url, state }) =>
               previouslyOpen.has(canonicalTargetKey(url)) &&
@@ -1447,7 +1470,16 @@ export async function setupStatus(
         const prior = observedIssues.get(sessionID) ?? new Map<string, boolean>();
 
         for (const [url, open] of issues) {
-          if (!open && (meta.manual || prior.get(url) === true)) rememberClosed(sessionID, [url]);
+          if (open) {
+            clearAttached(sessionID, url);
+          } else if (
+            meta.manual ||
+            prior.get(url) === true ||
+            !attached.get(sessionID)?.has(canonicalTargetKey(url))
+          ) {
+            rememberClosed(sessionID, [url]);
+          }
+
           prior.set(url, open);
         }
 
@@ -1572,7 +1604,11 @@ export async function setupStatus(
                     return (
                       change &&
                       change.state !== 'opened' &&
-                      (since === undefined || change.at > since)
+                      (since === undefined ||
+                        (change.changedAt !== undefined &&
+                          change.changedAt > since &&
+                          change.openedAt !== undefined &&
+                          change.openedAt >= since))
                     );
                   })
                   .map(({ url }) => url),
@@ -1591,8 +1627,11 @@ export async function setupStatus(
         ),
     );
   });
-  const hasTarget = (targets: Target[]) =>
-    !!classifyTargets(targetOutput(targets))?.some((target) => target.kind === 'merge-request');
+  const hasTarget = (targets: Target[]) => {
+    const { mergeRequests, issues } = splitCleanupTargets(targets);
+
+    return mergeRequests.length > 0 || issues.length > 0;
+  };
   const discovery = createFeedbackDiscovery({
     directory,
     missing: missingSession,
@@ -1733,6 +1772,8 @@ export async function setupStatus(
   return {
     service,
     observeStates,
+    isAttached: (sessionID: string, url: string) =>
+      attached.get(sessionID)?.has(canonicalTargetKey(url)) ?? false,
     inbox,
     decorateInbox,
     feedbackState: async () => decorateInbox(await inbox.list()),

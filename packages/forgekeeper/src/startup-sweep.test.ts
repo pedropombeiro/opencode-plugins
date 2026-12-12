@@ -625,4 +625,41 @@ describe('runStartupSweep', () => {
     expect(forge.stateLookups).toHaveLength(2);
     expect(retired).toEqual(['one']);
   });
+
+  test('skipRetire keeps explicitly skipped closed targets active and still records cooldown', async () => {
+    const forge = new StatusForge();
+
+    forge.issues.set('group/project#5', {
+      forge: 'gitlab',
+      open: false,
+      assignees: [],
+      labels: [],
+    });
+    const store = makeStorage([
+      [sweepKey(), { marks: DEFAULT_TITLE_MARKS }],
+      ['sessions/one', { targets: [{ url: issue(5) }], prefix: '[○ #5]' }],
+    ]);
+    const retired: string[] = [];
+
+    await runStartupSweep({
+      directory: '/repo',
+      marks: DEFAULT_TITLE_MARKS,
+      storage: store.storage,
+      forges: catalogFor(forge),
+      getSession: async () => session('one'),
+      skipRetire: (sessionID, url) => sessionID === 'one' && url === issue(5),
+      updateTitle: async () => {},
+      retireTargets: async (id) => {
+        retired.push(id);
+        return 1;
+      },
+      isClosing: () => false,
+      now: () => 5_000,
+    });
+    expect(retired).toEqual([]);
+    expect(store.map.get(sweepKey())).toEqual({
+      marks: DEFAULT_TITLE_MARKS,
+      checked: { one: 5_000 },
+    });
+  });
 });
