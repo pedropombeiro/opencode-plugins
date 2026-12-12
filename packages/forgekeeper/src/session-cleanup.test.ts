@@ -13,6 +13,7 @@ import type {
 } from './forge';
 import { traits, type ForgeCatalog } from './forges';
 import { linkedMetadata, presenceKey } from './linked-session';
+import type { Lookup } from './store';
 import {
   allRequestsMerged,
   applySessionCleanupToScan,
@@ -823,11 +824,18 @@ describe('cleanupCandidates & cleanupSessions', () => {
         kind: 'found',
         explicitTarget: true,
         requests: [makeMr('1', 'opened')],
-        issues: [{ url: ghIssueUrl('13'), open: true }],
       },
       [{ url: mrUrl('1') }, { url: ghIssueUrl('13') }],
       async () => {
         throw new Error('rate limited');
+      },
+      {
+        previous: {
+          kind: 'found',
+          explicitTarget: true,
+          requests: [makeMr('1', 'opened')],
+          issues: [{ url: ghIssueUrl('13'), open: true }],
+        },
       },
     );
 
@@ -837,7 +845,175 @@ describe('cleanupCandidates & cleanupSessions', () => {
       requests: [makeMr('1', 'opened')],
       issues: [{ url: ghIssueUrl('13'), open: true }],
     });
-    expect(mixedPreservedOnFailure.issueStates).toEqual(new Map([[ghIssueUrl('13'), true]]));
+    expect(mixedPreservedOnFailure.issueStates).toEqual(new Map());
+
+    const previousOpenIssue: Lookup = {
+      kind: 'none',
+      reason: 'The session target is not an MR',
+      issues: [{ url: glIssueUrl('10'), open: true, status: 'In dev' }],
+    };
+
+    // Full transient failure with an identical previous resolved lookup throws
+    // so the store keeps the previous lookup, marks it stale, and backs off.
+    await expect(
+      resolveLookupCleanupReady(
+        { kind: 'none', reason: 'The session target is not an MR' },
+        [{ url: glIssueUrl('10') }],
+        async () => {
+          throw new Error('Forge unavailable');
+        },
+        { previous: previousOpenIssue },
+      ),
+    ).rejects.toThrow('Forge unavailable');
+
+    // Missing (undefined) does not reuse previous status.
+    const missingAfterResolved = await resolveLookupCleanupReady(
+      { kind: 'none', reason: 'The session target is not an MR' },
+      [{ url: glIssueUrl('10') }],
+      async () => undefined,
+      { previous: previousOpenIssue },
+    );
+
+    expect(missingAfterResolved.lookup).toEqual({
+      kind: 'none',
+      reason: 'The session target is not an MR',
+      issues: [{ url: glIssueUrl('10') }],
+    });
+    expect(missingAfterResolved.complete).toBe(false);
+
+    // Partial failure in a multi-issue session keeps the fresh issue and preserves
+    // the failed one's previous status while recording `failed` for stale/backoff.
+    const partialIssueFailure = await resolveLookupCleanupReady(
+      { kind: 'none', reason: 'No session target is an MR' },
+      [{ url: glIssueUrl('10') }, { url: glIssueUrl('11') }],
+      async (ref) => {
+        if (ref.iid === '10') throw new Error('timeout');
+
+        return makeGlIssue(false);
+      },
+      {
+        previous: {
+          kind: 'none',
+          reason: 'No session target is an MR',
+          issues: [
+            { url: glIssueUrl('10'), open: true, status: 'In dev' },
+            { url: glIssueUrl('11'), open: true },
+          ],
+        },
+      },
+    );
+
+    expect(partialIssueFailure.lookup).toEqual({
+      kind: 'none',
+      reason: 'No session target is an MR',
+      issues: [
+        { url: glIssueUrl('10'), open: true, status: 'In dev' },
+        { url: glIssueUrl('11'), open: false },
+      ],
+      failed: [{ url: glIssueUrl('10'), reason: 'timeout' }],
+    });
+    expect(partialIssueFailure.complete).toBe(false);
+    expect(partialIssueFailure.issueStates).toEqual(new Map([[glIssueUrl('11'), false]]));
+
+    // Target set changed while failing: do not throw (would keep old target list).
+    const shrunkOnFailure = await resolveLookupCleanupReady(
+      { kind: 'none', reason: 'The session target is not an MR' },
+      [{ url: glIssueUrl('10') }],
+      async () => {
+        throw new Error('timeout');
+      },
+      {
+        previous: {
+          kind: 'none',
+          reason: 'No session target is an MR',
+          issues: [
+            { url: glIssueUrl('10'), open: true, status: 'In dev' },
+            { url: glIssueUrl('11'), open: false },
+          ],
+        },
+      },
+    );
+
+    expect(shrunkOnFailure.lookup).toEqual({
+      kind: 'none',
+      reason: 'The session target is not an MR',
+      issues: [{ url: glIssueUrl('10'), open: true, status: 'In dev' }],
+      failed: [{ url: glIssueUrl('10'), reason: 'timeout' }],
+    });
+
+    // Full transient failure on an already-retired issue lookup throws to preserve it.
+    await expect(
+      resolveLookupCleanupReady(
+        { kind: 'none', reason: 'No session target is set' },
+        [],
+        async () => {
+          throw new Error('offline');
+        },
+        {
+          retired: [{ url: glIssueUrl('10') }],
+          previous: {
+            kind: 'none',
+            reason: 'The session target is retired',
+            forge: 'gitlab',
+            issues: [{ url: glIssueUrl('10'), open: false, retired: true }],
+            cleanupReady: { kind: 'closed-issues', reason: 'Tracked issue closed' },
+          },
+        },
+      ),
+    ).rejects.toThrow('offline');
+
+    // Transitioning active -> retired during a failure preserves the status with retired: true
+    // instead of throwing (which would keep the old active lookup).
+    const retiringOnFailure = await resolveLookupCleanupReady(
+      { kind: 'none', reason: 'No session target is set' },
+      [],
+      async () => {
+        throw new Error('offline');
+      },
+      {
+        retired: [{ url: glIssueUrl('10') }],
+        previous: {
+          kind: 'none',
+          reason: 'The session target is not an MR',
+          issues: [{ url: glIssueUrl('10'), open: false }],
+        },
+      },
+    );
+
+    expect(retiringOnFailure.lookup).toEqual({
+      kind: 'none',
+      reason: 'The session target is retired',
+      forge: 'gitlab',
+      issues: [{ url: glIssueUrl('10'), open: false, retired: true }],
+      failed: [{ url: glIssueUrl('10'), reason: 'offline' }],
+    });
+    expect(retiringOnFailure.complete).toBe(false);
+
+    // Re-attaching a previously retired issue during a failure clears `retired`
+    // while keeping its last known status.
+    const reactivatedOnFailure = await resolveLookupCleanupReady(
+      { kind: 'none', reason: 'The session target is not an MR' },
+      [{ url: glIssueUrl('10') }],
+      async () => {
+        throw new Error('offline');
+      },
+      {
+        previous: {
+          kind: 'none',
+          reason: 'The session target is retired',
+          forge: 'gitlab',
+          issues: [{ url: glIssueUrl('10'), open: true, status: 'In dev', retired: true }],
+        },
+      },
+    );
+
+    expect(reactivatedOnFailure.lookup).toEqual({
+      kind: 'none',
+      reason: 'The session target is not an MR',
+      issues: [{ url: glIssueUrl('10'), open: true, status: 'In dev' }],
+      failed: [{ url: glIssueUrl('10'), reason: 'offline' }],
+    });
+    expect(reactivatedOnFailure.complete).toBe(false);
   });
 
   test('pruneForeignInboxSession prunes only when foreign instance is not active', async () => {

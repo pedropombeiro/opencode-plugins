@@ -1370,6 +1370,7 @@ export async function setupStatus(
         {
           retired: state.retired,
           loadRequest,
+          previous,
         },
       );
 

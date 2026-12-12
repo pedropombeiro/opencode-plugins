@@ -717,5 +717,42 @@ describe('responsiveFooterSegments', () => {
       { text: '#42', tone: 'muted', url: glUrl, essential: true },
       { text: 'In dev', tone: 'muted', essential: true },
     ]);
+
+    const partialFailedCached: Snapshot = {
+      loading: false,
+      lookup: {
+        kind: 'none',
+        reason: 'No session target is a PR/MR',
+        issues: [
+          { url: glUrl, open: true, status: 'In dev' },
+          { url: ghUrl, open: false },
+        ],
+        failed: [{ url: glUrl, reason: 'timeout' }],
+      },
+    };
+
+    expect(footerSegments(partialFailedCached)).toEqual([
+      { text: '2 issues', tone: 'muted', essential: true },
+      { text: '1 open', tone: 'muted' },
+      { text: '1 closed', tone: 'muted' },
+      { text: 'stale', tone: 'warning', essential: true },
+    ]);
+    expect(detailsMessage(partialFailedCached)).toContain(`Unavailable: ${glUrl} (timeout)`);
+
+    // A first-time failure (no cached status) shows `unavailable`, not `unavailable · stale`.
+    const firstTimeFailed: Snapshot = {
+      loading: false,
+      lookup: {
+        kind: 'none',
+        reason: 'The session target is not an MR',
+        issues: [{ url: glUrl }],
+        failed: [{ url: glUrl, reason: 'rate limited' }],
+      },
+    };
+
+    expect(footerSegments(firstTimeFailed)).toEqual([
+      { text: '#42', tone: 'muted', url: glUrl, essential: true },
+      { text: 'unavailable', tone: 'warning', essential: true },
+    ]);
   });
 });

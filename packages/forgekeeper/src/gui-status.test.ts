@@ -498,6 +498,32 @@ describe('Desktop status pill', () => {
     expect(staleAndUnavailable.rows?.[1].tone).toBe('warning');
     expect(staleAndUnavailable.rows?.[2].tone).toBe('warning');
 
+    const partialFailed = statusPill(
+      {
+        loading: false,
+        lookup: {
+          kind: 'none',
+          reason: 'No session target is a PR/MR',
+          issues: [
+            { url: glUrl, open: true, status: 'In dev' },
+            { url: ghUrl, open: false },
+          ],
+          failed: [{ url: glUrl, reason: 'timeout' }],
+        },
+      },
+      undefined,
+      withCleanup,
+    )!;
+
+    expect(partialFailed.label).toBe('2 issues · stale · 1 open · 1 closed');
+    expect(partialFailed.tone).toBe('warning');
+    expect(partialFailed.rows?.map((row) => row.label)).toEqual([
+      '#10 · In dev',
+      '#11 · closed',
+      'stale',
+      'Show issue status',
+    ]);
+
     const allClosed = statusPill(
       {
         loading: false,

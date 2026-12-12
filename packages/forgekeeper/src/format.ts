@@ -225,6 +225,20 @@ function issueSegments(issues: readonly IssueTargetStatus[]): Segment[] {
   return segments;
 }
 
+export function hasStaleIssues(snapshot: Snapshot): boolean {
+  if (snapshot.error) return true;
+
+  const lookup = snapshot.lookup;
+
+  if (lookup?.kind !== 'none' || !lookup.failed?.length || !lookup.issues?.length) return false;
+
+  const failed = new Set(lookup.failed.map(({ url }) => url));
+
+  return lookup.issues.some(
+    (issue) => !issue.retired && issue.open !== undefined && failed.has(issue.url),
+  );
+}
+
 export function footerSegments(snapshot: Snapshot, defaultForge?: ForgeKind): Segment[] {
   const { lookup, error } = snapshot;
   const stale: Segment[] = error ? [{ text: 'stale', tone: 'warning', essential: true }] : [];
@@ -240,7 +254,12 @@ export function footerSegments(snapshot: Snapshot, defaultForge?: ForgeKind): Se
       lookup?.kind === 'none' ? lookup.issues?.filter((issue) => !issue.retired) : undefined;
 
     if (activeIssues?.length) {
-      return [...issueSegments(activeIssues), ...stale];
+      const issueStale: Segment[] =
+        !stale.length && hasStaleIssues(snapshot)
+          ? [{ text: 'stale', tone: 'warning', essential: true }]
+          : [];
+
+      return [...issueSegments(activeIssues), ...stale, ...issueStale];
     }
 
     const noun = requestNoun(snapshotForge(snapshot, defaultForge));
@@ -436,6 +455,9 @@ export function detailsMessage(
 
         lines.push(`Issue ${state}${retired ? ' (retired target)' : ''}: ${url}`);
       }
+
+      for (const { url, reason } of lookup.failed ?? [])
+        lines.push(`Unavailable: ${url} (${reason})`);
     } else {
       lines.push(`No ${noun} lookup: ${lookup.reason}.`);
     }

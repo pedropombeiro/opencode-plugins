@@ -1,6 +1,7 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 import type { ReviewComment, ReviewRequest } from './forge';
-import { detailsMessage } from './format';
+import { detailsMessage, footerSegments } from './format';
+import { statusPill } from './gui-status';
 import { FETCH_INTERVAL, SETTLE_TIME } from './human-review-watch';
 import { SUMMARY_MAX_TOKENS } from './review-summary';
 import { PENDING_TARGET_TTL_MS } from './server';
@@ -1434,7 +1435,22 @@ describe('startup sweep', () => {
         const unavailable = await app.refresh('one');
 
         expect(lookup).toHaveBeenCalledTimes(1);
-        expect(detailsMessage(unavailable.snapshot)).toContain(`Issue unavailable: ${issue}`);
+        if (outcome === 'failed') {
+          expect(detailsMessage(unavailable.snapshot)).toContain(`Issue open: ${issue}`);
+          expect(detailsMessage(unavailable.snapshot)).toContain('Forge unavailable');
+          expect(footerSegments(unavailable.snapshot).map((segment) => segment.text)).toEqual([
+            '#42',
+            'open',
+            'stale',
+          ]);
+        } else {
+          expect(detailsMessage(unavailable.snapshot)).toContain(`Issue unavailable: ${issue}`);
+          expect(footerSegments(unavailable.snapshot).map((segment) => segment.text)).toEqual([
+            '#42',
+            'unavailable',
+          ]);
+        }
+
         expect(unavailable.snapshot.lookup?.cleanupReady).toBeUndefined();
         await settle();
         expect(await app.target('one')).toMatchObject({ url: issue });
@@ -1444,6 +1460,108 @@ describe('startup sweep', () => {
       }
     },
   );
+
+  test('preserves previous issue workflow status with stale warning on transient refresh failure and recovers on retry', async () => {
+    const forge = new StatusForge();
+
+    forge.issues.set('group/project#42', {
+      forge: 'gitlab',
+      open: true,
+      status: 'In dev',
+      assignees: [],
+      labels: [],
+    });
+    const app = await harness({ status: forge, pluginOptions: quiet });
+
+    try {
+      await app.set({ target: issue });
+      const initial = await app.refresh('one');
+
+      expect(footerSegments(initial.snapshot).map((segment) => segment.text)).toEqual([
+        '#42',
+        'In dev',
+      ]);
+
+      const lookup = spyOn(forge, 'issue').mockRejectedValueOnce(new Error('502 Bad Gateway'));
+      const failed = await app.refresh('one');
+
+      expect(lookup).toHaveBeenCalledTimes(1);
+      expect(footerSegments(failed.snapshot).map((segment) => segment.text)).toEqual([
+        '#42',
+        'In dev',
+        'stale',
+      ]);
+      expect(
+        statusPill(failed.snapshot, undefined, {
+          external: () => {},
+          status: () => {},
+          feedback: () => {},
+        }),
+      ).toMatchObject({
+        label: '#42 · stale · In dev',
+        tone: 'warning',
+      });
+      expect(detailsMessage(failed.snapshot)).toContain(`Issue open (In dev): ${issue}`);
+      expect(detailsMessage(failed.snapshot)).toContain('502 Bad Gateway');
+
+      lookup.mockRestore();
+      const recovered = await app.refresh('one');
+
+      expect(footerSegments(recovered.snapshot).map((segment) => segment.text)).toEqual([
+        '#42',
+        'In dev',
+      ]);
+      expect(recovered.snapshot.error).toBeUndefined();
+    } finally {
+      await app.cleanup();
+    }
+  });
+
+  test('preserves previous issue status on transient failure in mixed sessions and does not retire an attached closed issue on a failed manual refresh', async () => {
+    const forge = new StatusForge();
+    const issueUrl = 'https://gitlab.com/group/a/-/issues/99';
+
+    forge.set('group/a', '1', { state: 'opened' });
+    forge.issues.set('group/a#99', {
+      forge: 'gitlab',
+      open: false,
+      assignees: [],
+      labels: [],
+    });
+    const app = await harness({ status: forge, pluginOptions: quiet });
+
+    try {
+      // Explicitly attach an already-closed issue alongside an open MR.
+      await app.set({ targets: [projectA, issueUrl] });
+      await app.watch(['one'], 'one');
+      await settle();
+
+      // First automatic lookup observes it closed, but keeps it active because it was attached closed.
+      expect(await app.target('one')).toMatchObject({
+        targets: [{ url: projectA }, { url: issueUrl }],
+      });
+      expect(app.lastStatus('one')?.snapshot.lookup).toMatchObject({
+        kind: 'found',
+        issues: [{ url: issueUrl, open: false }],
+      });
+
+      // A failing manual refresh must preserve the prior issue status AND must not retire it.
+      const lookup = spyOn(forge, 'issue').mockRejectedValueOnce(new Error('rate limited'));
+      const refreshed = await app.refresh('one');
+
+      expect(lookup).toHaveBeenCalledTimes(1);
+      expect(refreshed.snapshot.lookup).toMatchObject({
+        kind: 'found',
+        issues: [{ url: issueUrl, open: false }],
+      });
+      await settle();
+      expect(await app.target('one')).toMatchObject({
+        targets: [{ url: projectA }, { url: issueUrl }],
+      });
+    } finally {
+      await app.cleanup();
+    }
+  });
 
   test('defers retiring a GitHub PR whose lifecycle record or unread inbox item uses different repo casing', async () => {
     const ghLower = 'https://github.com/owner/repo/pull/42';

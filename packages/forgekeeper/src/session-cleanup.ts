@@ -1372,37 +1372,106 @@ export async function cleanupSessions(
   };
 }
 
+interface IssueLookupBatch {
+  issues: IssueTargetStatus[];
+  freshStates: Map<string, boolean>;
+  failed: { url: string; reason: string }[];
+  error?: Error;
+  anyFresh: boolean;
+  reusedSameTargets: boolean;
+}
+
+interface IssueOutcome {
+  entry: IssueTargetStatus;
+  fresh: boolean;
+  reusedSameState: boolean;
+  error?: Error;
+  failure?: { url: string; reason: string };
+}
+
 async function lookupIssues(
   targets: readonly ParsedTarget[],
   load: (ref: ReviewRef) => Promise<IssueSnapshot | undefined>,
   retired = false,
   previous?: readonly IssueTargetStatus[],
-): Promise<IssueTargetStatus[]> {
-  return Promise.all(
-    targets.map(async ({ url, ref }) => {
-      const issue = await Promise.resolve()
-        .then(() => load(ref))
-        .catch(() => undefined);
+): Promise<IssueLookupBatch> {
+  const outcomes = await Promise.all(
+    targets.map(async ({ url, ref }): Promise<IssueOutcome> => {
+      try {
+        const issue = await load(ref);
 
-      if (!issue) {
-        // A failed load keeps the previous status, like locateTargets does
-        // for PRs/MRs, so a transient failure does not flip the footer and
-        // the pill from the last known state to `unavailable`.
+        if (!issue) {
+          return {
+            entry: { url, ...(retired ? { retired } : {}) },
+            fresh: false,
+            reusedSameState: false,
+          };
+        }
+
+        const status = issue.forge === 'gitlab' ? issue.status?.trim() || undefined : undefined;
+
+        return {
+          entry: {
+            url,
+            open: issue.open,
+            ...(status ? { status } : {}),
+            ...(retired ? { retired } : {}),
+          },
+          fresh: true,
+          reusedSameState: false,
+        };
+      } catch (caught) {
+        // A thrown lookup error keeps the previous resolved status, like
+        // locateTargets does for PRs/MRs, so a transient failure does not
+        // flip the footer and pill from the last known state to `unavailable`.
+        const error = caught instanceof Error ? caught : new Error(String(caught));
         const last = previous?.find((entry) => entry.url === url);
+        const hasPrevious = last !== undefined && last.open !== undefined;
+        const entry: IssueTargetStatus = hasPrevious
+          ? {
+              url,
+              open: last.open,
+              ...(last.status ? { status: last.status } : {}),
+              ...(retired ? { retired } : {}),
+            }
+          : { url, ...(retired ? { retired } : {}) };
 
-        if (last) return last;
+        return {
+          entry,
+          fresh: false,
+          reusedSameState: hasPrevious && Boolean(last.retired) === retired,
+          error,
+          failure: {
+            url,
+            reason: error.message,
+          },
+        };
       }
-
-      const status = issue?.forge === 'gitlab' ? issue.status?.trim() || undefined : undefined;
-
-      return {
-        url,
-        ...(issue ? { open: issue.open } : {}),
-        ...(status ? { status } : {}),
-        ...(retired ? { retired } : {}),
-      };
     }),
   );
+
+  const issues = outcomes.map(({ entry }) => entry);
+  const freshStates = new Map<string, boolean>();
+  const failed: { url: string; reason: string }[] = [];
+  let error: Error | undefined;
+  let anyFresh = false;
+
+  for (const outcome of outcomes) {
+    if (outcome.fresh && outcome.entry.open !== undefined) {
+      anyFresh = true;
+      freshStates.set(outcome.entry.url, outcome.entry.open);
+    }
+
+    if (outcome.failure) failed.push(outcome.failure);
+    if (outcome.error && error === undefined) error = outcome.error;
+  }
+
+  const reusedSameTargets =
+    previous !== undefined &&
+    previous.length === targets.length &&
+    outcomes.every((outcome) => outcome.reusedSameState);
+
+  return { issues, freshStates, failed, error, anyFresh, reusedSameTargets };
 }
 
 export async function resolveLookupCleanupReady(
@@ -1412,6 +1481,7 @@ export async function resolveLookupCleanupReady(
   options?: {
     retired?: readonly Target[];
     loadRequest?: (ref: ReviewRef) => Promise<ReviewRequest | undefined>;
+    previous?: Lookup;
   },
 ): Promise<{
   lookup: Lookup;
@@ -1420,22 +1490,17 @@ export async function resolveLookupCleanupReady(
   issueStates?: Map<string, boolean>;
 }> {
   const { mergeRequests, issues, unknown } = splitCleanupTargets(targets);
+  const previousIssues = options?.previous?.issues ?? lookup.issues;
 
   if (mergeRequests.length > 0) {
     const targetKey = JSON.stringify(
       mergeRequests.map((entry) => refIdentity('merge-request', entry.ref)).sort(),
     );
-    const settledIssues =
-      issues.length > 0 ? await lookupIssues(issues, loadIssue, false, lookup.issues) : undefined;
-    const issueStates = settledIssues
-      ? new Map(
-          settledIssues.flatMap(({ url, open }) =>
-            open === undefined ? [] : [[url, open] as const],
-          ),
-        )
-      : undefined;
+    const issueBatch =
+      issues.length > 0 ? await lookupIssues(issues, loadIssue, false, previousIssues) : undefined;
+    const issueStates = issueBatch ? issueBatch.freshStates : undefined;
     const withIssues = <T extends Lookup>(value: T): T =>
-      settledIssues?.length ? { ...value, issues: settledIssues } : value;
+      issueBatch?.issues.length ? { ...value, issues: issueBatch.issues } : value;
 
     if (lookup.kind !== 'found' || !lookup.explicitTarget) {
       return {
@@ -1476,27 +1541,44 @@ export async function resolveLookupCleanupReady(
 
   if (issues.length > 0 && lookup.kind === 'none' && !lookup.explicitTarget) {
     const targetKey = JSON.stringify(issues.map((entry) => refIdentity('issue', entry.ref)).sort());
-    const settled = await lookupIssues(issues, loadIssue, false, lookup.issues);
-    const complete = settled.every(({ open }) => open !== undefined);
-    const issueStates = new Map(
-      settled.flatMap(({ url, open }) => (open === undefined ? [] : [[url, open] as const])),
-    );
+    const batch = await lookupIssues(issues, loadIssue, false, previousIssues);
 
-    if (settled.every(({ open }) => open === false)) {
+    // When every tracked issue failed with an error and the previous lookup
+    // already resolved the exact same target set, throw so the store keeps the
+    // previous lookup, marks the snapshot stale with the error, and backs off.
+    if (
+      batch.error !== undefined &&
+      !batch.anyFresh &&
+      batch.reusedSameTargets &&
+      options?.previous?.kind === 'none'
+    ) {
+      throw batch.error;
+    }
+
+    const complete =
+      batch.failed.length === 0 && batch.issues.every(({ open }) => open !== undefined);
+    const issueStates = batch.freshStates;
+    const next: Extract<Lookup, { kind: 'none' }> = {
+      ...lookup,
+      issues: batch.issues,
+    };
+
+    if (batch.failed.length) next.failed = batch.failed;
+    else delete next.failed;
+
+    if (complete && batch.issues.every(({ open }) => open === false)) {
       const cleanupReady: CleanupReady = {
         kind: 'closed-issues',
         reason: issues.length === 1 ? 'Tracked issue closed' : 'All tracked issues closed',
       };
 
       return {
-        lookup: { ...lookup, issues: settled, cleanupReady },
+        lookup: { ...next, cleanupReady },
         targetKey,
         complete: true,
         issueStates,
       };
     }
-
-    const next = { ...lookup, issues: settled };
 
     delete next.cleanupReady;
     return { lookup: next, targetKey, complete, issueStates };
@@ -1563,10 +1645,26 @@ export async function resolveLookupCleanupReady(
       const targetKey = JSON.stringify(
         retiredTargets.issues.map((entry) => refIdentity('issue', entry.ref)).sort(),
       );
-      const settled = await lookupIssues(retiredTargets.issues, loadIssue, true, lookup.issues);
-      const complete = settled.every(({ open }) => open !== undefined);
+      const batch = await lookupIssues(retiredTargets.issues, loadIssue, true, previousIssues);
 
-      if (settled.every(({ open }) => open === false)) {
+      if (
+        batch.error !== undefined &&
+        !batch.anyFresh &&
+        batch.reusedSameTargets &&
+        options?.previous?.kind === 'none'
+      ) {
+        throw batch.error;
+      }
+
+      const complete =
+        batch.failed.length === 0 && batch.issues.every(({ open }) => open !== undefined);
+      const next: Extract<Lookup, { kind: 'none' }> = {
+        ...base,
+        issues: batch.issues,
+        ...(batch.failed.length ? { failed: batch.failed } : {}),
+      };
+
+      if (complete && batch.issues.every(({ open }) => open === false)) {
         const cleanupReady: CleanupReady = {
           kind: 'closed-issues',
           reason:
@@ -1576,13 +1674,13 @@ export async function resolveLookupCleanupReady(
         };
 
         return {
-          lookup: { ...base, issues: settled, cleanupReady },
+          lookup: { ...next, cleanupReady },
           targetKey,
           complete: true,
         };
       }
 
-      return { lookup: { ...base, issues: settled }, targetKey, complete };
+      return { lookup: next, targetKey, complete };
     }
 
     return { lookup: base, complete: true };
