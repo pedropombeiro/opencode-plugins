@@ -1,3 +1,5 @@
+import { searchOutput } from './search-schema.ts';
+
 const requestSchema = {
   type: 'object',
   properties: {
@@ -39,7 +41,7 @@ export const SessionSearchRpc = {
   id: 'opencode-session-finder',
   methods: {
     handled: { input: handledSchema, output: { type: 'object', additionalProperties: false } },
-    search: { input: searchSchema, output: { type: 'object' } },
+    search: { input: searchSchema, output: searchOutput },
   },
   events: {
     requested: { schema: requestSchema },
