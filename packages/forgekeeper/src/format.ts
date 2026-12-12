@@ -234,8 +234,13 @@ export function footerSegments(snapshot: Snapshot, defaultForge?: ForgeKind): Se
   // as in a new session, may concern no PR/MR at all; /forge-status still
   // explains it.
   if (!lookup || lookup.kind === 'none' || lookup.requests.length === 0) {
-    if (lookup?.kind === 'none' && lookup.issues?.length) {
-      return [...issueSegments(lookup.issues), ...stale];
+    // Retired issues left the session's targets; only active ones render, so
+    // an all-retired snapshot keeps the closed-issues cleanup pill reachable.
+    const activeIssues =
+      lookup?.kind === 'none' ? lookup.issues?.filter((issue) => !issue.retired) : undefined;
+
+    if (activeIssues?.length) {
+      return [...issueSegments(activeIssues), ...stale];
     }
 
     const noun = requestNoun(snapshotForge(snapshot, defaultForge));

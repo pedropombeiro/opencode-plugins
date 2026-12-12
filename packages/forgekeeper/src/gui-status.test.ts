@@ -253,6 +253,46 @@ describe('Desktop status pill', () => {
       'Tracked issue closed · /forge-cleanup',
     );
 
+    // Production snapshots carry the retired issue in lookup.issues; the
+    // pill must still reach the cleanup state instead of rendering the
+    // retired issue as active.
+    const retiredIssuesPill = statusPill(
+      {
+        loading: false,
+        lookup: {
+          kind: 'none',
+          reason: 'All session targets are retired',
+          cleanupReady: { kind: 'closed-issues', reason: 'Tracked issue closed' },
+          issues: [{ url: 'https://github.com/acme/app/issues/42', open: false, retired: true }],
+        },
+      },
+      undefined,
+      withCleanup,
+    );
+
+    expect(retiredIssuesPill?.label).toBe('✓ Tracked issue closed');
+    expect(retiredIssuesPill?.tone).toBe('success');
+
+    const activeWithRetiredPill = statusPill(
+      {
+        loading: false,
+        lookup: {
+          kind: 'none',
+          reason: 'not a PR/MR',
+          issues: [
+            { url: 'https://github.com/acme/app/issues/42', open: true },
+            { url: 'https://github.com/acme/app/issues/43', open: false, retired: true },
+          ],
+        },
+      },
+      undefined,
+      actions,
+    );
+
+    expect(activeWithRetiredPill?.title).toBe('Issue status');
+    expect(activeWithRetiredPill?.label).toContain('#42');
+    expect(activeWithRetiredPill?.label).not.toContain('#43');
+
     const retiredMrPill = statusPill(
       {
         loading: false,

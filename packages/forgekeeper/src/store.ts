@@ -134,6 +134,18 @@ interface Entry {
 export const unresolved = (lookup: Lookup | undefined) =>
   lookup?.kind === 'none' && lookup.explicitTarget === true;
 
+// Issue targets the session still tracks (not retired), so their open/closed
+// and workflow state keeps polling while the session is visible.
+export const activeIssueLookup = (lookup: Lookup | undefined) =>
+  lookup?.kind === 'none' && !!lookup.issues?.some((issue) => !issue.retired);
+
+// An issue lookup that has not resolved every tracked issue yet: the load
+// failed and no previous status covered it, so the result is incomplete and
+// worth a backoff retry.
+export const pendingIssueLookup = (lookup: Lookup | undefined) =>
+  lookup?.kind === 'none' &&
+  !!lookup.issues?.some((issue) => !issue.retired && issue.open === undefined);
+
 export function createStatusStore(options: StoreOptions) {
   const now = options.now ?? Date.now;
   const setTimer = options.setTimer ?? ((callback, delay) => setTimeout(callback, delay));
@@ -186,13 +198,18 @@ export function createStatusStore(options: StoreOptions) {
 
     const lookup = value.snapshot.lookup;
 
-    // Without a PR/MR there is nothing to watch; turn ends, branch changes, and
-    // the command still look again. Explicit targets that couldn't be resolved
-    // are retried, with backoff, since they may become available.
+    // Without a PR/MR or a tracked issue there is nothing to watch; turn
+    // ends, branch changes, and the command still look again. Explicit
+    // targets that couldn't be resolved are retried, with backoff, since
+    // they may become available, and so is an incomplete issue lookup.
+    // Tracked issues poll on the interval like PR/MR requests, so external
+    // state changes reach the pill and footer between turns.
     if (
       !value.snapshot.error &&
       !unresolved(lookup) &&
-      (lookup?.kind !== 'found' || lookup.requests.length === 0)
+      !pendingIssueLookup(lookup) &&
+      (lookup?.kind !== 'found' || lookup.requests.length === 0) &&
+      !activeIssueLookup(lookup)
     )
       return;
 
@@ -230,8 +247,10 @@ export function createStatusStore(options: StoreOptions) {
 
           const previous = value.snapshot.lookup;
 
-          // An unresolved explicit target backs off like a failure.
-          value.failures = unresolved(lookup) ? value.failures + 1 : 0;
+          // An unresolved explicit target or an incomplete issue lookup
+          // backs off like a failure.
+          value.failures =
+            unresolved(lookup) || pendingIssueLookup(lookup) ? value.failures + 1 : 0;
           update(key, value, {
             lookup,
             fetchedAt: now(),

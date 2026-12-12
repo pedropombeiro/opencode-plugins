@@ -682,6 +682,29 @@ describe('cleanupCandidates & cleanupSessions', () => {
       reason: 'Tracked issue closed',
     });
 
+    const preservedOnFailure = await resolveLookupCleanupReady(
+      {
+        kind: 'none',
+        reason: 'not a PR/MR',
+        issues: [
+          { url: glIssueUrl('10'), open: true, status: 'In dev' },
+          { url: glIssueUrl('11') },
+        ],
+      },
+      [{ url: glIssueUrl('10') }, { url: glIssueUrl('11') }],
+      async () => {
+        throw new Error('rate limited');
+      },
+    );
+
+    // A failed refresh keeps the previous status, like locateTargets does
+    // for PRs/MRs; the never-resolved entry stays incomplete, which the
+    // store reads as worth a backoff retry.
+    expect(preservedOnFailure.lookup).toMatchObject({
+      kind: 'none',
+      issues: [{ url: glIssueUrl('10'), open: true, status: 'In dev' }, { url: glIssueUrl('11') }],
+    });
+
     const retiredMerged = await resolveLookupCleanupReady(
       { kind: 'none', reason: 'No session target is set' },
       [],

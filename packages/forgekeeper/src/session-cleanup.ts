@@ -1376,12 +1376,23 @@ async function lookupIssues(
   targets: readonly ParsedTarget[],
   load: (ref: ReviewRef) => Promise<IssueSnapshot | undefined>,
   retired = false,
+  previous?: readonly IssueTargetStatus[],
 ): Promise<IssueTargetStatus[]> {
   return Promise.all(
     targets.map(async ({ url, ref }) => {
       const issue = await Promise.resolve()
         .then(() => load(ref))
         .catch(() => undefined);
+
+      if (!issue) {
+        // A failed load keeps the previous status, like locateTargets does
+        // for PRs/MRs, so a transient failure does not flip the footer and
+        // the pill from the last known state to `unavailable`.
+        const last = previous?.find((entry) => entry.url === url);
+
+        if (last) return last;
+      }
+
       const status = issue?.forge === 'gitlab' ? issue.status?.trim() || undefined : undefined;
 
       return {
@@ -1448,7 +1459,7 @@ export async function resolveLookupCleanupReady(
 
   if (issues.length > 0 && lookup.kind === 'none' && !lookup.explicitTarget) {
     const targetKey = JSON.stringify(issues.map((entry) => refIdentity('issue', entry.ref)).sort());
-    const settled = await lookupIssues(issues, loadIssue);
+    const settled = await lookupIssues(issues, loadIssue, false, lookup.issues);
     const complete = settled.every(({ open }) => open !== undefined);
     const issueStates = new Map(
       settled.flatMap(({ url, open }) => (open === undefined ? [] : [[url, open] as const])),
@@ -1535,7 +1546,7 @@ export async function resolveLookupCleanupReady(
       const targetKey = JSON.stringify(
         retiredTargets.issues.map((entry) => refIdentity('issue', entry.ref)).sort(),
       );
-      const settled = await lookupIssues(retiredTargets.issues, loadIssue, true);
+      const settled = await lookupIssues(retiredTargets.issues, loadIssue, true, lookup.issues);
       const complete = settled.every(({ open }) => open !== undefined);
 
       if (settled.every(({ open }) => open === false)) {

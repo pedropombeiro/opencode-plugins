@@ -701,5 +701,21 @@ describe('responsiveFooterSegments', () => {
       { text: '1 unavailable', tone: 'warning', essential: true },
     ]);
     expect(responsiveFooterSegments(openGl, 5).map((segment) => segment.text)).toEqual(['#42']);
+
+    const retiredOnly = issueSnapshot([{ url: glUrl, open: false, retired: true }]);
+
+    // Retired issues left the session's targets: the footer renders nothing,
+    // which keeps the closed-issues cleanup pill reachable.
+    expect(footerSegments(retiredOnly)).toEqual([]);
+
+    const activeWithRetired = issueSnapshot([
+      { url: glUrl, open: true, status: 'In dev' },
+      { url: ghUrl, open: false, retired: true },
+    ]);
+
+    expect(footerSegments(activeWithRetired)).toEqual([
+      { text: '#42', tone: 'muted', url: glUrl, essential: true },
+      { text: 'In dev', tone: 'muted', essential: true },
+    ]);
   });
 });

@@ -730,6 +730,11 @@ export default Plugin.define({
         snapshotForge(snapshot(), forgeFor(server(), place().directory)),
       );
       const noun = createMemo(() => requestNoun(forge()));
+      const issueOnly = createMemo(() => {
+        const lookup = snapshot().lookup;
+
+        return lookup?.kind === 'none' && !!lookup.issues?.length;
+      });
       const ready = createMemo(() => cleanupReadyOf(snapshot()));
       const [cleaning, setCleaning] = createSignal(false);
       const found = () => {
@@ -741,7 +746,7 @@ export default Plugin.define({
       return (
         <div class="forgekeeper-panel">
           <header>
-            <h2>{noun()} status</h2>
+            <h2>{issueOnly() ? 'Issue status' : `${noun()} status`}</h2>
             <Show when={entry().isSupported()}>
               <div class="fk-actions">
                 <Show when={ready()}>
@@ -1425,9 +1430,14 @@ export default Plugin.define({
       github: tab(STATUS_TAB, 'PR status'),
       gitlab: tab(STATUS_TAB, 'MR status'),
       mixed: tab(STATUS_TAB, 'PR/MR status'),
+      issue: tab(STATUS_TAB, 'Issue status'),
     };
     const statusTabFor = (session: MountedSession): PanelTab => {
-      const forge = sessionForge(session.server, placeOf(session));
+      const place = placeOf(session);
+      const lookup = snapshotOf(session.server, place).lookup;
+      const forge = sessionForge(session.server, place);
+
+      if (lookup?.kind === 'none' && lookup.issues?.length) return statusTabs.issue;
 
       return forge ? statusTabs[forge] : statusTabs.mixed;
     };

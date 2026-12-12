@@ -19,7 +19,13 @@ export function statusPill(
 
   if (!segments.length && !updates && !cleanupOnly) return undefined;
 
-  const issues = snapshot.lookup?.kind === 'none' ? snapshot.lookup.issues : undefined;
+  // Retired issues render in the details, not the pill: they left the
+  // session's targets, so they must not read as active or block the
+  // closed-issues cleanup state.
+  const issues =
+    snapshot.lookup?.kind === 'none'
+      ? snapshot.lookup.issues?.filter((issue) => !issue.retired)
+      : undefined;
   const issueOnly = !!issues?.length || (cleanupOnly && ready?.kind === 'closed-issues');
   const noun = requestNoun(snapshotForge(snapshot, defaultForge));
   const title = issueOnly ? 'Issue status' : `${noun} status`;

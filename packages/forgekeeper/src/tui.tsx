@@ -837,6 +837,11 @@ export default {
       const snapshot = createMemo(() => snapshotOf(props.place));
       const defaultForge = createMemo(() => forgeFor(props.place.directory));
       const noun = createMemo(() => requestNoun(snapshotForge(snapshot(), defaultForge())));
+      const issueOnly = createMemo(() => {
+        const lookup = snapshot().lookup;
+
+        return lookup?.kind === 'none' && !!lookup.issues?.length;
+      });
       const items = createMemo(() =>
         props.place.directory === feedbackDirectory()
           ? sessionItems(feedback(), props.place.key === HOME ? undefined : props.place.key)
@@ -935,7 +940,7 @@ export default {
         >
           <box height={1} flexShrink={0} flexDirection="row" justifyContent="space-between">
             <text fg={context.theme.text.base}>
-              <b>{noun()} status</b>
+              <b>{issueOnly() ? 'Issue status' : `${noun()} status`}</b>
             </text>
             <text fg={context.theme.text.muted} onMouseUp={close}>
               esc
