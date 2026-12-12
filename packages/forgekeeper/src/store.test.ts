@@ -494,6 +494,57 @@ describe('createStatusStore', () => {
     expect(new Set(keys)).toEqual(new Set(['/a']));
   });
 
+  test('polls issue-only lookups on the interval', async () => {
+    let calls = 0;
+    const { store, pending, advance } = harness(async () => {
+      calls++;
+      return {
+        kind: 'none',
+        reason: 'No PR/MR',
+        issues: [{ url: 'https://github.com/a/b/issues/1', open: true }],
+      };
+    });
+    const release = store.acquire('/a');
+
+    await store.refresh('/a');
+    expect(pending()).toEqual([100]);
+
+    await advance(100);
+    expect(calls).toBe(2);
+    release();
+    expect(pending()).toEqual([]);
+  });
+
+  test('retries an incomplete issue lookup with backoff', async () => {
+    let calls = 0;
+    const { store, pending, advance } = harness(async () => {
+      calls++;
+      return {
+        kind: 'none',
+        reason: 'No PR/MR',
+        issues: [{ url: 'https://github.com/a/b/issues/1', open: calls < 2 ? undefined : true }],
+      };
+    });
+    const release = store.acquire('/a');
+
+    await store.refresh('/a');
+    // The first load left the issue unresolved: the retry backs off.
+    expect(pending()).toEqual([200]);
+
+    await advance(200);
+    expect(calls).toBe(2);
+    const lookup = store.get('/a')?.lookup;
+
+    expect(lookup?.kind === 'none' && lookup.issues?.[0]?.open).toBe(true);
+    // The retry resolved the issue: polling continues on the interval.
+    expect(pending()).toEqual([100]);
+
+    await advance(100);
+    expect(calls).toBe(3);
+    release();
+    expect(pending()).toEqual([]);
+  });
+
   test('reloads after an invalidation during a load', async () => {
     let resolve: (lookup: Lookup) => void = () => {};
     let calls = 0;

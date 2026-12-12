@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { InboxState } from './feedback-inbox';
 import type { GitHubPullRequest, GitLabMergeRequest, ReviewComment } from './forge';
 import { footerSegments } from './format';
+import { statusPill } from './gui-status';
 import { FETCH_INTERVAL, SETTLE_TIME } from './human-review-watch';
 import {
   announcedIn,
@@ -88,6 +89,46 @@ describe('PR/MR status', () => {
     await settle();
     expect(app.lastStatus()?.snapshot.targeted).toBeUndefined();
     await app.cleanup();
+  });
+
+  test('publishes issue status for issue-only sessions so the footer and Desktop pill show it', async () => {
+    const forge = new StatusForge();
+    const issueUrl = 'https://gitlab.com/group/a/-/issues/10';
+
+    forge.issues.set('group/a#10', {
+      forge: 'gitlab',
+      open: true,
+      status: 'In dev',
+      assignees: ['pedro'],
+      labels: [],
+    });
+
+    const app = await harness({ status: forge, pluginOptions: quiet });
+
+    try {
+      await app.set({ target: issueUrl });
+      await app.watch(['one'], 'one');
+      await settle();
+
+      const { snapshot } = await app.refresh('one');
+
+      expect(footerSegments(snapshot)).toEqual([
+        { text: '#10', tone: 'muted', url: issueUrl, essential: true },
+        { text: 'In dev', tone: 'muted', essential: true },
+      ]);
+      expect(
+        statusPill(snapshot, undefined, {
+          external: () => {},
+          status: () => {},
+          feedback: () => {},
+        }),
+      ).toMatchObject({
+        label: '#10 · In dev',
+        title: 'Issue status',
+      });
+    } finally {
+      await app.cleanup();
+    }
   });
 
   test('sends only JSON over RPC, even after a lookup clears an error', async () => {

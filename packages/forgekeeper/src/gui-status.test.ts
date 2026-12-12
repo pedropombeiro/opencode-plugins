@@ -253,6 +253,46 @@ describe('Desktop status pill', () => {
       'Tracked issue closed · /forge-cleanup',
     );
 
+    // Production snapshots carry the retired issue in lookup.issues; the
+    // pill must still reach the cleanup state instead of rendering the
+    // retired issue as active.
+    const retiredIssuesPill = statusPill(
+      {
+        loading: false,
+        lookup: {
+          kind: 'none',
+          reason: 'All session targets are retired',
+          cleanupReady: { kind: 'closed-issues', reason: 'Tracked issue closed' },
+          issues: [{ url: 'https://github.com/acme/app/issues/42', open: false, retired: true }],
+        },
+      },
+      undefined,
+      withCleanup,
+    );
+
+    expect(retiredIssuesPill?.label).toBe('✓ Tracked issue closed');
+    expect(retiredIssuesPill?.tone).toBe('success');
+
+    const activeWithRetiredPill = statusPill(
+      {
+        loading: false,
+        lookup: {
+          kind: 'none',
+          reason: 'not a PR/MR',
+          issues: [
+            { url: 'https://github.com/acme/app/issues/42', open: true },
+            { url: 'https://github.com/acme/app/issues/43', open: false, retired: true },
+          ],
+        },
+      },
+      undefined,
+      actions,
+    );
+
+    expect(activeWithRetiredPill?.title).toBe('Issue status');
+    expect(activeWithRetiredPill?.label).toContain('#42');
+    expect(activeWithRetiredPill?.label).not.toContain('#43');
+
     const retiredMrPill = statusPill(
       {
         loading: false,
@@ -305,5 +345,180 @@ describe('Desktop status pill', () => {
 
     expect(fallbackPill.title).toBe('PR status');
     expect(fallbackPill.rows?.find((row) => row.id === 'details')?.label).toBe('Show PR status');
+  });
+
+  test('renders issue-only pills with GitLab workflow status, clickable links, and cleanup', () => {
+    const { actions, calls } = harness();
+    const withCleanup = { ...actions, cleanup: () => calls.push('cleanup') };
+    const glUrl = 'https://gitlab.com/group/project/-/issues/42';
+    const ghUrl = 'https://github.com/owner/repo/issues/7';
+
+    const openGl = statusPill(
+      {
+        loading: false,
+        lookup: {
+          kind: 'none',
+          reason: 'The session target is not an MR',
+          forge: 'gitlab',
+          issues: [{ url: glUrl, open: true, status: 'In dev' }],
+        },
+      },
+      undefined,
+      withCleanup,
+    )!;
+
+    expect(openGl.label).toBe('#42 · In dev');
+    expect(openGl.tone).toBeUndefined();
+    expect(openGl.title).toBe('Issue status');
+    expect(openGl.rows?.map((row) => row.label)).toEqual(['#42', 'In dev', 'Show issue status']);
+    openGl.rows?.[0].run?.();
+    openGl.rows?.find((row) => row.id === 'details')?.run?.();
+    expect(calls).toEqual([glUrl, 'status']);
+
+    const openGh = statusPill(
+      {
+        loading: false,
+        lookup: {
+          kind: 'none',
+          reason: 'The session target is not a PR',
+          forge: 'github',
+          issues: [{ url: ghUrl, open: true }],
+        },
+      },
+      undefined,
+      withCleanup,
+    )!;
+
+    expect(openGh.label).toBe('#7 · open');
+    expect(openGh.tone).toBeUndefined();
+    expect(openGh.title).toBe('Issue status');
+
+    const closed = statusPill(
+      {
+        loading: false,
+        lookup: {
+          kind: 'none',
+          reason: 'The session target is not an MR',
+          forge: 'gitlab',
+          issues: [{ url: glUrl, open: false }],
+          cleanupReady: { kind: 'closed-issues', reason: 'Tracked issue closed' },
+        },
+      },
+      undefined,
+      withCleanup,
+    )!;
+
+    expect(closed.label).toBe('#42 · closed');
+    expect(closed.tone).toBe('success');
+    expect(closed.title).toBe('Issue status');
+    expect(closed.rows?.map((row) => row.label)).toEqual([
+      '#42',
+      'closed',
+      'Show issue status',
+      'Tracked issue closed · /forge-cleanup',
+    ]);
+    expect(closed.rows?.[1].tone).toBe('success');
+
+    const unavailable = statusPill(
+      {
+        loading: false,
+        lookup: {
+          kind: 'none',
+          reason: 'The session target is not a PR',
+          forge: 'github',
+          issues: [{ url: ghUrl }],
+        },
+      },
+      undefined,
+      withCleanup,
+    )!;
+
+    expect(unavailable.label).toBe('#7 · unavailable');
+    expect(unavailable.tone).toBe('warning');
+    expect(unavailable.rows?.[1].tone).toBe('warning');
+  });
+
+  test('summarizes multiple tracked issues in the pill label and lists clickable rows in the menu', () => {
+    const { actions, calls } = harness();
+    const withCleanup = { ...actions, cleanup: () => calls.push('cleanup') };
+    const glUrl = 'https://gitlab.com/group/project/-/issues/10';
+    const ghUrl = 'https://github.com/owner/repo/issues/11';
+
+    const mixed = statusPill(
+      {
+        loading: false,
+        lookup: {
+          kind: 'none',
+          reason: 'No session target is a PR/MR',
+          issues: [
+            { url: glUrl, open: true, status: 'In dev' },
+            { url: ghUrl, open: false },
+          ],
+        },
+      },
+      undefined,
+      withCleanup,
+    )!;
+
+    expect(mixed.label).toBe('2 issues · 1 open · 1 closed');
+    expect(mixed.tone).toBeUndefined();
+    expect(mixed.title).toBe('Issue status');
+    expect(mixed.rows?.map((row) => row.label)).toEqual([
+      '#10 · In dev',
+      '#11 · closed',
+      'Show issue status',
+    ]);
+    expect(mixed.rows?.[1].tone).toBe('success');
+    mixed.rows?.[0].run?.();
+    mixed.rows?.[1].run?.();
+    expect(calls).toEqual([glUrl, ghUrl]);
+
+    const staleAndUnavailable = statusPill(
+      {
+        loading: false,
+        error: { kind: 'request', message: 'timeout', at: 0 },
+        lookup: {
+          kind: 'none',
+          reason: 'No session target is a PR/MR',
+          issues: [{ url: 'https://example.com/custom', open: true }, { url: ghUrl }],
+        },
+      },
+      undefined,
+      withCleanup,
+    )!;
+
+    expect(staleAndUnavailable.label).toBe('2 issues · 1 unavailable · stale · 1 open');
+    expect(staleAndUnavailable.tone).toBe('warning');
+    expect(staleAndUnavailable.rows?.map((row) => row.label)).toEqual([
+      'issue · open',
+      '#11 · unavailable',
+      'stale',
+      'Show issue status',
+    ]);
+    expect(staleAndUnavailable.rows?.[1].tone).toBe('warning');
+    expect(staleAndUnavailable.rows?.[2].tone).toBe('warning');
+
+    const allClosed = statusPill(
+      {
+        loading: false,
+        lookup: {
+          kind: 'none',
+          reason: 'No session target is a PR/MR',
+          issues: [
+            { url: glUrl, open: false },
+            { url: ghUrl, open: false },
+          ],
+          cleanupReady: { kind: 'closed-issues', reason: 'All tracked issues closed' },
+        },
+      },
+      undefined,
+      withCleanup,
+    )!;
+
+    expect(allClosed.label).toBe('2 issues · 2 closed');
+    expect(allClosed.tone).toBe('success');
+    expect(allClosed.rows?.find((row) => row.id === 'cleanup')?.label).toBe(
+      'All tracked issues closed · /forge-cleanup',
+    );
   });
 });
