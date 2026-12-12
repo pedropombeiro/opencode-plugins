@@ -23,9 +23,10 @@ type Assert<T extends true> = T;
 // The declared search output schema and the db Result must stay the same
 // shape: handlers type their return against the schema, and the TUI reads
 // rpc responses through a cast to db's Result. If either side drifts, this
-// alias stops compiling.
+// alias stops compiling. The mismatch branches return `false`, not `never`:
+// `never` satisfies the `Assert` constraint, which would let a drift compile.
 export type SchemaResultWeld = Assert<
-  Result extends Output<'search'> ? (Output<'search'> extends Result ? true : never) : never
+  Result extends Output<'search'> ? (Output<'search'> extends Result ? true : false) : false
 >;
 
 export default {
