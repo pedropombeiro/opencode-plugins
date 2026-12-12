@@ -3,8 +3,10 @@ import { existsSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-export const SOURCES = ['tools', 'reasoning', 'system'] as const;
-export type Source = (typeof SOURCES)[number];
+import { SOURCES, type Source } from './search-schema.ts';
+
+export { SOURCES };
+export type { Source };
 export type Mode = 'phrase' | 'words';
 
 export interface SearchOptions {
