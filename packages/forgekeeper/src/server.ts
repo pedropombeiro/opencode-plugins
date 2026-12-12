@@ -814,6 +814,17 @@ export async function setupServer(
         await rpc.events.emit('notice', { sessionID, variant: 'info', message });
       },
     });
+    editor.add({
+      name: 'forge-prune',
+      description: 'Check session targets and retire merged PRs/MRs or closed issues',
+      execute: async ({ sessionID, prompt }) => {
+        if ((prompt.text ?? '').trim()) throw new Error('/forge-prune takes no arguments.');
+
+        const message = await changeTargets(sessionID, { operation: 'prune' });
+
+        await rpc.events.emit('notice', { sessionID, variant: 'info', message });
+      },
+    });
   });
 
   async function writeInstructions(sessionID: string): Promise<void> {
