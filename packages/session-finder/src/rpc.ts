@@ -1,3 +1,4 @@
+import type { FromSchema, JSONSchema } from 'json-schema-to-ts';
 import { searchOutput } from './search-schema.ts';
 
 const requestSchema = {
@@ -40,7 +41,11 @@ const searchSchema = {
 export const SessionSearchRpc = {
   id: 'opencode-session-finder',
   methods: {
-    handled: { input: handledSchema, output: { type: 'object', additionalProperties: false } },
+    handled: {
+      input: handledSchema,
+      // An empty ack: the handler only records which action the GUI took.
+      output: { type: 'object', properties: {}, additionalProperties: false },
+    },
     search: { input: searchSchema, output: searchOutput },
   },
   events: {
@@ -48,21 +53,34 @@ export const SessionSearchRpc = {
   },
 } as const;
 
-export type OpenAction = 'tab' | 'route';
+type Methods = typeof SessionSearchRpc.methods;
+type Events = typeof SessionSearchRpc.events;
+// The declared schemas are the single source of truth for the wire shapes;
+// FromSchema turns them into the types handlers return and clients read.
+type Typed<S extends JSONSchema> = FromSchema<S>;
 
-export interface OpenRequest {
-  requestID: string;
-  sourceSessionIDs: string[];
-  sessionID: string;
-  rootSessionID: string;
-  root: boolean;
-  closeSource: boolean;
+export type MethodName = keyof Methods;
+export type Input<M extends MethodName> = Typed<Methods[M]['input']>;
+export type Output<M extends MethodName> = Typed<Methods[M]['output']>;
+export type EventData<E extends keyof Events> = Typed<Events[E]['schema']>;
+
+export type OpenAction = Input<'handled'>['action'];
+export type OpenRequest = EventData<'requested'>;
+export type SearchRequest = Input<'search'>;
+
+export interface HandlerContext {
+  readonly signal?: AbortSignal;
 }
 
-export interface SearchRequest {
-  query: string;
-  sessionID?: string;
-  directory?: string;
-  limit?: number;
-  titles?: boolean;
-}
+export type Handlers = {
+  [M in MethodName]: (input: Input<M>, context?: HandlerContext) => Promise<Output<M>>;
+};
+
+// OpenCode checks each call against the schemas before it reaches a handler,
+// and types the input as `unknown`. This is the one place that narrows it.
+export const implement = (handlers: Handlers) => ({
+  handled: (input: unknown, context?: HandlerContext) =>
+    handlers.handled(input as Input<'handled'>, context),
+  search: (input: unknown, context?: HandlerContext) =>
+    handlers.search(input as Input<'search'>, context),
+});
