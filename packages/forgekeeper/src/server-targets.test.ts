@@ -2216,6 +2216,58 @@ describe('shared target observations', () => {
     }
   });
 
+  test('retries periodic retirement after the inbox becomes readable again', async () => {
+    const url = 'https://github.com/owner/repo/issues/203';
+    const inboxKey = 'feedback-inbox/%2Frepo';
+    const forge = new StatusForge('github');
+    const sessions = defaultSessions();
+    const storage = new Map<string, unknown>([
+      ['sessions/one', { targets: [{ url }], prefix: '[○ #203]' }],
+    ]);
+    let clock = 10_000;
+
+    sessions.get('one')!.title = '[○ #203] Review changes';
+    forge.issues.set('owner/repo#203', { forge: 'github', open: true, url });
+    const app = await harness({
+      status: forge,
+      sessions,
+      storage,
+      sessionList: true,
+      now: () => clock,
+      sweepInterval: 30,
+      pluginOptions: quiet,
+    });
+    const read = storage.get.bind(storage);
+    let failedReads = 0;
+
+    await settle();
+    const get = spyOn(storage, 'get').mockImplementation((key) => {
+      if (key === inboxKey) {
+        failedReads++;
+        throw new Error('Inbox unavailable');
+      }
+
+      return read(key);
+    });
+
+    try {
+      forge.issues.set('owner/repo#203', { forge: 'github', open: false, url });
+      clock += 20 * 60_000;
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      expect(failedReads).toBeGreaterThan(0);
+      expect(await app.target('one')).toMatchObject({ url });
+
+      get.mockRestore();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      await settle();
+      expect(await app.target('one')).toEqual({});
+      expect(app.sessions.get('one')?.title).toBe('[✓ #203] Review changes');
+    } finally {
+      get.mockRestore();
+      await app.cleanup();
+    }
+  });
+
   test('does not let a prior opened observation before attachment retire a newly attached closed target on lookup or sweep', async () => {
     const ghIssue = 'https://github.com/owner/repo/issues/301';
     const ghPr = 'https://github.com/owner/repo/pull/302';
