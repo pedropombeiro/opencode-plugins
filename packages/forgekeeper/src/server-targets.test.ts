@@ -2215,6 +2215,78 @@ describe('shared target observations', () => {
       await app.cleanup();
     }
   });
+
+  test('does not let a prior opened observation before attachment retire a newly attached closed target on lookup or sweep', async () => {
+    const ghIssue = 'https://github.com/owner/repo/issues/301';
+    const ghPr = 'https://github.com/owner/repo/pull/302';
+    const forge = new StatusForge('github');
+    let clock = 10_000;
+
+    forge.issues.set('owner/repo#301', { forge: 'github', open: true, url: ghIssue });
+    forge.setPR('owner/repo', '302', { state: 'opened' });
+    const app = await harness({
+      status: forge,
+      sessionList: true,
+      now: () => clock,
+      sweepInterval: 30,
+      pluginOptions: quiet,
+    });
+
+    try {
+      // Session one observes both targets open at t = 10_000, then detaches.
+      await app.set({ targets: [ghIssue, ghPr] }, 'one');
+      await app.watch(['one'], 'one');
+      await settle();
+      await app.set({ target: 'none' }, 'one');
+      await app.watch([], undefined);
+      await settle();
+
+      // Both targets close on GitHub while unpolled.
+      forge.issues.set('owner/repo#301', { forge: 'github', open: false, url: ghIssue });
+      forge.setPR('owner/repo', '302', { state: 'closed' });
+
+      // Session two explicitly attaches the already-closed targets at t = 20_000.
+      clock = 20_000;
+      await app.set({ targets: [ghIssue, ghPr] }, 'two');
+
+      // First lookup at t = 25_000 transitions observed state opened -> closed
+      // (changedAt = 25_000 > since = 20_000, but openedAt = 10_000 < 20_000).
+      clock = 25_000;
+      await app.watch(['two'], 'two');
+      await settle();
+      expect(await app.target('two')).toMatchObject({
+        targets: [{ url: ghIssue }, { url: ghPr }],
+      });
+      expect(app.sessions.get('two')?.title).toBe('[○ #301, #302] Other session');
+
+      // A periodic sweep after cooldown also observes the targets and must not retire them.
+      clock += 20 * 60_000;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      await settle();
+      expect(await app.target('two')).toMatchObject({
+        targets: [{ url: ghIssue }, { url: ghPr }],
+      });
+      expect(app.sessions.get('two')?.title).toBe('[○ #301, #302] Other session');
+
+      // If another session later observes the issue reopened (>= since) and closed again (> since),
+      // session two retires it via shared observations.
+      await app.watch([], undefined);
+      clock += 10_000;
+      forge.issues.set('owner/repo#301', { forge: 'github', open: true, url: ghIssue });
+      await app.set({ target: ghIssue }, 'one');
+      await app.refresh('one');
+      await settle();
+
+      clock += 10_000;
+      forge.issues.set('owner/repo#301', { forge: 'github', open: false, url: ghIssue });
+      await app.refresh('one');
+      await settle();
+      expect(await app.target('two')).toMatchObject({ url: ghPr });
+      expect(app.sessions.get('two')?.title).toBe('[○ #302, ✓ #301] Other session');
+    } finally {
+      await app.cleanup();
+    }
+  });
 });
 
 describe('state shared across instances and reloads', () => {

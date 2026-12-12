@@ -817,6 +817,27 @@ describe('cleanupCandidates & cleanupSessions', () => {
       reason: 'Could not resolve MR',
     });
     expect(mixedUnresolvedMr.issueStates).toEqual(new Map([[ghIssueUrl('13'), false]]));
+
+    const mixedPreservedOnFailure = await resolveLookupCleanupReady(
+      {
+        kind: 'found',
+        explicitTarget: true,
+        requests: [makeMr('1', 'opened')],
+        issues: [{ url: ghIssueUrl('13'), open: true }],
+      },
+      [{ url: mrUrl('1') }, { url: ghIssueUrl('13') }],
+      async () => {
+        throw new Error('rate limited');
+      },
+    );
+
+    expect(mixedPreservedOnFailure.lookup).toEqual({
+      kind: 'found',
+      explicitTarget: true,
+      requests: [makeMr('1', 'opened')],
+      issues: [{ url: ghIssueUrl('13'), open: true }],
+    });
+    expect(mixedPreservedOnFailure.issueStates).toEqual(new Map([[ghIssueUrl('13'), true]]));
   });
 
   test('pruneForeignInboxSession prunes only when foreign instance is not active', async () => {

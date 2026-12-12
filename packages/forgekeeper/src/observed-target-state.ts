@@ -6,7 +6,7 @@ export const targetStateKey = (issue: boolean, ref: ReviewRef) =>
   JSON.stringify([issue, ref.forge, ref.host.toLowerCase(), ref.project.toLowerCase(), ref.iid]);
 
 export type TargetState = { key: string; state: 'opened' | 'closed' | 'merged'; at: number };
-type Observation = TargetState & { changedAt?: number };
+type Observation = TargetState & { changedAt?: number; openedAt?: number };
 type Listener = (
   changes: readonly Observation[],
   source: { directory: string; sessionID?: string; cached?: boolean },
@@ -49,15 +49,27 @@ export function createObservedTargets(storage: Plugin.Context['storage'], scope:
 
             if (previous && state.at < previous.at) return;
 
+            const previousOpenedAt =
+              previous?.openedAt ?? (previous?.state === 'opened' ? previous.at : undefined);
+            const openedAt = state.state === 'opened' ? state.at : previousOpenedAt;
+
             if (previous?.state === state.state) {
-              if (state.at > previous.at) {
-                await storage.set(storageKey(state.key), { ...previous, at: state.at });
+              if (state.at > previous.at || openedAt !== previous.openedAt) {
+                await storage.set(storageKey(state.key), {
+                  ...previous,
+                  at: state.at,
+                  ...(openedAt === undefined ? {} : { openedAt }),
+                });
               }
 
               return;
             }
 
-            const record = { ...state, ...(previous ? { changedAt: state.at } : {}) };
+            const record: Observation = {
+              ...state,
+              ...(previous ? { changedAt: state.at } : {}),
+              ...(openedAt === undefined ? {} : { openedAt }),
+            };
 
             await storage.set(storageKey(state.key), record);
             return record;

@@ -1426,7 +1426,7 @@ export async function resolveLookupCleanupReady(
       mergeRequests.map((entry) => refIdentity('merge-request', entry.ref)).sort(),
     );
     const settledIssues =
-      issues.length > 0 ? await lookupIssues(issues, loadIssue, false) : undefined;
+      issues.length > 0 ? await lookupIssues(issues, loadIssue, false, lookup.issues) : undefined;
     const issueStates = settledIssues
       ? new Map(
           settledIssues.flatMap(({ url, open }) =>

@@ -1436,7 +1436,10 @@ export async function setupStatus(
           if (
             record?.changedAt !== undefined &&
             record.state !== 'opened' &&
-            (since === undefined || record.changedAt > since)
+            (since === undefined ||
+              (record.changedAt > since &&
+                record.openedAt !== undefined &&
+                record.openedAt >= since))
           )
             rememberClosed(sessionID, [url]);
         }),
@@ -1602,7 +1605,10 @@ export async function setupStatus(
                       change &&
                       change.state !== 'opened' &&
                       (since === undefined ||
-                        (change.changedAt !== undefined && change.changedAt > since))
+                        (change.changedAt !== undefined &&
+                          change.changedAt > since &&
+                          change.openedAt !== undefined &&
+                          change.openedAt >= since))
                     );
                   })
                   .map(({ url }) => url),
