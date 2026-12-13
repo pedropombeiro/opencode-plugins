@@ -229,6 +229,9 @@ export function createCoach(options: CoachOptions) {
     const provider = step && providers.find((entry) => entry.id === step.model.providerID);
     const ttl = ttlFor(step?.model, stepModel, provider);
     const warming = warmingFor(sessionID, stepModel, provider);
+    // No cache state for zero-cost models, on the step's model or the selected
+    // one: the lifetime is an estimate, and rewriting their cache costs nothing.
+    const free = isFree(tokenCosts(stepModel)) || (selected ? isFree(tokenCosts(target)) : false);
     const state = cacheState({
       step,
       now: time,
@@ -236,6 +239,7 @@ export function createCoach(options: CoachOptions) {
       running: data.session.status(sessionID) === 'running',
       selected,
       warming,
+      free,
     });
     const tokens = step ? contextTokens(step.tokens) : 0;
     const price = priceFor(tokenCosts(target), tokens);
@@ -257,6 +261,7 @@ export function createCoach(options: CoachOptions) {
         : cache,
       turn,
       state,
+      free,
       ttl,
       warming,
       next,

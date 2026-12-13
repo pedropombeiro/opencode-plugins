@@ -84,6 +84,10 @@ The cache countdown stays hidden until the session has a request whose provider 
 tokens. Click the indicator, or run `/cache`, to see the last request's cache hit rate, what the
 next message costs, and the session's cost so far.
 
+Cache Coach shows no cache state for models that declare zero cost, such as local models: there is
+no cost to save, and the lifetime is only an estimate. `/cache` says the cache is not tracked for
+them.
+
 The countdown starts when the last request started, and uses the cache lifetime from the plugin's
 [`ttl`](#options) option, the model's or provider's `cache.ttl` setting, or 5 minutes. Providers can
 evict a cache earlier or retain it longer, so both the warm and cold states are estimates.
@@ -344,8 +348,8 @@ form of the package entry. OpenCode still loads the plugin once:
 
 Costs come from the model prices OpenCode knows, including cache and long-context prices. Without
 them, the indicator and tips leave the amounts out. Models that declare zero cost, such as local
-models, skip the expiry messages and cost-comparison tips; the indicator and context tips still
-work.
+models, skip the expiry messages, the cost-comparison tips, and the cache state. The context tips
+still work.
 
 ## Install a local build
 

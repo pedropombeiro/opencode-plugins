@@ -240,6 +240,15 @@ describe('cacheState', () => {
   test('is running while a request runs', () => {
     expect(cacheState({ ...base, running: true, step: step(tokens(10, 5)) }).kind).toBe('running');
   });
+
+  test('stays unknown for free models', () => {
+    const value = { ...base, free: true, step: step(tokens(10, 5)) };
+
+    expect(cacheState(value).kind).toBe('unknown');
+    expect(cacheState({ ...value, now: 300_001 }).kind).toBe('unknown');
+    expect(cacheState({ ...value, selected: sonnet }).kind).toBe('unknown');
+    expect(cacheState({ ...value, running: true }).kind).toBe('unknown');
+  });
 });
 
 test('contextTokens adds the reply to the prompt', () => {
@@ -361,4 +370,17 @@ test('details do not claim that expiry or cache reuse is confirmed', () => {
   const running = details({ ...input, state: { kind: 'running', step: value } });
 
   expect(running[0]).toBe('Cache: request running, cache reuse not yet confirmed');
+});
+
+test('details explain the untracked cache of free models', () => {
+  const lines = details({
+    state: { kind: 'unknown' },
+    ttl: 300_000,
+    next: { tokens: 100_000 },
+    free: true,
+  });
+
+  expect(lines).toEqual([
+    'Cache: not tracked for zero-cost models. Their cache lifetime is an estimate, and rewriting the cache costs nothing.',
+  ]);
 });

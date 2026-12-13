@@ -371,6 +371,29 @@ describe('createCoach', () => {
     expect(paid?.notice).toBeDefined();
   });
 
+  test('leaves cache state unclaimed on zero-cost models', () => {
+    const { coach, messages, state, step } = harness();
+
+    messages.push({
+      type: 'assistant',
+      id: 'a',
+      model: { providerID: 'splash', id: 'qwen4-35b-a3b' },
+      tokens: tokens(100_000),
+      time: { created: 0, completed: 1000 },
+    });
+
+    expect(coach.view('one', MINUTE).state).toMatchObject({ kind: 'unknown' });
+    expect(coach.view('one', 6 * MINUTE).indicator).toBeUndefined();
+    expect(coach.describe('one', MINUTE)[0]).toBe(
+      'Cache: not tracked for zero-cost models. Their cache lifetime is an estimate, and rewriting the cache costs nothing.',
+    );
+
+    step('b', MINUTE, 100_000);
+    state.selected = { providerID: 'splash', id: 'qwen4-35b-a3b' };
+
+    expect(coach.view('one', 2 * MINUTE).state).toMatchObject({ kind: 'unknown' });
+  });
+
   test('skips subagent sessions', () => {
     const { coach, step } = harness({ parentID: 'root' });
 

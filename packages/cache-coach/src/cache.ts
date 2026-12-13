@@ -173,9 +173,13 @@ export function cacheState(input: {
   running: boolean;
   selected?: ModelRef;
   warming?: Warming;
+  free?: boolean;
 }): CacheState {
   const { step } = input;
 
+  // Zero-cost models get no state claim: the lifetime is an estimate the
+  // plugin cannot verify, and rewriting their cache costs nothing.
+  if (input.free) return { kind: 'unknown' };
   if (!step || !reportsCache(step.tokens)) return { kind: 'unknown' };
   if (input.running) return { kind: 'running', step };
 
@@ -276,6 +280,7 @@ export function details(input: {
   ttl: number;
   next: Next;
   warming?: Warming;
+  free?: boolean;
   stepModel?: string;
   selectedModel?: string;
   sessionCost?: number;
@@ -283,7 +288,11 @@ export function details(input: {
   const { state, warming } = input;
 
   if (state.kind === 'unknown')
-    return ['No cache data yet. The provider may not report cache tokens for this session.'];
+    return [
+      input.free
+        ? 'Cache: not tracked for zero-cost models. Their cache lifetime is an estimate, and rewriting the cache costs nothing.'
+        : 'No cache data yet. The provider may not report cache tokens for this session.',
+    ];
 
   const lines: string[] = [];
 
