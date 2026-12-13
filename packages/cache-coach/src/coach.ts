@@ -23,10 +23,11 @@ import {
   compactionThreshold,
   expiryNotice,
   formatClock,
+  type Candidate,
   type Choice,
 } from './compaction';
 import { createHealth, type Finding, type Thresholds } from './health';
-import { duoTier, duoTurn, duoUsage, isDuo } from './duo';
+import { duoBandCredits, duoTier, duoTurn, duoUsage, isDuo } from './duo';
 import { ttlForModel, type Settings } from './options';
 import {
   automaticCompactionTip,
@@ -41,6 +42,7 @@ import {
   unexpectedMiss,
   warmingTip,
   type Miss,
+  type PricedModel,
   type Tip,
 } from './tips';
 import type { Diagnosis } from './diagnosis';
@@ -146,23 +148,66 @@ export function createCoach(options: CoachOptions) {
 
   const tokenCosts = (model?: ModelInfo) => (isDuo(model) ? undefined : model?.cost);
 
+  const bandedDuo = (ref?: ModelRef) => settings.duoPricing === 'banded' && isDuo(ref);
+
+  const flatDuo = (ref?: ModelRef) => settings.duoPricing === 'flat' && isDuo(ref);
+
+  function pricedModel(
+    ref: ModelRef,
+    model: ModelInfo | undefined,
+    tokens: number,
+    at: number,
+  ): PricedModel {
+    const name = nameOf(model, ref);
+
+    if (bandedDuo(ref)) {
+      const readCost = duoBandCredits(ref, 0, at);
+      const writeCost = duoBandCredits(ref, tokens, at);
+
+      return readCost === undefined || writeCost === undefined
+        ? { name }
+        : { name, readCost, writeCost, unit: 'cr' };
+    }
+
+    return { name, price: priceFor(tokenCosts(model), tokens) };
+  }
+
   function compactionFor(
     models: readonly ModelInfo[],
     current: ModelRef,
     tokens: number,
     price: ReturnType<typeof priceFor>,
+    at: number,
   ): Choice | undefined {
-    const candidates = settings.compactionModels.flatMap((ref) => {
+    const duo = bandedDuo(current);
+    const currentCost = duo ? duoBandCredits(current, tokens, at) : undefined;
+    const candidates = settings.compactionModels.flatMap<Candidate>((ref) => {
       const model = findModel(models, ref);
 
       if (!model) return [];
 
       const limit = model.limit.input ?? model.limit.context;
 
+      if (duo) {
+        if (!isDuo(ref)) return [];
+
+        const cost = duoBandCredits(ref, tokens, at);
+
+        return cost === undefined
+          ? []
+          : [{ ref, name: nameOf(model, ref), cost, unit: 'cr' as const, limit }];
+      }
+
       return [{ ref, name: nameOf(model, ref), costs: tokenCosts(model), limit }];
     });
 
-    return compactionChoice({ candidates, current, tokens, price, minCost: settings.minCost });
+    return compactionChoice({
+      candidates,
+      current,
+      tokens,
+      ...(duo ? { cost: currentCost, unit: 'cr' as const } : { price }),
+      minCost: settings.minCost,
+    });
   }
 
   type LocationConfig = { warming?: unknown; auto?: boolean; buffer?: number | string };
@@ -237,14 +282,23 @@ export function createCoach(options: CoachOptions) {
       warming,
     });
     const tokens = step ? contextTokens(step.tokens) : 0;
+    const targetRef = selected ?? step?.model;
     const price = priceFor(tokenCosts(target), tokens);
-    const next = nextCost(state, tokens, price);
+    let next = nextCost(state, tokens, price);
+
+    if (targetRef && bandedDuo(targetRef)) {
+      const warm = state.kind === 'warm' || state.kind === 'running';
+      const cost = duoBandCredits(targetRef, warm ? 0 : tokens, time);
+
+      next = cost === undefined ? { tokens } : { tokens, cost, unit: 'cr' };
+    }
+
     const alternative =
       state.kind === 'cold' && step
-        ? compactionFor(models, selected ?? step.model, tokens, price)
+        ? compactionFor(models, selected ?? step.model, tokens, price, time)
         : undefined;
     const cache = indicator(state, next, alternative);
-    const turn = duoTurn(data.session.message.list(sessionID));
+    const turn = duoTurn(data.session.message.list(sessionID), settings.duoPricing);
     const credits = turn?.credits;
 
     return {
@@ -309,7 +363,7 @@ export function createCoach(options: CoachOptions) {
   }
 
   function describe(sessionID: string, time: number) {
-    const usage = duoUsage(data.session.message.list(sessionID));
+    const usage = duoUsage(data.session.message.list(sessionID), settings.duoPricing);
     const current = view(sessionID, time);
     const lines = details({
       ...current,
@@ -338,6 +392,7 @@ export function createCoach(options: CoachOptions) {
   function notice(input: {
     sessionID: string;
     stepID: string;
+    at: number;
     expires: number;
     tokens: number;
     ref?: ModelRef;
@@ -346,14 +401,18 @@ export function createCoach(options: CoachOptions) {
   }): Notice | undefined {
     const { ref, model, tokens } = input;
 
-    if (!settings.notices || !ref || isDuo(ref)) return undefined;
+    if (!settings.notices || !ref || flatDuo(ref)) return undefined;
 
-    const price = model && priceFor(model.cost, tokens);
-    const choice = compactionFor(input.models, ref, tokens, price);
+    const duo = bandedDuo(ref);
+    const price = duo ? undefined : model && priceFor(model.cost, tokens);
+    const cost = duo ? duoBandCredits(ref, tokens, input.at) : undefined;
+    const choice = compactionFor(input.models, ref, tokens, price, input.at);
     const description = expiryNotice({
       time: formatClock(input.expires),
       tokens,
-      from: { name: shortName(nameOf(model, ref)), price },
+      from: duo
+        ? { name: shortName(nameOf(model, ref)), cost, unit: 'cr' }
+        : { name: shortName(nameOf(model, ref)), price },
       choice: choice && { ...choice, name: shortName(choice.name) },
       minTokens: settings.minTokens,
       minCost: settings.minCost,
@@ -376,20 +435,20 @@ export function createCoach(options: CoachOptions) {
     const step = stepOf(sessionID);
 
     if (!step || !reportsCache(step.tokens) || sameModel(step.model, selected)) return undefined;
-    if (isDuo(step.model) || isDuo(selected)) return undefined;
+    if (flatDuo(step.model) || flatDuo(selected)) return undefined;
 
     const { models, providers } = catalog(sessionID);
     const from = findModel(models, step.model);
     const to = findModel(models, selected);
     const provider = providers.find((entry) => entry.id === step.model.providerID);
     const tokens = contextTokens(step.tokens);
-    const price = from && priceFor(from.cost, tokens);
+    const price = from && priceFor(tokenCosts(from), tokens);
     const tip = modelSwitchTip({
       tokens,
       warm: step.started + ttlFor(step.model, from, provider) > now,
-      from: { name: nameOf(from, step.model), price },
-      to: { name: nameOf(to, selected), price: to && priceFor(to.cost, tokens) },
-      compaction: compactionFor(models, step.model, tokens, price),
+      from: pricedModel(step.model, from, tokens, now),
+      to: pricedModel(selected, to, tokens, now),
+      compaction: compactionFor(models, step.model, tokens, price, now),
       minTokens: settings.minTokens,
       minCost: settings.minCost,
     });
@@ -451,21 +510,27 @@ export function createCoach(options: CoachOptions) {
         ? automaticCompactionTip(total, threshold, settings.contextRatio)
         : undefined;
     const duo = isDuo(ref);
+    const flat = flatDuo(ref);
+    const banded = bandedDuo(ref);
+    const cached = reportsCache(tokens);
 
-    if (!reportsCache(tokens) && !duo) {
+    if (!cached && !duo) {
       if (automatic) checked.push(automatic);
       return checked.length ? { tips: checked } : undefined;
     }
 
-    const scheduled = notice({
-      sessionID,
-      stepID: assistantMessageID,
-      expires: started + ttlFor(ref, model, provider),
-      tokens: total,
-      ref,
-      model,
-      models,
-    });
+    const scheduled = cached
+      ? notice({
+          sessionID,
+          stepID: assistantMessageID,
+          at: started,
+          expires: started + ttlFor(ref, model, provider),
+          tokens: total,
+          ref,
+          model,
+          models,
+        })
+      : undefined;
 
     const previous = lastStep(
       data.session.message.list(sessionID),
@@ -482,6 +547,20 @@ export function createCoach(options: CoachOptions) {
       undefined,
       assistantMessageID,
     );
+    let missPricing:
+      | { costFor: (written: number) => number | undefined; unit: 'cr' }
+      | { price: NonNullable<typeof price> }
+      | Record<string, never> = {};
+
+    if (banded && ref) {
+      missPricing = {
+        costFor: (written: number) => duoBandCredits(ref, written, started),
+        unit: 'cr',
+      };
+    } else if (price) {
+      missPricing = { price };
+    }
+
     const miss =
       serverPrevious && serverStarted !== undefined && ref && sameModel(serverPrevious.model, ref)
         ? unexpectedMiss({
@@ -491,7 +570,7 @@ export function createCoach(options: CoachOptions) {
             previous: serverPrevious,
             ttl,
             tokens,
-            ...(price ? { price } : {}),
+            ...missPricing,
             minTokens: settings.minTokens,
             minCost: settings.minCost,
           })
@@ -503,7 +582,7 @@ export function createCoach(options: CoachOptions) {
     const tips: (Tip | undefined)[] = [];
 
     if (duo && event.finish === 'tool-calls') {
-      const turn = duoTurn(data.session.message.list(sessionID));
+      const turn = duoTurn(data.session.message.list(sessionID), settings.duoPricing);
 
       if (turn && turn.calls >= 8 && turn.lastCall === assistantMessageID)
         tips.push({
@@ -517,7 +596,7 @@ export function createCoach(options: CoachOptions) {
 
     const warming = warmingFor(sessionID, model, provider);
 
-    if (!duo && previous && ref && warming && sameModel(previous.model, ref)) {
+    if (!flat && previous && ref && warming && sameModel(previous.model, ref)) {
       tips.push(
         warmingTip({
           gap: started - (previous.ended ?? previous.started),
@@ -528,7 +607,9 @@ export function createCoach(options: CoachOptions) {
           prompt: promptTokens(tokens),
           minTokens: settings.minTokens,
           minCost: settings.minCost,
-          price: model && priceFor(model.cost, total),
+          ...(banded
+            ? { cost: duoBandCredits(ref, tokens.cache.write, started), unit: 'cr' as const }
+            : { price: model && priceFor(model.cost, total) }),
         }),
       );
     }
@@ -536,21 +617,29 @@ export function createCoach(options: CoachOptions) {
     const ceiling = contextCeiling({
       configured: settings.contextCeiling,
       costs,
-      tier: ref && duoTier(ref),
+      tier: ref && duoTier(ref, settings.duoPricing),
       modelLimit: model ? (model.limit.input ?? model.limit.context) : undefined,
     });
 
     if (automatic) tips.push(automatic);
-    else if (ceiling)
+    else if (ceiling) {
+      const warm = banded && ref ? duoBandCredits(ref, 0, started) : undefined;
+      const cold = banded && ref ? duoBandCredits(ref, total, started) : undefined;
+      const bandCosts =
+        warm !== undefined && cold !== undefined ? { warm, cold, unit: 'cr' as const } : undefined;
+
       tips.push(
         contextCeilingTip({
           tokens: total,
           ceiling,
           ratio: settings.contextRatio,
           price: priceFor(costs, total),
-          duo,
+          costs: bandCosts,
+          duo: flat || !cached,
         }),
       );
+    }
+
     return {
       notice: scheduled,
       tips: [...checked, ...tips.filter((tip): tip is Tip => !!tip)],

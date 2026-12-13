@@ -20,6 +20,7 @@ test('reads valid options', () => {
       minTokens: 20_000,
       minCost: 0.05,
       largeOutput: 10_000,
+      duoPricing: 'flat',
     }),
   ).toEqual({
     tips: false,
@@ -35,6 +36,7 @@ test('reads valid options', () => {
     minTokens: 20_000,
     minCost: 0.05,
     largeOutput: 10_000,
+    duoPricing: 'flat',
   });
 });
 
@@ -56,6 +58,7 @@ test('ignores invalid options', () => {
       contextCeiling: -1,
       contextRatio: 2,
       minCost: 'x',
+      duoPricing: 'legacy',
     }),
   ).toEqual({ ...DEFAULTS, contextCeiling: undefined });
 });

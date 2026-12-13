@@ -1,10 +1,12 @@
 import {
+  aboutCost,
   aboutUsd,
   contextTokens,
   formatTokens,
   promptTokens,
   usd,
   type Ceiling,
+  type CostUnit,
   type Price,
   type Tokens,
 } from './cache';
@@ -24,6 +26,9 @@ export interface Tip {
 export interface PricedModel {
   name: string;
   price?: Price;
+  readCost?: number;
+  writeCost?: number;
+  unit?: CostUnit;
 }
 
 export function modelSwitchTip(input: {
@@ -31,7 +36,7 @@ export function modelSwitchTip(input: {
   warm: boolean;
   from: PricedModel;
   to: PricedModel;
-  compaction?: { name: string; cost: number };
+  compaction?: { name: string; cost: number; unit?: CostUnit };
   minTokens: number;
   minCost: number;
 }): Tip | undefined {
@@ -40,16 +45,24 @@ export function modelSwitchTip(input: {
   if (tokens < input.minTokens) return undefined;
 
   const size = `~${formatTokens(tokens)} tokens`;
-  const move = to.price && usd(tokens, to.price.write);
+  const move = to.writeCost ?? (to.price && usd(tokens, to.price.write));
+  const moveUnit = to.unit ?? 'usd';
+  const stayUnit = from.unit ?? 'usd';
 
   if (input.warm) {
-    const stay = from.price && usd(tokens, from.price.read);
+    const stay = from.readCost ?? (from.price && usd(tokens, from.price.read));
 
-    if (move !== undefined && stay !== undefined && move - stay < input.minCost) return undefined;
+    if (
+      moveUnit === stayUnit &&
+      move !== undefined &&
+      stay !== undefined &&
+      move - stay < input.minCost
+    )
+      return undefined;
 
     const costs =
       move !== undefined && stay !== undefined
-        ? ` (${aboutUsd(move)}). Staying on ${from.name} reads them from its cache (${aboutUsd(stay)})`
+        ? ` (${aboutCost(move, moveUnit)}). Staying on ${from.name} reads them from its cache (${aboutCost(stay, stayUnit)})`
         : `. Staying on ${from.name} reads them from its cache instead`;
 
     return {
@@ -60,25 +73,25 @@ export function modelSwitchTip(input: {
     };
   }
 
-  const stay = from.price && usd(tokens, from.price.write);
+  const stay = from.writeCost ?? (from.price && usd(tokens, from.price.write));
 
   if (stay === undefined) return undefined;
 
   const cheaper =
     input.compaction ??
-    (move !== undefined && stay - move >= input.minCost
-      ? { name: to.name, cost: move }
+    (move !== undefined && moveUnit === stayUnit && stay - move >= input.minCost
+      ? { name: to.name, cost: move, unit: moveUnit }
       : undefined);
 
   if (!cheaper) return undefined;
 
-  const costs = `${move === undefined ? '' : `${aboutUsd(move)} on ${to.name}, `}${aboutUsd(stay)} on ${from.name}`;
+  const costs = `${move === undefined ? '' : `${aboutCost(move, moveUnit)} on ${to.name}, `}${aboutCost(stay, stayUnit)} on ${from.name}`;
 
   return {
     key: 'model-switch-cold',
     title: 'The cache already expired',
     variant: 'info',
-    message: `The next message rewrites ${size} on any model: ${costs}. If you plan to compact, compacting on ${cheaper.name} costs less (${aboutUsd(cheaper.cost)}).`,
+    message: `The next message rewrites ${size} on any model: ${costs}. If you plan to compact, compacting on ${cheaper.name} costs less (${aboutCost(cheaper.cost, cheaper.unit)}).`,
   };
 }
 
@@ -109,13 +122,19 @@ export function contextCeilingTip(input: {
   duo?: boolean;
   ratio: number;
   price?: Price;
+  costs?: { warm: number; cold: number; unit: CostUnit };
 }): Tip | undefined {
   const { tokens, ceiling, price } = input;
 
   if (ceiling.tokens <= 0 || tokens < ceiling.tokens * input.ratio) return undefined;
 
-  const costs = price
-    ? ` reads the context from the cache for ${aboutUsd(usd(tokens, price.read))}. After the cache expires, the same compaction pays ${aboutUsd(usd(tokens, price.write))} to write it again.`
+  const amounts =
+    input.costs ??
+    (price
+      ? { warm: usd(tokens, price.read), cold: usd(tokens, price.write), unit: 'usd' as const }
+      : undefined);
+  const costs = amounts
+    ? ` reads the context from the cache for ${aboutCost(amounts.warm, amounts.unit)}. After the cache expires, the same compaction pays ${aboutCost(amounts.cold, amounts.unit)} to write it again.`
     : ' reads the context from the cache instead of writing it again.';
   const position =
     ceiling.reason === 'price'
@@ -162,19 +181,21 @@ export function warmingTip(input: {
   minTokens: number;
   minCost: number;
   price?: Price;
+  cost?: number;
+  unit?: CostUnit;
 }): Tip | undefined {
   const { gap, written, price } = input;
 
   if (gap <= input.ttl || gap >= input.warming.duration) return undefined;
   if (input.prompt < input.minTokens || written < input.prompt / 2) return undefined;
 
-  const rewrite = price && usd(written, price.write);
+  const rewrite = input.cost ?? (price && usd(written, price.write));
 
   if (rewrite !== undefined && rewrite < input.minCost) return undefined;
 
   const minutes = Math.round(gap / 60_000);
   const away = `${minutes} minute${minutes === 1 ? '' : 's'}`;
-  const cost = rewrite === undefined ? '' : ` (${aboutUsd(rewrite)})`;
+  const cost = rewrite === undefined ? '' : ` (${aboutCost(rewrite, input.unit)})`;
 
   return {
     key: 'warming',
@@ -193,6 +214,7 @@ export interface Miss {
   gap: number;
   written: number;
   cost?: number;
+  unit?: CostUnit;
 }
 
 // A miss is unexpected when the request started within the cache lifetime of
@@ -213,6 +235,8 @@ export function unexpectedMiss(input: {
   ttl: number;
   tokens: Tokens;
   price?: Price;
+  costFor?: (written: number) => number | undefined;
+  unit?: CostUnit;
   minTokens: number;
   minCost: number;
 }): Miss | undefined {
@@ -226,7 +250,7 @@ export function unexpectedMiss(input: {
   if (written === 0 || tokens.cache.read >= cached / 2) return undefined;
   if (contextTokens(tokens) < input.minTokens) return undefined;
 
-  const cost = price && usd(written, price.write);
+  const cost = input.costFor ? input.costFor(written) : price && usd(written, price.write);
 
   if (cost !== undefined && cost < input.minCost) return undefined;
 
@@ -235,7 +259,9 @@ export function unexpectedMiss(input: {
     started: input.observed,
     gap: Math.max(0, input.started - (previous.ended ?? previous.started)),
     written,
-    ...(cost === undefined ? {} : { cost }),
+    ...(cost === undefined
+      ? {}
+      : { cost, ...(input.unit === 'cr' ? { unit: 'cr' as const } : {}) }),
   };
 }
 
@@ -250,7 +276,7 @@ function formatGap(ms: number): string {
 }
 
 const rewritten = (miss: Miss) =>
-  `~${formatTokens(miss.written)} tokens${miss.cost === undefined ? '' : ` (${aboutUsd(miss.cost)})`}`;
+  `~${formatTokens(miss.written)} tokens${miss.cost === undefined ? '' : ` (${aboutCost(miss.cost, miss.unit)})`}`;
 
 export function missTip(miss: Miss, diagnosis: Diagnosis): Tip {
   return {

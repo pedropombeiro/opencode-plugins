@@ -1,10 +1,11 @@
 import {
-  aboutUsd,
+  aboutCost,
   formatTokens,
   priceFor,
   sameModel,
   usd,
   type Cost,
+  type CostUnit,
   type ModelRef,
   type Price,
 } from './cache';
@@ -13,6 +14,8 @@ export interface Candidate {
   ref: ModelRef;
   name: string;
   costs?: readonly Cost[];
+  cost?: number;
+  unit?: CostUnit;
   limit?: number;
 }
 
@@ -20,6 +23,7 @@ export interface Choice {
   ref: ModelRef;
   name: string;
   cost: number;
+  unit?: CostUnit;
 }
 
 export function compactionThreshold(
@@ -41,26 +45,43 @@ export function compactionThreshold(
   return window - Math.max(Math.floor(window * 0.15), window >= 32_000 ? 16_000 : 0);
 }
 
+function candidateCost(candidate: Candidate, tokens: number): number | undefined {
+  if (candidate.cost !== undefined) return candidate.cost;
+
+  const price = priceFor(candidate.costs, tokens);
+
+  return price && usd(tokens, price.write);
+}
+
 export function compactionChoice(input: {
   candidates: readonly Candidate[];
   current: ModelRef;
   tokens: number;
   price?: Price;
+  cost?: number;
+  unit?: CostUnit;
   minCost: number;
 }): Choice | undefined {
-  if (!input.price) return undefined;
+  const unit = input.unit ?? 'usd';
+  const rewrite = input.cost ?? (input.price && usd(input.tokens, input.price.write));
 
-  const rewrite = usd(input.tokens, input.price.write);
+  if (rewrite === undefined) return undefined;
 
   for (const candidate of input.candidates) {
     if (sameModel(candidate.ref, input.current)) continue;
     if (candidate.limit && candidate.limit < input.tokens) continue;
-    const price = priceFor(candidate.costs, input.tokens);
+    if ((candidate.unit ?? 'usd') !== unit) continue;
 
-    if (!price) continue;
-    const cost = usd(input.tokens, price.write);
+    const cost = candidateCost(candidate, input.tokens);
 
-    if (rewrite - cost >= input.minCost) return { ref: candidate.ref, name: candidate.name, cost };
+    if (cost === undefined) continue;
+    if (rewrite - cost >= input.minCost)
+      return {
+        ref: candidate.ref,
+        name: candidate.name,
+        cost,
+        ...(unit === 'usd' ? {} : { unit }),
+      };
   }
 
   return undefined;
@@ -76,7 +97,7 @@ export function formatClock(ms: number): string {
 export function expiryNotice(input: {
   time: string;
   tokens: number;
-  from: { name: string; price?: Price };
+  from: { name: string; price?: Price; cost?: number; unit?: CostUnit };
   choice?: Choice;
   minTokens: number;
   minCost: number;
@@ -85,13 +106,14 @@ export function expiryNotice(input: {
 
   if (tokens < input.minTokens) return undefined;
 
-  const rewrite = from.price && usd(tokens, from.price.write);
+  const unit = from.unit ?? 'usd';
+  const rewrite = from.cost ?? (from.price && usd(tokens, from.price.write));
 
   if (rewrite !== undefined && rewrite < input.minCost) return undefined;
 
-  const cost = rewrite === undefined ? '' : ` (${aboutUsd(rewrite)} on ${from.name})`;
+  const cost = rewrite === undefined ? '' : ` (${aboutCost(rewrite, unit)} on ${from.name})`;
   const advice = choice
-    ? `To compact, switch to ${choice.name} first (${aboutUsd(choice.cost)}), run /compact, then switch back.`
+    ? `To compact, switch to ${choice.name} first (${aboutCost(choice.cost, choice.unit)}), run /compact, then switch back.`
     : 'Compacting on a cheaper model costs less.';
 
   return `Estimated prompt cache expiry: ${input.time}. If the cache expires, the next message writes ~${formatTokens(tokens)} tokens to the cache again${cost}. ${advice}`;

@@ -1,4 +1,5 @@
 import { parseTtl, type ModelRef } from './cache';
+import type { DuoPricing } from './duo';
 
 export interface TtlRule {
   pattern: string;
@@ -16,6 +17,7 @@ export interface Settings {
   minTokens: number;
   minCost: number;
   largeOutput: number;
+  duoPricing: DuoPricing;
 }
 
 export const DEFAULTS: Settings = {
@@ -28,6 +30,7 @@ export const DEFAULTS: Settings = {
   minTokens: 50_000,
   minCost: 0.1,
   largeOutput: 20_000,
+  duoPricing: 'banded',
 };
 
 const isPositive = (value: unknown): value is number =>
@@ -108,5 +111,6 @@ export function parseOptions(options: Readonly<Record<string, unknown>> | undefi
     minTokens: positive(value['minTokens'], DEFAULTS.minTokens),
     minCost: positive(value['minCost'], DEFAULTS.minCost),
     largeOutput: positive(value['largeOutput'], DEFAULTS.largeOutput),
+    duoPricing: value['duoPricing'] === 'flat' ? 'flat' : DEFAULTS.duoPricing,
   };
 }

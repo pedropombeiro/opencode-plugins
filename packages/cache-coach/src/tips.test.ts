@@ -74,6 +74,29 @@ describe('modelSwitchTip', () => {
       modelSwitchTip({ tokens: 250_000, warm: false, from: haiku, to: opus, ...limits }),
     ).toBeUndefined();
   });
+
+  test('formats warm and cold switches in credits', () => {
+    const duoOpus = { name: 'Opus 5.5', readCost: 0.051, writeCost: 3.716, unit: 'cr' as const };
+    const duoSonnet = {
+      name: 'Sonnet 5.5',
+      readCost: 0.022,
+      writeCost: 1.582,
+      unit: 'cr' as const,
+    };
+
+    expect(
+      modelSwitchTip({ tokens: 250_000, warm: true, from: duoOpus, to: duoSonnet, ...limits })
+        ?.message,
+    ).toBe(
+      'Your next message on Sonnet 5.5 writes ~250K tokens to a new cache (~1.58 cr). Staying on Opus 5.5 reads them from its cache (~0.05 cr). To compact, switch back, compact, and then switch.',
+    );
+    expect(
+      modelSwitchTip({ tokens: 250_000, warm: false, from: duoOpus, to: duoSonnet, ...limits })
+        ?.message,
+    ).toBe(
+      'The next message rewrites ~250K tokens on any model: ~1.58 cr on Sonnet 5.5, ~3.72 cr on Opus 5.5. If you plan to compact, compacting on Sonnet 5.5 costs less (~1.58 cr).',
+    );
+  });
 });
 
 describe('contextCeilingTip', () => {
@@ -112,6 +135,19 @@ describe('contextCeilingTip', () => {
         ratio: 0.8,
       }),
     ).toBeUndefined();
+  });
+
+  test('formats warm and cold compaction costs in credits', () => {
+    const tip = contextCeilingTip({
+      tokens: 160_000,
+      ceiling: { tokens: 180_000, reason: 'limit' },
+      ratio: 0.8,
+      costs: { warm: 0.051, cold: 2.139, unit: 'cr' },
+    });
+
+    expect(tip?.message).toBe(
+      "This session's context is at ~160K of 180K tokens. Compacting now, while the cache is warm, reads the context from the cache for ~0.05 cr. After the cache expires, the same compaction pays ~2.14 cr to write it again.",
+    );
   });
 });
 
@@ -268,5 +304,26 @@ describe('unexpectedMiss', () => {
     });
     expect(missTip({ ...miss, gap: 0 }, { kind: 'none' }).message).toContain('1 second after');
     expect(missTip({ ...miss, gap: 60_000 }, { kind: 'none' }).message).toContain('1 minute after');
+    expect(missTip({ ...miss, cost: 2.139, unit: 'cr' }, { kind: 'none' }).message).toContain(
+      'wrote ~120K tokens (~2.14 cr) to the cache again',
+    );
+  });
+
+  test('prices an unexpected miss with a custom credit calculator', () => {
+    expect(
+      unexpectedMiss({
+        ...base,
+        price: undefined,
+        costFor: () => 2.139,
+        unit: 'cr',
+      }),
+    ).toEqual({
+      stepID: 'b',
+      started: 360_000,
+      gap: 110_000,
+      written: 120_000,
+      cost: 2.139,
+      unit: 'cr',
+    });
   });
 });

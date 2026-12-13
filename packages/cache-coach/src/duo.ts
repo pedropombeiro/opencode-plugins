@@ -1,44 +1,121 @@
-import { promptTokens, type ModelRef, type Tokens } from './cache';
+import { aboutCredits, promptTokens, type ModelRef, type Tokens } from './cache';
+
+export type DuoPricing = 'banded' | 'flat';
 
 export const isDuo = (ref?: ModelRef) =>
   ref?.providerID === 'gitlab' && ref.id.startsWith('duo-chat-');
 
 export const DUO_TIER = 272_000;
 
-type Rate = number | readonly [standard: number, long: number];
+const BASE_MULTIPLIER = 0.5;
 
-const callsPerCredit: Readonly<Record<string, Rate | undefined>> = {
-  'haiku-5-5': 8,
-  'sonnet-5-5': 3.2,
-  'sonnet-5': 3.2,
-  'sonnet-4-5': 2,
-  'sonnet-4-6': 2,
-  'opus-5-5': 1.35,
-  'opus-5': 1.1,
-  'opus-4-6': 1.1,
-  'opus-4-7': 1.1,
-  'opus-4-8': 1.1,
-  'fable-5-2': 0.75,
-  'gpt-5-4-mini': 6.7,
-  'gpt-6-luna': 8,
-  'gpt-6-1-sol': [2.86, 1.54],
-  'gpt-6-2-sol': [2.86, 1.54],
-  'gpt-6-2-astra': [0.67, 0.38],
-  'gemini-4-hydrogen': 3.33,
-  'kimi-k3-1-pro': 2.86,
+// Graduated token-band factors from GitLab's `agent_llm_request` rate card
+// (`pricing_multipliers.yml`). Evaluated on new/billable tokens after netting out
+// cache reads; upper bounds are inclusive.
+const TOKEN_BANDS: readonly (readonly [limit: number, factor: number])[] = [
+  [250, 0.0691],
+  [1_000, 0.1446],
+  [2_000, 0.1797],
+  [3_000, 0.1976],
+  [5_000, 0.2309],
+  [10_000, 0.2694],
+  [20_000, 0.3667],
+  [50_000, 0.6186],
+  [100_000, 1.4572],
+  [200_000, 2.8912],
+  [300_000, 5.0214],
+  [400_000, 6.9676],
+  [500_000, 9.5817],
+];
+
+const TOP_BAND_FACTOR = 14.2806;
+
+type Multiplier = number | readonly [standard: number, long: number];
+
+// Resource multipliers from GitLab's `agent_llm_request` rate card
+// (`base_multiplier = 0.5`, so full-request credits = 0.5 * multiplier).
+// Tuple entries are [standard (<= 272K), long (> 272K)] for legacy flat pricing.
+const multipliers: Readonly<Record<string, Multiplier | undefined>> = {
+  'haiku-5-5': 0.25,
+  'sonnet-5-5': 0.63,
+  'sonnet-5': 0.63,
+  'sonnet-4-5': 1.0,
+  'sonnet-4-6': 1.0,
+  'opus-5-5': 1.48,
+  'opus-5': 1.78,
+  'opus-4-6': 1.78,
+  'opus-4-7': 1.78,
+  'opus-4-8': 1.78,
+  'fable-5-2': 2.67,
+  'gpt-5-4-mini': 0.3,
+  'gpt-6-luna': 0.25,
+  'gpt-6-sol': [0.7, 1.3],
+  'gpt-6-1-sol': [0.7, 1.3],
+  'gpt-6-2-sol': [0.7, 1.3],
+  'gpt-6-2-astra': [3.0, 5.2],
+  'gemini-4-hydrogen': 0.6,
+  'gemini-4-neon': 1.1,
+  'glm-5-3': 0.4,
+  'kimi-k3': 1.1,
+  'kimi-k3-1-pro': 0.7,
+  'minimax-m3': 0.25,
 };
 
-function rateFor(ref: ModelRef, at: number): Rate | undefined {
+// Minimum credits per banded request for models with a non-zero floor.
+const floors: Readonly<Record<string, number | undefined>> = {
+  'opus-4-6': 0.0672,
+  'sonnet-5': 0.0259,
+  'gpt-6-sol': 0.1707,
+};
+
+export function bandFactor(tokens: number): number {
+  const clamped = Math.max(0, tokens);
+
+  for (const [limit, factor] of TOKEN_BANDS) {
+    if (clamped <= limit) return factor;
+  }
+
+  return TOP_BAND_FACTOR;
+}
+
+function multiplierFor(ref: ModelRef, at: number): Multiplier | undefined {
   const name = ref.id.slice('duo-chat-'.length);
 
   if (name === 'gemini-4-argon' || name === 'gemini-4-carbon')
-    return at < Date.UTC(2026, 11, 1) ? 2.86 : 1.33;
+    return at < Date.UTC(2026, 11, 1) ? 0.7 : 1.5;
 
-  return Object.hasOwn(callsPerCredit, name) ? callsPerCredit[name] : undefined;
+  return Object.hasOwn(multipliers, name) ? multipliers[name] : undefined;
 }
 
-export const duoTier = (ref: ModelRef) =>
-  isDuo(ref) && Array.isArray(rateFor(ref, Date.now())) ? DUO_TIER : undefined;
+function floorFor(ref: ModelRef): number {
+  const name = ref.id.slice('duo-chat-'.length);
+
+  return Object.hasOwn(floors, name) ? (floors[name] ?? 0) : 0;
+}
+
+const shortMultiplier = (multiplier: Multiplier) =>
+  typeof multiplier === 'number' ? multiplier : multiplier[0];
+
+export function duoBandCredits(
+  ref: ModelRef,
+  billableTokens: number,
+  at = Date.now(),
+): number | undefined {
+  if (!isDuo(ref)) return undefined;
+
+  const multiplier = multiplierFor(ref, at);
+
+  if (multiplier === undefined) return undefined;
+
+  const credits = BASE_MULTIPLIER * shortMultiplier(multiplier) * bandFactor(billableTokens);
+
+  return Math.max(credits, floorFor(ref));
+}
+
+export const duoTier = (ref: ModelRef, pricing: DuoPricing = 'banded') =>
+  pricing === 'flat' && isDuo(ref) && Array.isArray(multiplierFor(ref, Date.now()))
+    ? DUO_TIER
+    : undefined;
 
 interface Message {
   id: string;
@@ -66,26 +143,62 @@ function observed(message: Message) {
     : undefined;
 }
 
-function callsFor(
-  rate: ReturnType<typeof rateFor>,
+function flatMultiplier(
+  multiplier: Multiplier | undefined,
   prompt: number | undefined,
 ): number | undefined {
-  if (typeof rate === 'number') return rate;
+  if (typeof multiplier === 'number') return multiplier;
   if (!prompt) return undefined;
 
-  return rate?.[prompt > DUO_TIER ? 1 : 0];
+  return multiplier?.[prompt > DUO_TIER ? 1 : 0];
 }
 
-function add(usage: Usage, model: ModelRef, message: Message) {
-  const rate = rateFor(model, message.time.created);
-  const prompt = message.tokens && promptTokens(message.tokens);
-  const calls = callsFor(rate, prompt);
+export function duoStepCredits(
+  model: ModelRef,
+  tokens: Tokens | undefined,
+  at: number,
+  pricing: DuoPricing = 'banded',
+): number | undefined {
+  if (!isDuo(model)) return undefined;
+
+  const multiplier = multiplierFor(model, at);
+
+  if (multiplier === undefined) return undefined;
+
+  if (pricing === 'flat') {
+    const prompt = tokens && promptTokens(tokens);
+    const rate = flatMultiplier(multiplier, prompt);
+
+    return rate === undefined ? undefined : BASE_MULTIPLIER * rate;
+  }
+
+  const measured = tokens ? promptTokens(tokens) + tokens.output + tokens.reasoning : 0;
+
+  // Unmeasured steps skip the band table and fall back to the model's declared rate.
+  if (measured === 0) {
+    const rate = flatMultiplier(multiplier, undefined);
+
+    return rate === undefined ? undefined : BASE_MULTIPLIER * rate;
+  }
+
+  const billable =
+    Math.max(promptTokens(tokens!) - tokens!.cache.read, 0) + tokens!.output + tokens!.reasoning;
+
+  return Math.max(
+    BASE_MULTIPLIER * shortMultiplier(multiplier) * bandFactor(billable),
+    floorFor(model),
+  );
+}
+
+function add(usage: Usage, model: ModelRef, message: Message, pricing: DuoPricing) {
+  const step = duoStepCredits(model, message.tokens, message.time.created, pricing);
 
   usage.calls++;
-  usage.credits = calls && usage.credits !== undefined ? usage.credits + 1 / calls : undefined;
+  usage.credits =
+    step === undefined || usage.credits === undefined ? undefined : usage.credits + step;
 }
 
-export function duoTurn(messages: readonly Message[]) {
+export function duoTurn(messages: readonly Message[], pricing: DuoPricing = 'banded') {
   const usage: Usage = { calls: 0, credits: 0 };
   let lastCall: string | undefined;
 
@@ -95,8 +208,7 @@ export function duoTurn(messages: readonly Message[]) {
     if (message.type === 'user') {
       if (!usage.calls) return undefined;
 
-      const credits =
-        usage.credits === undefined ? undefined : `~${Number(usage.credits.toFixed(2))} cr`;
+      const credits = usage.credits === undefined ? undefined : aboutCredits(usage.credits);
 
       return {
         id: message.id,
@@ -111,12 +223,12 @@ export function duoTurn(messages: readonly Message[]) {
 
     if (model) {
       lastCall ??= message.id;
-      add(usage, model, message);
+      add(usage, model, message, pricing);
     }
   }
 }
 
-export function duoUsage(messages: readonly Message[]): string[] {
+export function duoUsage(messages: readonly Message[], pricing: DuoPricing = 'banded'): string[] {
   const models = new Map<string, Usage>();
 
   for (const message of messages) {
@@ -125,13 +237,13 @@ export function duoUsage(messages: readonly Message[]): string[] {
     if (!model) continue;
     const usage = models.get(model.id) ?? { calls: 0, credits: 0 };
 
-    add(usage, model, message);
+    add(usage, model, message, pricing);
     models.set(model.id, usage);
   }
 
   return Array.from(
     models,
     ([id, { calls, credits }]) =>
-      `${id}: ${calls} observed ${calls === 1 ? 'call' : 'calls'}${credits === undefined ? '' : ` · ~${Number(credits.toFixed(2))} GitLab Credits`}`,
+      `${id}: ${calls} observed ${calls === 1 ? 'call' : 'calls'}${credits === undefined ? '' : ` · ~${credits.toFixed(2)} GitLab Credits`}`,
   );
 }

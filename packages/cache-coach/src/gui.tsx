@@ -13,7 +13,7 @@ import {
   type SessionRef,
 } from '@opencode/plugin/gui';
 import { createMemo, createSignal, For, mapArray, onCleanup, Show } from 'solid-js';
-import { aboutUsd, shortName, type ModelRef } from './cache';
+import { aboutCost, shortName, type ModelRef } from './cache';
 import {
   createCoach,
   createNotices,
@@ -354,8 +354,9 @@ export default Plugin.define({
           <Show when={value().alternative}>
             {(alternative: () => NonNullable<ReturnType<typeof value>['alternative']>) => (
               <div class="cc-card">
-                Compacting on {shortName(alternative().name)} costs {aboutUsd(alternative().cost)}.
-                Switch to it, run /compact, then switch back.
+                Compacting on {shortName(alternative().name)} costs{' '}
+                {aboutCost(alternative().cost, alternative().unit)}. Switch to it, run /compact,
+                then switch back.
               </div>
             )}
           </Show>

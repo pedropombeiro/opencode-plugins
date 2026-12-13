@@ -187,10 +187,24 @@ export function formatTokens(count: number): string {
   return String(Math.round(count));
 }
 
+export type CostUnit = 'usd' | 'cr';
+
 export const formatUsd = (amount: number) => (amount < 0.005 ? '<$0.01' : `$${amount.toFixed(2)}`);
 
 export const aboutUsd = (amount: number) =>
   amount < 0.005 ? 'under $0.01' : `~$${amount.toFixed(2)}`;
+
+export const formatCredits = (amount: number) =>
+  amount < 0.005 ? '<0.01 cr' : `${amount.toFixed(2)} cr`;
+
+export const aboutCredits = (amount: number) =>
+  amount < 0.005 ? 'under 0.01 cr' : `~${amount.toFixed(2)} cr`;
+
+export const formatCost = (amount: number, unit: CostUnit = 'usd') =>
+  unit === 'cr' ? formatCredits(amount) : formatUsd(amount);
+
+export const aboutCost = (amount: number, unit: CostUnit = 'usd') =>
+  unit === 'cr' ? aboutCredits(amount) : aboutUsd(amount);
 
 export function formatRemaining(ms: number): string {
   const seconds = Math.max(0, Math.ceil(ms / 1000));
@@ -219,11 +233,13 @@ export interface Indicator {
 export interface Next {
   tokens: number;
   cost?: number;
+  unit?: CostUnit;
 }
 
 export interface Alternative {
   name: string;
   cost: number;
+  unit?: CostUnit;
 }
 
 export const shortName = (name: string) => /\(([^()]+)\)\s*$/.exec(name)?.[1] ?? name;
@@ -245,10 +261,10 @@ export function indicator(
   }
 
   const rewrite = next
-    ? ` · rewrite ~${formatTokens(next.tokens)}${next.cost === undefined ? '' : ` (${formatUsd(next.cost)})`}`
+    ? ` · rewrite ~${formatTokens(next.tokens)}${next.cost === undefined ? '' : ` (${formatCost(next.cost, next.unit)})`}`
     : '';
   const cheaper = alternative
-    ? ` · ${shortName(alternative.name)} ${formatUsd(alternative.cost)}`
+    ? ` · ${shortName(alternative.name)} ${formatCost(alternative.cost, alternative.unit)}`
     : '';
 
   return { text: `○ cache cold${rewrite}${cheaper}`, tone: 'warning' };
@@ -309,7 +325,8 @@ export function details(input: {
     `Last request${input.stepModel ? ` on ${input.stepModel}` : ''}: ${formatTokens(prompt)} prompt tokens, ${hit}% read from the cache`,
     `Read ${formatTokens(tokens.cache.read)} · written ${formatTokens(tokens.cache.write)} · uncached ${formatTokens(tokens.input)} · output ${formatTokens(tokens.output)}`,
   );
-  const cost = input.next.cost === undefined ? '' : ` (${aboutUsd(input.next.cost)})`;
+  const cost =
+    input.next.cost === undefined ? '' : ` (${aboutCost(input.next.cost, input.next.unit)})`;
   const warm = state.kind === 'warm' || state.kind === 'running';
 
   lines.push(
