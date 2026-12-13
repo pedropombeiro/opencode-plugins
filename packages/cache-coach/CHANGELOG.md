@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-cache-coach-0.9.0...opencode-cache-coach-0.10.0) (2026-12-13)
+
+
+### Features
+
+* **cache-coach:** skip cost coaching for zero-cost models ([654d840](https://github.com/pedropombeiro/opencode-plugins/commit/654d8400a6f2dc5be7abf9d01c61d6683b87fe44))
+
 ## [0.9.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-cache-coach-0.8.2...opencode-cache-coach-0.9.0) (2026-12-07)
 
 
