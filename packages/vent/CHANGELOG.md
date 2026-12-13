@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-vent-0.10.6...opencode-vent-0.11.0) (2026-12-13)
+
+
+### Features
+
+* **vent:** require category and add close_github_vent ([#405](https://github.com/pedropombeiro/opencode-plugins/issues/405)) ([d92f03a](https://github.com/pedropombeiro/opencode-plugins/commit/d92f03ae20f1ad1226d71096bb943592cb68a252))
+
 ## [0.10.6](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-vent-0.10.5...opencode-vent-0.10.6) (2026-12-11)
 
 
