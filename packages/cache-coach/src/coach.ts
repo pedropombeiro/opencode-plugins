@@ -7,6 +7,7 @@ import {
   details,
   EXPIRING,
   indicator,
+  isFree,
   lastStep,
   nextCost,
   parseTtl,
@@ -346,7 +347,7 @@ export function createCoach(options: CoachOptions) {
   }): Notice | undefined {
     const { ref, model, tokens } = input;
 
-    if (!settings.notices || !ref || isDuo(ref)) return undefined;
+    if (!settings.notices || !ref || isDuo(ref) || isFree(model?.cost)) return undefined;
 
     const price = model && priceFor(model.cost, tokens);
     const choice = compactionFor(input.models, ref, tokens, price);
@@ -381,6 +382,9 @@ export function createCoach(options: CoachOptions) {
     const { models, providers } = catalog(sessionID);
     const from = findModel(models, step.model);
     const to = findModel(models, selected);
+
+    if (isFree(to?.cost)) return undefined;
+
     const provider = providers.find((entry) => entry.id === step.model.providerID);
     const tokens = contextTokens(step.tokens);
     const price = from && priceFor(from.cost, tokens);
@@ -517,7 +521,14 @@ export function createCoach(options: CoachOptions) {
 
     const warming = warmingFor(sessionID, model, provider);
 
-    if (!duo && previous && ref && warming && sameModel(previous.model, ref)) {
+    if (
+      !duo &&
+      previous &&
+      ref &&
+      warming &&
+      !isFree(model?.cost) &&
+      sameModel(previous.model, ref)
+    ) {
       tips.push(
         warmingTip({
           gap: started - (previous.ended ?? previous.started),

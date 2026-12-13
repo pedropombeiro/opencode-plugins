@@ -103,6 +103,15 @@ export function priceFor(costs: readonly Cost[] | undefined, prompt: number): Pr
   };
 }
 
+// Models that declare zero cost, such as local models, have no prices to
+// coach: rewriting their cache costs nothing.
+export const isFree = (costs: readonly Cost[] | undefined) =>
+  !!costs?.length &&
+  costs.every(
+    (cost) =>
+      cost.input === 0 && cost.output === 0 && cost.cache.read === 0 && cost.cache.write === 0,
+  );
+
 export const usd = (tokens: number, perMillion: number) => (tokens * perMillion) / 1_000_000;
 
 export interface Ceiling {

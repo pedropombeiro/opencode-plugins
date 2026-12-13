@@ -9,6 +9,7 @@ import {
   formatTokens,
   formatUsd,
   indicator,
+  isFree,
   lastStep,
   nextCost,
   parseTtl,
@@ -117,6 +118,30 @@ describe('priceFor', () => {
   test('returns nothing for free or unpriced models', () => {
     expect(priceFor([], 10)).toBeUndefined();
     expect(priceFor([{ input: 0, output: 0, cache: { read: 0, write: 0 } }], 10)).toBeUndefined();
+  });
+});
+
+describe('isFree', () => {
+  test('treats declared zero cost as free', () => {
+    expect(isFree([{ input: 0, output: 0, cache: { read: 0, write: 0 } }])).toBe(true);
+  });
+
+  test('is not free without declared costs', () => {
+    expect(isFree([])).toBe(false);
+    expect(isFree(undefined)).toBe(false);
+  });
+
+  test('is not free while any tier has a price', () => {
+    const costs: Cost[] = [
+      { input: 0, output: 0, cache: { read: 0, write: 0 } },
+      { input: 1, output: 2, cache: { read: 0.1, write: 1 } },
+    ];
+
+    expect(isFree(costs)).toBe(false);
+  });
+
+  test('is not free when only the input is free', () => {
+    expect(isFree([{ input: 0, output: 2, cache: { read: 0, write: 0 } }])).toBe(false);
   });
 });
 

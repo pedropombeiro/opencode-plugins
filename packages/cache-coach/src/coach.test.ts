@@ -34,6 +34,14 @@ const free = {
   cost: [],
   limit: { context: 1_000_000 },
 };
+const local = {
+  providerID: 'splash',
+  id: 'qwen4-35b-a3b',
+  modelID: 'qwen4-35b-a3b',
+  name: 'Qwen4 35B-A3B (Local)',
+  cost: [{ input: 0, output: 0, cache: { read: 0, write: 0 } }],
+  limit: { context: 1_000_000 },
+};
 const duo = {
   ...opus,
   id: 'duo-chat-sonnet-5-5',
@@ -96,7 +104,7 @@ function harness(
       },
     },
     location: {
-      model: { list: () => [opus, cheap, free, duo, tiered], sync: async () => {} },
+      model: { list: () => [opus, cheap, free, local, duo, tiered], sync: async () => {} },
       provider: { list: () => [], sync: async () => {} },
     },
   } as unknown as CoachData;
@@ -339,6 +347,30 @@ describe('createCoach', () => {
     expect(coach.stepEnded(event, true, 0)?.tips.map((tip) => tip.key)).toEqual(['context-limit']);
   });
 
+  test('skips expiry notices on zero-cost models', () => {
+    const { coach, messages, step } = harness();
+
+    messages.push({
+      type: 'assistant',
+      id: 'a',
+      model: { providerID: 'splash', id: 'qwen4-35b-a3b' },
+      tokens: tokens(100_000),
+      time: { created: 0, completed: 1000 },
+    });
+    const event = { sessionID: 'one', assistantMessageID: 'a', tokens: tokens(100_000) };
+
+    expect(coach.stepEnded(event, true, 0)?.notice).toBeUndefined();
+
+    step('b', MINUTE, 100_000);
+    const paid = coach.stepEnded(
+      { sessionID: 'one', assistantMessageID: 'b', tokens: tokens(100_000) },
+      true,
+      MINUTE,
+    );
+
+    expect(paid?.notice).toBeDefined();
+  });
+
   test('skips subagent sessions', () => {
     const { coach, step } = harness({ parentID: 'root' });
 
@@ -365,6 +397,54 @@ describe('createCoach', () => {
     expect(coach.switchTip('one', { providerID: 'openai', id: 'cheap' }, MINUTE)).toMatchObject({
       key: 'model-switch:a',
     });
+  });
+
+  test('skips the model-switch tip when the destination is free', () => {
+    const { coach, step } = harness();
+
+    step('a', 0, 200_000);
+
+    expect(
+      coach.switchTip('one', { providerID: 'splash', id: 'qwen4-35b-a3b' }, MINUTE),
+    ).toBeUndefined();
+    expect(coach.switchTip('one', { providerID: 'openai', id: 'cheap' }, MINUTE)).toBeDefined();
+  });
+
+  test('keeps the warming tip for priced models and skips it for zero-cost ones', async () => {
+    const config = [{ type: 'document', info: { warming: true } }];
+    const keysFor = async (model: { providerID: string; id: string }) => {
+      const { coach, messages } = harness({ config });
+
+      messages.push(
+        {
+          type: 'assistant',
+          id: 'a',
+          model,
+          tokens: tokens(60_000),
+          time: { created: 0, completed: 1000 },
+        },
+        {
+          type: 'assistant',
+          id: 'b',
+          model,
+          tokens: tokens(0, 60_000),
+          time: { created: 10 * MINUTE, completed: 10 * MINUTE + 1000 },
+        },
+      );
+      coach.prepare('one');
+      await Promise.resolve();
+
+      const tips = coach.stepEnded(
+        { sessionID: 'one', assistantMessageID: 'b', tokens: tokens(0, 60_000) },
+        true,
+        10 * MINUTE,
+      )?.tips;
+
+      return (tips ?? []).map((tip) => tip.key);
+    };
+
+    expect(await keysFor({ providerID: 'anthropic', id: 'opus' })).toContain('warming');
+    expect(await keysFor({ providerID: 'splash', id: 'qwen4-35b-a3b' })).not.toContain('warming');
   });
 
   test('reports an unexpected miss and keeps its diagnosis for the details', () => {

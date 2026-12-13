@@ -80,9 +80,9 @@ The prompt footer shows the cache state of the session on screen:
 | `○ cache cold · … · GPT-6.1 Sol $0.45` | As above, and compacting on your `compactionModel` costs less.                     |
 | `● cache 3:42 · warming?`              | Likely warm, in a session that OpenCode warms. See [Warming](#warming).            |
 
-The cache countdown stays hidden until the session has a request whose provider reports cache tokens. Click
-the indicator, or run `/cache`, to see the last request's cache hit rate, what the next message
-costs, and the session's cost so far.
+The cache countdown stays hidden until the session has a request whose provider reports cache
+tokens. Click the indicator, or run `/cache`, to see the last request's cache hit rate, what the
+next message costs, and the session's cost so far.
 
 The countdown starts when the last request started, and uses the cache lifetime from the plugin's
 [`ttl`](#options) option, the model's or provider's `cache.ttl` setting, or 5 minutes. Providers can
@@ -143,6 +143,9 @@ A compaction after the cache expires writes the whole context again, so compacti
 model saves most of that cost. Set `compactionModel` to name the model. Without it, the message
 only says that a cheaper model costs less.
 
+Models that declare zero cost, such as local models, never show the banner: rewriting their
+cache costs nothing.
+
 This recording shows the expiry advice and footer as the user switches to GPT-6.1 Sol and
 starts compaction. The plugin suggests the change; it doesn't switch models or compact automatically.
 
@@ -168,8 +171,8 @@ tips, which appear for every switch away from a new request:
 - **Approaching automatic compaction.** When automatic compaction is enabled, the tip estimates
   how many tokens remain before OpenCode summarizes older messages, so you can save exact details.
   By default, it appears after a step reaches 80% of the compaction threshold. OpenCode sets
-  that threshold by subtracting `compaction.buffer` from the model's input window. A large step can cross the threshold
-  before the tip appears.
+  that threshold by subtracting `compaction.buffer` from the model's input window. A large step can
+  cross the threshold before the tip appears.
   Starting in OpenCode 2.3.1, automatic compaction can [prepare a summary in the background](https://opencode.ai/docs/compaction#background-compaction)
   before you see the tip. That summary costs tokens even if OpenCode never uses it.
 - **Close to a higher price or a custom ceiling.** The tip compares warm and cold compaction costs
@@ -185,7 +188,8 @@ tips, which appear for every switch away from a new request:
   should still be warm. See [Unexpected misses](#unexpected-misses).
 
 Tips stay in the TUI and never enter the conversation, so they don't add tokens or change the
-cache. Subagent sessions don't get tips.
+cache. Subagent sessions don't get tips. Cost-comparison tips stay quiet when the models involved
+declare zero cost, such as local models: there is no cost to save.
 
 ## Unexpected misses
 
@@ -339,7 +343,9 @@ form of the package entry. OpenCode still loads the plugin once:
 | `largeOutput`     | `20000`                             | Estimated tokens in a tool result at which the large-output tip appears.                                                                                                                             |
 
 Costs come from the model prices OpenCode knows, including cache and long-context prices. Without
-them, the indicator and tips leave the amounts out.
+them, the indicator and tips leave the amounts out. Models that declare zero cost, such as local
+models, skip the expiry messages and cost-comparison tips; the indicator and context tips still
+work.
 
 ## Install a local build
 
