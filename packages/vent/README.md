@@ -21,6 +21,9 @@ Requires OpenCode 2.4 or later.
 - Registers the `resolve-vent` skill through `ctx.skill.transform`, tailored to your configured
   destinations and resolution labels. If you already define a local `resolve-vent` skill on disk,
   your local definition takes precedence.
+- When a GitLab or GitHub destination is configured, registers `close_gitlab_vent` or
+  `close_github_vent` (`codemode: false`) so the resolve-vent skill closes approved items with a
+  verified resolution label instead of hand-running close commands.
 - Optionally requires the `resolve-vent` skill to land each fix through a PR/MR and link it from
   the vent item. See [Change requests](#change-requests).
 - Formats each entry with structured Markdown sections (`Friction`, `Context`,
@@ -105,7 +108,7 @@ Then configure at least one destination in `~/.config/opencode/opencode.json`:
 | `context`         | Yes      | Task or investigation underway when the friction occurred.                                                                                                                                                                            |
 | `evidence`        | No       | Error messages, commands, file paths, or reproduction details.                                                                                                                                                                        |
 | `suggestion`      | No       | Proposed fix or improvement.                                                                                                                                                                                                          |
-| `category`        | No       | One of `tooling`, `documentation`, `skill`, `permissions`, `environment`, `workflow`, `instruction`, `other`. Applied as a label on GitLab and GitHub issues, scoped with the destination's `labels.category` prefix when configured. |
+| `category`        | Yes      | One of `tooling`, `documentation`, `skill`, `permissions`, `environment`, `workflow`, `instruction`, `other`. Applied as a label on GitLab and GitHub issues, scoped with the destination's `labels.category` prefix when configured. |
 | `labels`          | No       | Extra labels merged with the destination's configured `labels` and `category` (GitLab and GitHub). A destination with a label scheme rejects labels outside its allowed prefixes.                                                     |
 | `destination`     | No       | Named destination key. Enforced routes restrict overrides.                                                                                                                                                                            |
 | `unrelatedReason` | No       | Why the friction is unrelated to the current checkout. Requires an explicit `destination` that sets `acceptsUnrelated: true`, and it is required to override an enforced route.                                                       |

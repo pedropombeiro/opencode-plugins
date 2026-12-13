@@ -61,6 +61,16 @@ describe('vent tool trigger text', () => {
 describe('executeVent and input parsing', () => {
   test('validates input and executes through selected destination', async () => {
     expect(() => parseVentInput({ title: 'x', friction: 'missing context' })).toThrow('`context`');
+    expect(() =>
+      parseVentInput({
+        title: 'Vent without a category',
+        friction: 'The tool accepted a vent without a category.',
+        context: 'Recording friction during a triage session.',
+      }),
+    ).toThrow('`category` is required');
+    expect(() => parseVentInput({ ...sampleInput, category: 'bogus' })).toThrow(
+      'Invalid `category`',
+    );
 
     const dir = await makeTempDir();
     const targetPath = join(dir, 'vents.md');
@@ -1070,8 +1080,10 @@ describe('resolve-vent skill registration', () => {
     expect(skill.content).toContain('`--comments` prints only the comments');
     expect(skill.content).toContain('investigation findings there');
     expect(skill.content).toContain('glab api --hostname <host>');
-    expect(skill.content).toContain('gh issue close <issue-url> --comment <text>');
+    expect(skill.content).toContain('gh issue comment <issue-url> --body <text>');
     expect(skill.content).toContain('Then call `close_gitlab_vent`');
+    expect(skill.content).toContain('call `close_github_vent`');
+    expect(skill.content).toContain('gh issue close <issue-url>');
     expect(skill.content).toContain('--reason duplicate --duplicate-of <primary>');
     expect(skill.content).toContain('**Upstream reports**');
     expect(skill.content).toContain('attribute the failing tool or component to its provider');
@@ -1319,6 +1331,7 @@ describe('resolve-vent skill registration', () => {
     );
     expect(registeredTools.has('set_session_title')).toBe(true);
     expect(registeredTools.has('close_gitlab_vent')).toBe(false);
+    expect(registeredTools.has('close_github_vent')).toBe(true);
     expect(
       (registeredTools.get('vent') as { input: ReturnType<typeof buildVentInputSchema> })?.input
         .properties.destination,
@@ -1455,6 +1468,63 @@ describe('resolve-vent skill registration', () => {
       tool.execute(
         {
           issueUrl: 'https://gitlab.com/other/project/-/issues/1',
+          resolutionLabel: 'resolution::fixed',
+        },
+        { sessionID: 'ses_1' },
+      ),
+    ).rejects.toThrow('configured vent destination');
+  });
+
+  test('registers close_github_vent when a GitHub destination is configured', async () => {
+    const registeredTools = new Map<string, unknown>();
+
+    const ctx = {
+      options: {
+        destinations: {
+          github: { type: 'github', repo: 'owner/agent-friction' },
+        },
+      },
+      location: { directory: '/workspace' },
+      session: {
+        get: async () => ({ location: { directory: '/workspace' } }),
+        hook: async () => ({ dispose: async () => {} }),
+      },
+      skill: { transform: async () => ({ dispose: async () => {} }) },
+      tool: {
+        transform: async (cb: (editor: { add: (t: unknown) => void }) => void) => {
+          cb({
+            add: (tool) => registeredTools.set((tool as { name: string }).name, tool),
+          });
+          return { dispose: async () => {} };
+        },
+      },
+    } as unknown as Plugin.Context;
+
+    await plugin.setup(ctx);
+    const tool = registeredTools.get('close_github_vent') as {
+      input: { required: readonly string[] };
+      execute: (
+        input: unknown,
+        context: { sessionID: string; signal?: AbortSignal },
+      ) => Promise<{ content: string }>;
+    };
+
+    expect(tool).toBeDefined();
+    expect(tool.input.required).toEqual(['issueUrl']);
+    await expect(tool.execute({}, { sessionID: 'ses_1' })).rejects.toThrow('Pass an issue URL');
+    await expect(
+      tool.execute(
+        { issueUrl: 'https://github.com/owner/agent-friction/issues/1', resolutionLabel: 123 },
+        { sessionID: 'ses_1' },
+      ),
+    ).rejects.toThrow('Pass an issue URL');
+    await expect(
+      tool.execute({ issueUrl: 'https://github.com/other/repo/issues/1' }, { sessionID: 'ses_1' }),
+    ).rejects.toThrow('configured vent destination');
+    await expect(
+      tool.execute(
+        {
+          issueUrl: 'https://github.com/other/repo/issues/1',
           resolutionLabel: 'resolution::fixed',
         },
         { sessionID: 'ses_1' },

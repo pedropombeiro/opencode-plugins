@@ -1,7 +1,168 @@
 import { describe, expect, test } from 'bun:test';
 import type { Exec, ExecOptions, ExecResult } from '../exec.ts';
 import { sampleInput, sampleMetadata } from '../testing.ts';
-import { ventToGitHub } from './github.ts';
+import { closeGitHubVent, ventToGitHub } from './github.ts';
+
+describe('closeGitHubVent', () => {
+  const configured = {
+    github: {
+      type: 'github' as const,
+      repo: 'owner/repo',
+      host: 'github.com',
+      labels: ['agent-friction'],
+    },
+  };
+  const issueUrl = 'https://github.com/owner/repo/issues/73';
+  const resolutionLabel = 'resolution::mitigated';
+
+  function mockGitHub(
+    update: { state: string; labels: string[] },
+    current: { labels?: string[] } = { labels: ['agent-friction'] },
+  ) {
+    const writes: { args: string[]; body: unknown }[] = [];
+    const exec: Exec = async (_file, args, options) => {
+      const isWrite = args.includes('PATCH');
+
+      if (isWrite) writes.push({ args, body: JSON.parse(options?.stdin ?? '') });
+
+      const issue = isWrite ? update : current;
+
+      return {
+        code: 0,
+        stderr: '',
+        stdout: JSON.stringify({
+          number: 73,
+          html_url: issueUrl,
+          ...issue,
+          labels: (issue.labels ?? []).map((name) => ({ name })),
+        }),
+      };
+    };
+
+    return { deps: { exec, cwd: '/repo' }, writes };
+  }
+
+  test('closes and adds the approved label with one REST update', async () => {
+    const { deps, writes } = mockGitHub({
+      state: 'closed',
+      labels: ['agent-friction', resolutionLabel],
+    });
+
+    expect(await closeGitHubVent({ issueUrl, resolutionLabel }, configured, deps)).toBe(issueUrl);
+    expect(writes).toEqual([
+      {
+        args: [
+          'api',
+          '--hostname',
+          'github.com',
+          '--method',
+          'PATCH',
+          '--input',
+          '-',
+          'repos/owner/repo/issues/73',
+        ],
+        body: {
+          state: 'closed',
+          state_reason: 'completed',
+          labels: ['agent-friction', resolutionLabel],
+        },
+      },
+    ]);
+  });
+
+  test('reports when the issue closes without the requested label', async () => {
+    const { deps } = mockGitHub({ state: 'closed', labels: ['agent-friction'] });
+
+    await expect(closeGitHubVent({ issueUrl, resolutionLabel }, configured, deps)).rejects.toThrow(
+      'GitHub closed issue #73 but did not apply the label "resolution::mitigated".',
+    );
+  });
+
+  test('reports when GitHub does not confirm closure', async () => {
+    const { deps } = mockGitHub({ state: 'open', labels: [resolutionLabel] });
+
+    await expect(closeGitHubVent({ issueUrl, resolutionLabel }, configured, deps)).rejects.toThrow(
+      'GitHub did not confirm closure of issue #73.',
+    );
+  });
+
+  test('closes a duplicate without adding a label', async () => {
+    const { deps, writes } = mockGitHub({ state: 'closed', labels: ['agent-friction'] });
+
+    await closeGitHubVent({ issueUrl }, configured, deps);
+    expect(writes[0]?.body).toEqual({ state: 'closed', state_reason: 'completed' });
+  });
+
+  test('does not update an issue outside the configured destination', async () => {
+    const { deps, writes } = mockGitHub({ state: 'closed', labels: [] });
+
+    await expect(closeGitHubVent({ issueUrl }, {}, deps)).rejects.toThrow(
+      'configured vent destination',
+    );
+    await expect(
+      closeGitHubVent({ issueUrl: 'https://github.com/owner/repo/pull/73' }, configured, deps),
+    ).rejects.toThrow('configured vent destination');
+    await expect(
+      closeGitHubVent({ issueUrl: 'http://github.com/owner/repo/issues/73' }, configured, deps),
+    ).rejects.toThrow('configured vent destination');
+    await expect(
+      closeGitHubVent({ issueUrl }, { github: { ...configured.github, labels: ['other'] } }, deps),
+    ).rejects.toThrow('does not match the configured vent destination');
+    expect(writes).toHaveLength(0);
+  });
+
+  test('rejects a comma-separated label list', async () => {
+    const { deps, writes } = mockGitHub({ state: 'closed', labels: [] });
+
+    await expect(
+      closeGitHubVent({ issueUrl, resolutionLabel: 'one,two' }, configured, deps),
+    ).rejects.toThrow('Pass one resolution label');
+    expect(writes).toHaveLength(0);
+  });
+
+  test('matches host and repo path case-insensitively', async () => {
+    const { deps, writes } = mockGitHub({
+      state: 'closed',
+      labels: ['agent-friction', resolutionLabel],
+    });
+
+    await expect(
+      closeGitHubVent(
+        {
+          issueUrl: 'https://GitHub.com/Owner/Repo/issues/73',
+          resolutionLabel,
+        },
+        configured,
+        deps,
+      ),
+    ).resolves.toBe(issueUrl);
+    expect(writes[0]?.args.at(-1)).toBe('repos/Owner/Repo/issues/73');
+  });
+
+  test('validates resolutionLabelPrefix before closing when configured', async () => {
+    const prefixed = {
+      github: { ...configured.github, resolutionLabelPrefix: 'resolution::' },
+    };
+    const { deps, writes } = mockGitHub({
+      state: 'closed',
+      labels: ['agent-friction', resolutionLabel],
+    });
+
+    await expect(
+      closeGitHubVent({ issueUrl, resolutionLabel: 'mitigated' }, prefixed, deps),
+    ).rejects.toThrow('Resolution label "mitigated" must start with "resolution::".');
+    await expect(
+      closeGitHubVent({ issueUrl, resolutionLabel: 'resolution::' }, prefixed, deps),
+    ).rejects.toThrow('Resolution label "resolution::" must start with "resolution::".');
+    expect(writes).toHaveLength(0);
+
+    await expect(closeGitHubVent({ issueUrl, resolutionLabel }, prefixed, deps)).resolves.toBe(
+      issueUrl,
+    );
+    await expect(closeGitHubVent({ issueUrl }, prefixed, deps)).resolves.toBe(issueUrl);
+    expect(writes).toHaveLength(2);
+  });
+});
 
 describe('GitHub destination', () => {
   test('ignores pull requests and comments on a matching open issue', async () => {

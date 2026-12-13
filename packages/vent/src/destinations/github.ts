@@ -8,7 +8,7 @@ import type { Exec } from '../exec.ts';
 import { formatCommentBody, formatIssueBody } from '../format.ts';
 import { buildCreationLabels } from './labels.ts';
 import { buildMatchQuery, findBestMatch } from '../match.ts';
-import type { GitHubDestination } from '../options.ts';
+import type { DestinationConfig, GitHubDestination } from '../options.ts';
 import type { VentInput, VentMetadata, VentResult } from './types.ts';
 
 interface GitHubIssue {
@@ -16,12 +16,19 @@ interface GitHubIssue {
   title: string;
   body?: string | null;
   html_url: string;
+  state?: string;
   pull_request?: unknown;
   labels?: (string | { name?: string })[];
 }
 
 interface GitHubComment {
   html_url?: string;
+}
+
+function issueLabelNames(issue: GitHubIssue): string[] {
+  return (issue.labels ?? [])
+    .map((label) => (typeof label === 'string' ? label : label.name))
+    .filter((label): label is string => Boolean(label));
 }
 
 async function ghApi<T>(
@@ -65,6 +72,100 @@ async function ghApi<T>(
   }
 
   return parseConcatenatedJson<T>(result.stdout);
+}
+
+export async function closeGitHubVent(
+  input: { issueUrl: string; resolutionLabel?: string },
+  destinations: Record<string, DestinationConfig>,
+  deps: { exec: Exec; cwd: string; signal?: AbortSignal },
+): Promise<string> {
+  const url = URL.parse(input.issueUrl);
+
+  if (!url) throw new Error('Use a GitHub issue URL from a configured vent destination.');
+
+  const match = /^\/([^/]+\/[^/]+)\/issues\/([1-9]\d*)\/?$/.exec(url.pathname);
+  const repo = match?.[1];
+  const issueNumber = match?.[2];
+  const normalizedHost = url.host.toLowerCase();
+  const normalizedRepo = repo?.toLowerCase();
+  const destinationsForRepo = Object.values(destinations).filter(
+    (config): config is GitHubDestination =>
+      config.type === 'github' &&
+      config.host.toLowerCase() === normalizedHost &&
+      config.repo.toLowerCase() === normalizedRepo,
+  );
+
+  if (
+    url.protocol !== 'https:' ||
+    url.username ||
+    url.password ||
+    !repo ||
+    !issueNumber ||
+    !destinationsForRepo.length
+  ) {
+    throw new Error('Use a GitHub issue URL from a configured vent destination.');
+  }
+
+  const label = input.resolutionLabel;
+
+  if (label !== undefined && (!label.trim() || label !== label.trim() || label.includes(','))) {
+    throw new Error('Pass one resolution label with no leading or trailing whitespace or commas.');
+  }
+
+  const endpoint = `repos/${repo}/issues/${issueNumber}`;
+  const current = await ghApi<GitHubIssue>(deps.exec, url.host, endpoint, deps);
+  const currentLabels = issueLabelNames(current);
+  const matchingDestinations = destinationsForRepo.filter((config) =>
+    config.labels.every((name) => currentLabels.includes(name)),
+  );
+
+  if (matchingDestinations.length === 0) {
+    throw new Error(`Issue #${issueNumber} does not match the configured vent destination.`);
+  }
+
+  if (
+    label !== undefined &&
+    !matchingDestinations.some(
+      (config) =>
+        !config.resolutionLabelPrefix ||
+        (label.startsWith(config.resolutionLabelPrefix) &&
+          label.length > config.resolutionLabelPrefix.length),
+    )
+  ) {
+    const prefixes = [
+      ...new Set(
+        matchingDestinations
+          .map((config) => config.resolutionLabelPrefix)
+          .filter((prefix): prefix is string => Boolean(prefix)),
+      ),
+    ];
+
+    throw new Error(
+      `Resolution label ${JSON.stringify(label)} must start with ${prefixes.map((prefix) => JSON.stringify(prefix)).join(' or ')}.`,
+    );
+  }
+
+  const closed = await ghApi<GitHubIssue>(deps.exec, url.host, endpoint, {
+    ...deps,
+    method: 'PATCH',
+    body: {
+      state: 'closed',
+      state_reason: 'completed',
+      ...(label === undefined ? {} : { labels: [...currentLabels, label] }),
+    },
+  });
+
+  if (closed.state !== 'closed') {
+    throw new Error(`GitHub did not confirm closure of issue #${issueNumber}.`);
+  }
+
+  if (label !== undefined && !issueLabelNames(closed).includes(label)) {
+    throw new Error(
+      `GitHub closed issue #${issueNumber} but did not apply the label ${JSON.stringify(label)}.`,
+    );
+  }
+
+  return closed.html_url;
 }
 
 export async function ventToGitHub(
@@ -188,9 +289,7 @@ export async function ventToGitHub(
 
   if (closedMatch) {
     const closedIssue = closedMatch.item.issue;
-    const closedLabels = (closedIssue.labels ?? [])
-      .map((label) => (typeof label === 'string' ? label : label.name))
-      .filter((label): label is string => Boolean(label));
+    const closedLabels = issueLabelNames(closedIssue);
 
     if (input.onClosedMatch === 'reopen') {
       const kept = withoutResolutionLabels(closedLabels, destination.resolutionLabelPrefix);
