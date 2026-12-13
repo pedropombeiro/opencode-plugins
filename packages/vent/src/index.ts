@@ -1,18 +1,22 @@
 import type { Plugin } from '@opencode/plugin';
 import { hostname, release } from 'node:os';
+import { closeGitHubVent } from './destinations/github.ts';
 import { closeGitLabVent } from './destinations/gitlab.ts';
 import { exec } from './exec.ts';
 import { resolveOptions } from './options.ts';
 import { buildResolveVentSkill, RESOLVE_VENT_SKILL_ID } from './skill.ts';
 import {
+  buildCloseGitHubVentInputSchema,
   buildCloseGitLabVentInputSchema,
   buildSessionTitleInputSchema,
   buildVentInputSchema,
+  CLOSE_GITHUB_VENT_DESCRIPTION,
+  CLOSE_GITHUB_VENT_TOOL_NAME,
   CLOSE_GITLAB_VENT_DESCRIPTION,
   CLOSE_GITLAB_VENT_TOOL_NAME,
   executeVent,
   formatVentResult,
-  parseCloseGitLabVentInput,
+  parseCloseVentInput,
   SESSION_TITLE_DESCRIPTION,
   SESSION_TITLE_TOOL_NAME,
   VENT_DESCRIPTION,
@@ -66,7 +70,7 @@ export default {
           description: CLOSE_GITLAB_VENT_DESCRIPTION,
           input: buildCloseGitLabVentInputSchema(),
           execute: async (input, { sessionID, signal }) => {
-            const parsed = parseCloseGitLabVentInput(input);
+            const parsed = parseCloseVentInput(input);
             const session = await ctx.session.get({ sessionID });
             const url = await closeGitLabVent(parsed, options.destinations, {
               exec,
@@ -75,6 +79,26 @@ export default {
             });
 
             return { content: `GitLab confirmed closure of ${url}.` };
+          },
+        });
+      }
+
+      if (Object.values(options.destinations).some((config) => config.type === 'github')) {
+        editor.add({
+          name: CLOSE_GITHUB_VENT_TOOL_NAME,
+          options: { codemode: false },
+          description: CLOSE_GITHUB_VENT_DESCRIPTION,
+          input: buildCloseGitHubVentInputSchema(),
+          execute: async (input, { sessionID, signal }) => {
+            const parsed = parseCloseVentInput(input);
+            const session = await ctx.session.get({ sessionID });
+            const url = await closeGitHubVent(parsed, options.destinations, {
+              exec,
+              cwd: session.location.directory,
+              signal,
+            });
+
+            return { content: `GitHub confirmed closure of ${url}.` };
           },
         });
       }

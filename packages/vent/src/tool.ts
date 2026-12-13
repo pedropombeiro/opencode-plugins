@@ -29,6 +29,9 @@ export const VENT_DESCRIPTION = [
   'ask the user whether to call `vent` again with `onClosedMatch` to reopen it or to file a new item',
   'that links it.',
   '',
+  'Pick a `category` that names the broad area of the friction. The tool rejects a vent',
+  'without one.',
+  '',
   'Friction also includes a surprising, unexpected fact that showed an assumption was very wrong,',
   'such as a tool, flag, or documented workflow behaving materially differently from what the docs',
   'or prior experience suggested. Record it so future sessions do not repeat the wrong assumption.',
@@ -76,6 +79,11 @@ export const CLOSE_GITLAB_VENT_TOOL_NAME = 'close_gitlab_vent';
 
 export const CLOSE_GITLAB_VENT_DESCRIPTION =
   'Close an approved GitLab vent. Use only after the user approves closure in the resolve-vent workflow and after posting the approved closing comment.';
+
+export const CLOSE_GITHUB_VENT_TOOL_NAME = 'close_github_vent';
+
+export const CLOSE_GITHUB_VENT_DESCRIPTION =
+  'Close an approved GitHub vent. Use only after the user approves closure in the resolve-vent workflow and after posting the approved closing comment.';
 
 function summarizeDestinationOption(name: string, config: DestinationConfig): string {
   switch (config.type) {
@@ -179,7 +187,7 @@ export function buildVentInputSchema(options?: ResolvedVentOptions) {
           'Optional URL of the closed item approved by the user when calling `vent` again with `onClosedMatch`.',
       },
     },
-    required: ['title', 'friction', 'context'],
+    required: ['title', 'friction', 'context', 'category'],
     additionalProperties: false,
   } as const;
 }
@@ -221,7 +229,25 @@ export function buildCloseGitLabVentInputSchema() {
   } as const;
 }
 
-export function parseCloseGitLabVentInput(raw: unknown): {
+export function buildCloseGitHubVentInputSchema() {
+  return {
+    type: 'object',
+    properties: {
+      issueUrl: {
+        type: 'string',
+        description: 'Full GitHub issue URL.',
+      },
+      resolutionLabel: {
+        type: 'string',
+        description: 'Exact resolution label to add. Omit for duplicates.',
+      },
+    },
+    required: ['issueUrl'],
+    additionalProperties: false,
+  } as const;
+}
+
+export function parseCloseVentInput(raw: unknown): {
   issueUrl: string;
   resolutionLabel?: string;
 } {
@@ -253,8 +279,10 @@ function optionalString(value: unknown): string | undefined {
   return trimmed ? trimmed : undefined;
 }
 
-function optionalCategory(value: unknown): VentCategory | undefined {
-  if (value === undefined) return undefined;
+function requiredCategory(value: unknown): VentCategory {
+  if (value === undefined) {
+    throw new Error(`\`category\` is required. Expected one of: ${VENT_CATEGORIES.join(', ')}.`);
+  }
 
   if (typeof value === 'string' && (VENT_CATEGORIES as readonly string[]).includes(value)) {
     return value as VentCategory;
@@ -289,7 +317,6 @@ export function parseVentInput(raw: unknown): VentInput {
   const record = raw as Record<string, unknown>;
   const evidence = optionalString(record.evidence);
   const suggestion = optionalString(record.suggestion);
-  const category = optionalCategory(record.category);
   const labels = optionalStringArray(record.labels);
   const destination = optionalString(record.destination);
   const unrelatedReason =
@@ -304,14 +331,17 @@ export function parseVentInput(raw: unknown): VentInput {
   const title = requiredString(record.title, 'title')
     .replace(/[\r\n]+/g, ' ')
     .trim();
+  const friction = requiredString(record.friction, 'friction');
+  const context = requiredString(record.context, 'context');
+  const category = requiredCategory(record.category);
 
   return {
     title,
-    friction: requiredString(record.friction, 'friction'),
-    context: requiredString(record.context, 'context'),
+    friction,
+    context,
+    category,
     ...(evidence ? { evidence } : {}),
     ...(suggestion ? { suggestion } : {}),
-    ...(category ? { category } : {}),
     ...(labels ? { labels } : {}),
     ...(destination ? { destination } : {}),
     ...(unrelatedReason ? { unrelatedReason } : {}),
