@@ -6,7 +6,7 @@
       "devDependencies": {
         "@eslint/js": "10.0.1",
         "@opencode/plugin": "2.5.1",
-        "@opencode/theme": "2.5.0",
+        "@opencode/theme": "2.5.1",
         "@opentui/core": "0.9.17",
         "@opentui/solid": "0.9.17",
         "@stylistic/eslint-plugin": "6.1.0",
@@ -371,7 +371,7 @@
 
     "@opencode/schema": ["@opencode/schema@2.5.1", "", { "dependencies": { "@standard-schema/spec": "1.1.0", "effect": "4.1.0" } }, "sha512-kiyhL+hGlK6gH1Tq7hSgGo+CYibDKUPVEHAr6tsQOAuzWppLC5BNVlxbr2RsXO8lXD2EykgGrcWtAOCcz5HSfA=="],
 
-    "@opencode/theme": ["@opencode/theme@2.5.0", "", { "dependencies": { "@opentui/core": "0.9.13", "effect": "4.1.0" } }, "sha512-OQ20AkDawe14E6AQPRvM2hP4ju2vxwcilP49Nz6a5li/FcFKqUKDcKx7jpJQiBDnFMz/MbKsWol1azCtWlLb+w=="],
+    "@opencode/theme": ["@opencode/theme@2.5.1", "", { "dependencies": { "@opentui/core": "0.9.13", "effect": "4.1.0" } }, "sha512-VPOJRnoE0T/veos2rm5NIvy9wNSweBu8kQkt/L3TolmsANTMeIGcmZoxNf1O8PfFzX5L5T8JF3fTNQCpdK9HWQ=="],
 
     "@opencode/util": ["@opencode/util@2.5.1", "", { "dependencies": { "@effect/platform-node": "4.1.0", "@effect/platform-node-shared": "4.1.0", "@npmcli/arborist": "9.4.0", "@npmcli/config": "10.8.1", "cross-spawn": "7.1.2", "effect": "4.1.0", "glob": "13.0.5", "mime-types": "3.0.2", "minimatch": "10.2.5", "npm-package-arg": "13.0.2", "open": "11.0.4", "pacote": "21.5.1" } }, "sha512-r05IRg3Dkjxis/SQ6lVMat5uQhPNQiXOWtqPfI3sLf88VcweOV9NwcUMZ9etOpyCPKRd5cWMZC8f1F47zqG6sA=="],
 
