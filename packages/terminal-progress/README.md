@@ -27,6 +27,13 @@ way it wraps OSC 9;4. tmux drops the wrapped reports when `allow-passthrough` is
 updates every tab, and the last report wins. With `allow-passthrough on`, only clients that view
 the pane's window receive them.
 
+Check the path between tmux and the terminal. A single tmux layer in a local terminal or direct
+SSH session can deliver OSC 7501. In the tested mosh session, the report did not reach the
+terminal even with passthrough enabled. Use `opencode-tmux-indicator` in the tmux status bar
+over mosh. In nested tmux, the inner server sends a raw report to the outer pane. An outer
+tmux 3.8a drops that report. To isolate passthrough problems, test with a direct connection
+and one tmux layer first.
+
 Reports carry no `id`, so multiple OpenCode instances in one tmux session overwrite each other's
 root record. tmux 3.9 forwards the active pane's status natively and removes the stale status on
 window switches. Use `opencode-tmux-indicator` for tmux window state.
