@@ -85,6 +85,9 @@ Plugins target the OpenCode 2 plugin API (`@opencode/plugin`). See
 - Use `exec` from `packages/_shared/` to run subprocesses. Do not rely on Bun's `$`.
 - Code that talks to the user's terminal (TTY escape codes, tmux) belongs in a CLI plugin, because
   the server can run in a separate process or on a remote host.
+- tmux interprets `#[...]` attribute sequences inside `#(...)` output, but ANSI escape sequences
+  are not interpreted. Keep theme colors in theme sources by default. A command can embed colors
+  when a plugin needs dynamic colors. `packages/agent-count/` shows the pattern.
 
 ## Monorepo structure
 
