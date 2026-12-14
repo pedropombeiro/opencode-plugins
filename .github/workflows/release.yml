@@ -21,6 +21,7 @@ name: Release
           - cache-coach
           - vent
           - model-prices
+          - agent-count
 
 concurrency:
   group: release-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && inputs.package || 'push' }}
@@ -47,6 +48,7 @@ jobs:
       cache-coach--release_created: ${{ steps.release.outputs['packages/cache-coach--release_created'] }}
       vent--release_created: ${{ steps.release.outputs['packages/vent--release_created'] }}
       model-prices--release_created: ${{ steps.release.outputs['packages/model-prices--release_created'] }}
+      agent-count--release_created: ${{ steps.release.outputs['packages/agent-count--release_created'] }}
     steps:
       - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
         id: release
@@ -156,6 +158,8 @@ jobs:
             enabled: ${{ (needs.release-please.outputs['vent--release_created'] == 'true' || (github.event_name == 'workflow_dispatch' && inputs.package == 'vent')) && 'true' || 'false' }}
           - package: model-prices
             enabled: ${{ (needs.release-please.outputs['model-prices--release_created'] == 'true' || (github.event_name == 'workflow_dispatch' && inputs.package == 'model-prices')) && 'true' || 'false' }}
+          - package: agent-count
+            enabled: ${{ (needs.release-please.outputs['agent-count--release_created'] == 'true' || (github.event_name == 'workflow_dispatch' && inputs.package == 'agent-count')) && 'true' || 'false' }}
     steps:
       - if: matrix.enabled == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -27,6 +27,9 @@
     },
     "packages/model-prices": {
       "component": "opencode-model-prices"
+    },
+    "packages/agent-count": {
+      "component": "opencode-agent-count"
     }
   },
   "include-v-in-tag": false,

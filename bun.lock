@@ -34,6 +34,13 @@
         "@opencode/plugin": "^2.0.0",
       },
     },
+    "packages/agent-count": {
+      "name": "opencode-agent-count",
+      "version": "0.0.0",
+      "peerDependencies": {
+        "@opencode/plugin": "^2.4.0",
+      },
+    },
     "packages/atuin-history": {
       "name": "opencode-atuin-history",
       "version": "1.1.0",
@@ -924,6 +931,8 @@
     "open": ["open@11.0.4", "", { "dependencies": { "default-browser": "^5.5.1", "define-lazy-prop": "^3.0.0", "is-in-ssh": "^1.0.0", "is-inside-container": "^1.0.0", "powershell-utils": "^0.2.1", "wsl-utils": "^1.0.0" } }, "sha512-++Zlftm0kVLPmzC06t6epuWmcRMDbI4z5P3NNX979WA/k23+NtSOynEGzsVfZwguKw2mi5umVgnBlJQMwRz4Pg=="],
 
     "opencode-PLUGIN-NAME": ["opencode-PLUGIN-NAME@workspace:packages/_template"],
+
+    "opencode-agent-count": ["opencode-agent-count@workspace:packages/agent-count"],
 
     "opencode-atuin-history": ["opencode-atuin-history@workspace:packages/atuin-history"],
 

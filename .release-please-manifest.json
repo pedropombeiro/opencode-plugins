@@ -7,5 +7,6 @@
   "packages/session-finder": "1.5.3",
   "packages/cache-coach": "0.10.0",
   "packages/vent": "0.11.0",
-  "packages/model-prices": "0.2.0"
+  "packages/model-prices": "0.2.0",
+  "packages/agent-count": "0.0.0"
 }
