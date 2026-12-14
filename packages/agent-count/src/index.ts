@@ -19,10 +19,17 @@ function cacheDir(): string {
   return join(base, 'opencode');
 }
 
-function formatCount(icon: string, count: number): string {
-  // The trailing space separates the count from the next part, or from the
-  // powerline arrow that follows in the tmux status format.
-  return count > 0 ? `${icon} ${count} ` : '';
+// The bot emoji leads the segment, so it moves to the waiting part when the
+// busy part is empty.
+function formatBusy(working: number): string {
+  return working > 0 ? `🤖 ⚙ ${working} ` : '';
+}
+
+function formatWaiting(waiting: number, working: number): string {
+  if (waiting === 0) return '';
+  if (working > 0) return `⏸ ${waiting} `;
+
+  return `🤖 ⏸ ${waiting} `;
 }
 
 function writeCacheFile(dir: string, name: string, content: string): void {
@@ -63,8 +70,8 @@ export default {
 
       const dir = cacheDir();
 
-      writeCacheFile(dir, BUSY_CACHE_FILE, formatCount('⚙', working));
-      writeCacheFile(dir, WAITING_CACHE_FILE, formatCount('⏸', waiting));
+      writeCacheFile(dir, BUSY_CACHE_FILE, formatBusy(working));
+      writeCacheFile(dir, WAITING_CACHE_FILE, formatWaiting(waiting, working));
     };
 
     // Clear counts left behind by a previous server run.

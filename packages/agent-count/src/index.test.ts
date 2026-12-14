@@ -106,28 +106,56 @@ test('publishes busy and waiting counts and hides each part at zero', async () =
   stream.emit(started('ses_1'));
   stream.emit(started('ses_2'));
   await settle();
-  expect(busyContent()).toBe('⚙ 2 ');
+  expect(busyContent()).toBe('🤖 ⚙ 2 ');
   expect(waitingContent()).toBe('');
 
   stream.emit(permissionAsked('ses_1', 'req_1'));
   await settle();
-  expect(busyContent()).toBe('⚙ 1 ');
+  expect(busyContent()).toBe('🤖 ⚙ 1 ');
   expect(waitingContent()).toBe('⏸ 1 ');
 
   // A resolved wait returns the session to busy.
   stream.emit(permissionReplied('ses_1', 'req_1'));
   await settle();
-  expect(busyContent()).toBe('⚙ 2 ');
+  expect(busyContent()).toBe('🤖 ⚙ 2 ');
   expect(waitingContent()).toBe('');
 
   stream.emit(started('ses_3'));
   stream.emit(failed('ses_3'));
   await settle();
-  expect(busyContent()).toBe('⚙ 2 ');
+  expect(busyContent()).toBe('🤖 ⚙ 2 ');
+  expect(waitingContent()).toBe('');
+
+  // A wait for a session the plugin never saw busy leads the segment alone.
+  stream.emit(permissionReplied('ses_1', 'req_1'));
+  await settle();
+  expect(busyContent()).toBe('🤖 ⚙ 2 ');
+  expect(waitingContent()).toBe('');
+
+  stream.emit(started('ses_3'));
+  stream.emit(failed('ses_3'));
+  await settle();
+  expect(busyContent()).toBe('🤖 ⚙ 2 ');
   expect(waitingContent()).toBe('');
 
   stream.emit(succeeded('ses_1'));
   stream.emit(idle('ses_2'));
+  await settle();
+  expect(busyContent()).toBe('');
+  expect(waitingContent()).toBe('');
+
+  // A wait for a session the plugin never saw busy leads the segment alone.
+  stream.emit(permissionAsked('ses_4', 'req_4'));
+  await settle();
+  expect(busyContent()).toBe('');
+  expect(waitingContent()).toBe('🤖 ⏸ 1 ');
+
+  stream.emit(permissionReplied('ses_4', 'req_4'));
+  await settle();
+  expect(busyContent()).toBe('🤖 ⚙ 1 ');
+  expect(waitingContent()).toBe('');
+
+  stream.emit(idle('ses_4'));
   await settle();
   expect(busyContent()).toBe('');
   expect(waitingContent()).toBe('');
