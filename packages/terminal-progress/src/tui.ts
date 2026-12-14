@@ -71,9 +71,6 @@ export async function setupTerminalProgress(
   const inTmux = Boolean(env['TMUX']);
   const terminal = await detectTerminal(env, deps.kittyDeps);
   const emitOsc94 = terminal !== undefined;
-  const emitOsc7501 = !inTmux;
-
-  if (!emitOsc94 && !emitOsc7501) return;
 
   const writer = (deps.openTty ?? openTtyWriter)();
 
@@ -110,13 +107,13 @@ export async function setupTerminalProgress(
   const emitStatus = (status: PaneSessionState): void => {
     if (disposed) return;
 
-    if (emitOsc7501) {
-      const pairs = formatOsc7501Pairs(status);
+    // OSC 7501 needs no terminal allowlist. Unknown terminals ignore it, and
+    // inside tmux tmux drops the wrapped report when passthrough is off.
+    const pairs = formatOsc7501Pairs(status);
 
-      if (pairs !== lastOsc7501) {
-        lastOsc7501 = pairs;
-        osc.writeOsc7501(pairs);
-      }
+    if (pairs !== lastOsc7501) {
+      lastOsc7501 = pairs;
+      osc.writeOsc7501(pairs);
     }
 
     if (emitOsc94) {
@@ -181,7 +178,7 @@ export async function setupTerminalProgress(
     waitSync.stop();
     clearStateTimer();
     if (emitOsc94) osc.writeOsc94('0');
-    if (emitOsc7501) osc.writeOsc7501(formatOsc7501Pairs({ state: 'clear' }));
+    osc.writeOsc7501(formatOsc7501Pairs({ state: 'clear' }));
     osc.close();
   };
 }

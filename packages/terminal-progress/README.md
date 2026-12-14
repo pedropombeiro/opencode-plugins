@@ -21,9 +21,15 @@ Outside tmux (when `TMUX` is unset), the plugin always writes OSC 7501 reports d
 automatically in [Rex](https://www.superlogical.com/rex/), [herdr.dev](https://herdr.dev)
 (`herdr-core`), and future implementing terminals without an allowlist.
 
-Inside tmux (when `TMUX` is set), the plugin does not write OSC 7501 via DCS passthrough. Multiple
-tmux panes sharing one outer terminal would overwrite each other's root OSC 7501 record. Use
-`opencode-tmux-indicator` for tmux window state.
+Inside tmux (when `TMUX` is set), the plugin wraps OSC 7501 reports in DCS passthrough, the same
+way it wraps OSC 9;4. tmux drops the wrapped reports when `allow-passthrough` is off. With
+`allow-passthrough all`, tmux forwards them to every client of the session. One agent then
+updates every tab, and the last report wins. With `allow-passthrough on`, only clients that view
+the pane's window receive them.
+
+Reports carry no `id`, so multiple OpenCode instances in one tmux session overwrite each other's
+root record. tmux 3.9 forwards the active pane's status natively and removes the stale status on
+window switches. Use `opencode-tmux-indicator` for tmux window state.
 
 ### OSC 9;4 (Tab Progress)
 

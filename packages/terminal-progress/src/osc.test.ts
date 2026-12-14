@@ -32,7 +32,7 @@ describe('createOscTransport', () => {
     expect(mock.isClosed()).toBe(true);
   });
 
-  test('wraps OSC 9;4 in tmux DCS passthrough but never wraps OSC 7501', () => {
+  test('wraps OSC 9;4 and OSC 7501 in tmux DCS passthrough', () => {
     const mock = memoryWriter();
     const osc = createOscTransport(mock.writer, { inTmux: true });
 
@@ -41,7 +41,7 @@ describe('createOscTransport', () => {
 
     expect(mock.writes).toEqual([
       '\x1bPtmux;\x1b\x1b]9;4;4;50\x07\x1b\\',
-      '\x1b]7501;state=clear\x1b\\',
+      '\x1bPtmux;\x1b\x1b]7501;state=clear\x07\x1b\\',
     ]);
   });
 });

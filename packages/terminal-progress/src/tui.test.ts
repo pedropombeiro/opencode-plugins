@@ -247,7 +247,7 @@ describe('setupTerminalProgress', () => {
     ]);
   });
 
-  test('emits only tmux-wrapped OSC 9;4 inside tmux and never emits OSC 7501', async () => {
+  test('emits tmux-wrapped OSC 7501 and OSC 9;4 inside tmux', async () => {
     const mock = createMockContext({ initialTabs: ['ses_1'] });
     const tty = createMockTty();
     const cleanup = await setupTerminalProgress(mock.context, {
@@ -267,29 +267,39 @@ describe('setupTerminalProgress', () => {
     await flush();
     cleanup!();
 
+    const permMsg = Buffer.from('bash: ls', 'utf8').toString('base64');
+
     expect(tty.writes).toEqual([
+      '\x1bPtmux;\x1b\x1b]7501;state=working:app=opencode\x07\x1b\\',
       '\x1bPtmux;\x1b\x1b]9;4;3\x07\x1b\\',
+      `\x1bPtmux;\x1b\x1b]7501;state=blocked:kind=permission:app=opencode:msg=${permMsg}\x07\x1b\\`,
       '\x1bPtmux;\x1b\x1b]9;4;4;50\x07\x1b\\',
+      '\x1bPtmux;\x1b\x1b]7501;state=done:app=opencode\x07\x1b\\',
       '\x1bPtmux;\x1b\x1b]9;4;0\x07\x1b\\',
       '\x1bPtmux;\x1b\x1b]9;4;0\x07\x1b\\',
+      '\x1bPtmux;\x1b\x1b]7501;state=clear\x07\x1b\\',
     ]);
-    expect(tty.writes.some((entry) => entry.includes('7501'))).toBe(false);
   });
 
-  test('is a no-op inside tmux when the outer terminal does not support OSC 9;4', async () => {
+  test('emits wrapped OSC 7501 inside tmux for terminals without OSC 9;4 support', async () => {
     const mock = createMockContext({ initialTabs: ['ses_1'] });
-    let opened = false;
+    const tty = createMockTty();
     const cleanup = await setupTerminalProgress(mock.context, {
       env: { TMUX: '/tmp/tmux-1000/default,1,0', TERM_PROGRAM: 'Apple_Terminal' },
-      openTty: () => {
-        opened = true;
-        return undefined;
-      },
+      openTty: tty.openTty,
       runEffect: mock.registerEffect,
     });
 
-    expect(cleanup).toBeUndefined();
-    expect(opened).toBe(false);
+    expect(cleanup).toBeDefined();
+
+    mock.emit('session.execution.started', { sessionID: 'ses_1' });
+    await flush();
+    cleanup!();
+
+    expect(tty.writes).toEqual([
+      '\x1bPtmux;\x1b\x1b]7501;state=working:app=opencode\x07\x1b\\',
+      '\x1bPtmux;\x1b\x1b]7501;state=clear\x07\x1b\\',
+    ]);
   });
 
   test('aggregates multiple visible sessions by priority and deduplicates consecutive payloads', async () => {

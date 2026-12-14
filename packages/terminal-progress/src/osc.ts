@@ -49,7 +49,13 @@ export function createOscTransport(writer: TtyWriter, options: { inTmux: boolean
       writer.write(esc);
     },
     writeOsc7501(pairs) {
-      writer.write(`\x1b]7501;${pairs}\x1b\\`);
+      // tmux's DCS parser ends a passthrough at the first ST inside the payload,
+      // so the wrapped inner OSC must use BEL. Direct writes keep ST termination.
+      const esc = options.inTmux
+        ? `\x1bPtmux;\x1b\x1b]7501;${pairs}\x07\x1b\\`
+        : `\x1b]7501;${pairs}\x1b\\`;
+
+      writer.write(esc);
     },
     close() {
       writer.close();
