@@ -135,6 +135,43 @@ When `Check test coverage` fails:
 4. Reproduce locally with `mise run test --coverage`, or target one package or file with
    `bun test <path> --coverage`.
 
+## Merge a GitHub PR when ready
+
+Use this procedure only when the user authorizes the merge. This repository has native auto-merge
+disabled. If `gh pr merge --auto` returns `enablePullRequestAutoMerge`, use this
+procedure. Do not change repository settings or bypass checks with `--admin`.
+
+1. Set `pr_url` to the full PR URL. Record the authorized head SHA in `head_sha` before waiting.
+   If the user gave a SHA, make sure it matches `headRefOid` before you continue.
+
+   ```sh
+   gh pr view "$pr_url" --json headRefOid,state,isDraft,reviewDecision,mergeStateStatus
+   ```
+
+   Continue only if `state` is `OPEN` and `isDraft` is `false`.
+
+2. Wait for the required checks with a time limit. For example, use `timeout` to stop after 10 minutes.
+
+   ```sh
+   timeout 10m gh pr checks "$pr_url" --required --watch --fail-fast
+   ```
+
+   If `timeout` is unavailable, use a tool deadline that stops the watch. Stop if checks fail,
+   the command errors, or the deadline expires. Report the blocker to the user.
+
+3. Run `gh pr view` again. Stop if the head SHA changed. Ask the user to authorize the new SHA.
+   Make sure the PR is open, is not a draft, and has no remaining merge blockers. Use
+   `gh pr checks "$pr_url" --required` to check that the required checks still pass.
+
+4. Squash merge with the original authorized SHA. GitHub rejects the merge if the head changes
+   before it processes the request.
+
+   ```sh
+   gh pr merge "$pr_url" --squash --match-head-commit "$head_sha"
+   ```
+
+5. Check `gh pr view "$pr_url" --json state,mergedAt` before you report that the PR merged.
+
 ## Releasing
 
 Releases are fully automated via [release-please](https://github.com/googleapis/release-please)
