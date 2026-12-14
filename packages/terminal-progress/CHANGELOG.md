@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-terminal-progress-1.2.1...opencode-terminal-progress-1.3.0) (2026-12-14)
+
+
+### Features
+
+* **terminal-progress:** emit OSC 7501 through tmux passthrough ([#414](https://github.com/pedropombeiro/opencode-plugins/issues/414)) ([d3c4fc4](https://github.com/pedropombeiro/opencode-plugins/commit/d3c4fc41a4f0bc54b7ca2cd37cb505b307b82160))
+
 ## [1.2.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-terminal-progress-1.2.0...opencode-terminal-progress-1.2.1) (2026-12-08)
 
 
