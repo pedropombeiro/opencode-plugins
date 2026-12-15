@@ -57,6 +57,21 @@ in `KITTY_INSTALLATION_DIR` (Linux and macOS).
 
 Set `OPENCODE_TERMINAL_PROGRESS=0` (or `false`/`no`) to disable all reporting.
 
+### Delivery limits: nested tmux and mosh
+
+Passthrough delivery needs a direct terminal connection. A direct local tmux or an
+ssh-attached tmux delivers the reports. Two cases drop them:
+
+- **Nested tmux.** An inner tmux forwards the unwrapped OSC payload to the outer tmux pane.
+  tmux 3.8a drops the raw OSC 7501 from pane output because it has no OSC 7501 tracking.
+  tmux 3.9 adds the tracking and fixes the nested case. On tmux 3.8a or older, the status
+  never reaches the terminal, regardless of the ssh or mosh transport. Use a direct
+  (non-nested) connection until then.
+- **mosh.** mosh relays a screen-state model, not a raw byte stream, and drops the
+  passthrough payload that tmux forwards (verified 2026-12-14). Tab status cannot cross
+  mosh. Over mosh, the `opencode-tmux-indicator` status bar text is the working agent
+  signal because it is screen content.
+
 ## State mapping
 
 When multiple visible sessions exist in one OpenCode TUI, the plugin aggregates their states by
