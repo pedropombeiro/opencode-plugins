@@ -360,6 +360,42 @@ describe('GitLabForge.findByNumber', () => {
     });
   });
 
+  test.each([false, true])(
+    'classifies service account approvals (human approval: %s)',
+    async (humanApproved) => {
+      const service = {
+        id: 'gid://gitlab/User/1786152',
+        username: 'gitlab-bot',
+        bot: false,
+        type: 'SERVICE_USER',
+      };
+      const alice = { id: 'gid://gitlab/User/1', ...human('alice', humanApproved) };
+      const graphql: GraphQL = async () => ({
+        p0: {
+          mergeRequest: node({
+            approved: true,
+            approvedBy: { nodes: humanApproved ? [service, alice] : [service] },
+            reviewers: { nodes: [alice, { ...service, mergeRequestInteraction: null }] },
+          }),
+        },
+      });
+      const mr = await new GitLabForge(graphql).findByNumber(projects, '1');
+
+      expect(mr).toMatchObject({
+        hasApprovals: humanApproved,
+        approved: humanApproved,
+        approvalRequirementsSatisfied: true,
+        awaitingReviewers: humanApproved ? [] : ['alice'],
+      });
+      expect(mr?.approvers).toContainEqual({
+        id: service.id,
+        username: service.username,
+        bot: true,
+        automated: true,
+      });
+    },
+  );
+
   test("lists every reviewer's account ID, whether or not they reviewed", async () => {
     const graphql: GraphQL = async () => ({
       p0: {
@@ -845,7 +881,7 @@ describe('GitLabForge.findByNumber', () => {
           name: 'Maintainers',
           type: 'CODE_OWNER',
           required: 1,
-          eligibleReviewers: ['Service'],
+          eligibleReviewers: [],
           eligible: ['owner0', 'owner1'],
           eligibleCount: 6,
         },
@@ -854,7 +890,7 @@ describe('GitLabForge.findByNumber', () => {
     });
     expect(gitlabTraits.details(mr as GitLabMergeRequest)).toEqual(
       expect.arrayContaining([
-        'Still needed: Maintainers (1 required in total, @Service can approve)',
+        'Still needed: Maintainers (1 required in total, ask an eligible approver: @owner0, @owner1 or 4 others)',
         'Still needed: Any (1 required in total)',
         'Auto-merge: set',
         'Merge train: position 2',
@@ -870,7 +906,7 @@ describe('GitLabForge.findByNumber', () => {
       'Still needed: Maintainers (1 required in total, ask @owner0, @owner1 or 4 others)',
     );
     expect(gitlabTraits.reviewIndicators?.(mr!).map(({ text }) => text)).toContain(
-      'awaiting @alice, @Service',
+      'awaiting @alice',
     );
   });
 
