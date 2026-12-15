@@ -1,6 +1,6 @@
 {
   "name": "opencode-agent-count",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "description": "OpenCode server plugin that publishes the number of working and waiting agents to cache files for tmux status bar display",
   "author": {
     "name": "Pedro Pombeiro",
