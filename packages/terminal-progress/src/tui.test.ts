@@ -273,6 +273,148 @@ describe('setupTerminalProgress', () => {
     cleanup!();
   });
 
+  test('keeps event-tracked shells across tab changes when shell.list omits them', async () => {
+    const mock = createMockContext({ initialTabs: ['ses_1'], shells: [] });
+    const tty = createMockTty();
+    const cleanup = await setupTerminalProgress(mock.context, {
+      env: { TERM_PROGRAM: 'rex' },
+      openTty: tty.openTty,
+      runEffect: mock.registerEffect,
+    });
+
+    mock.emit('shell.created', {
+      info: {
+        id: 'sh_wt',
+        status: 'running',
+        command: 'sleep 1',
+        metadata: { sessionID: 'ses_1' },
+      },
+    });
+    await flush();
+    expect(tty.writes).toEqual(['\x1b]7501;state=working:app=opencode\x1b\\']);
+
+    mock.addTab('ses_2');
+    await flush();
+    expect(tty.writes).toEqual(['\x1b]7501;state=working:app=opencode\x1b\\']);
+
+    mock.emit('shell.exited', { id: 'sh_wt', status: 'exited', exit: 0 });
+    await flush();
+    expect(tty.writes.at(-1)).toBe('\x1b]7501;state=idle:app=opencode\x1b\\');
+
+    cleanup!();
+  });
+
+  test('emits idle rather than done when closing a tab with a running shell after its turn succeeded', async () => {
+    const running = {
+      id: 'sh_0',
+      status: 'running',
+      command: 'sleep 1',
+      metadata: { sessionID: 'ses_1' },
+    };
+    const mock = createMockContext({ initialTabs: ['ses_1'], shells: [running] });
+    const tty = createMockTty();
+    const cleanup = await setupTerminalProgress(mock.context, {
+      env: { TERM_PROGRAM: 'rex' },
+      openTty: tty.openTty,
+      runEffect: mock.registerEffect,
+    });
+
+    await flush();
+    mock.emit('session.execution.started', { sessionID: 'ses_1' });
+    mock.emit('session.execution.succeeded', { sessionID: 'ses_1' });
+    await flush();
+    expect(tty.writes).toEqual(['\x1b]7501;state=working:app=opencode\x1b\\']);
+
+    mock.removeTab('ses_1');
+    await flush();
+    expect(tty.writes).toEqual([
+      '\x1b]7501;state=working:app=opencode\x1b\\',
+      '\x1b]7501;state=idle:app=opencode\x1b\\',
+    ]);
+
+    mock.addTab('ses_1');
+    await flush();
+    expect(tty.writes.at(-1)).toBe('\x1b]7501;state=working:app=opencode\x1b\\');
+
+    cleanup!();
+  });
+
+  test('transitions from error to working when a new visible shell starts or a tab with a running shell opens', async () => {
+    const running = {
+      id: 'sh_2',
+      status: 'running',
+      command: 'sleep 1',
+      metadata: { sessionID: 'ses_2' },
+    };
+    const mock = createMockContext({ initialTabs: ['ses_1'], shells: [running] });
+    const tty = createMockTty();
+    const cleanup = await setupTerminalProgress(mock.context, {
+      env: { TERM_PROGRAM: 'rex' },
+      openTty: tty.openTty,
+      runEffect: mock.registerEffect,
+    });
+
+    mock.emit('session.execution.started', { sessionID: 'ses_1' });
+    mock.emit('session.execution.failed', { sessionID: 'ses_1', error: {} });
+    await flush();
+    expect(tty.writes.at(-1)).toBe('\x1b]7501;state=error:app=opencode\x1b\\');
+
+    mock.emit('shell.created', {
+      info: { id: 'sh_1', status: 'running', command: 'sleep 1', metadata: { sessionID: 'ses_1' } },
+    });
+    await flush();
+    expect(tty.writes.at(-1)).toBe('\x1b]7501;state=working:app=opencode\x1b\\');
+
+    mock.emit('shell.exited', { id: 'sh_1', status: 'exited', exit: 0 });
+    await flush();
+    expect(tty.writes.at(-1)).toBe('\x1b]7501;state=idle:app=opencode\x1b\\');
+
+    mock.emit('session.execution.started', { sessionID: 'ses_1' });
+    mock.emit('session.execution.failed', { sessionID: 'ses_1', error: {} });
+    await flush();
+    expect(tty.writes.at(-1)).toBe('\x1b]7501;state=error:app=opencode\x1b\\');
+
+    mock.addTab('ses_2');
+    await flush();
+    expect(tty.writes.at(-1)).toBe('\x1b]7501;state=working:app=opencode\x1b\\');
+
+    cleanup!();
+  });
+
+  test('preserves error when a turn fails while a visible shell is already running', async () => {
+    const running = {
+      id: 'sh_0',
+      status: 'running',
+      command: 'sleep 1',
+      metadata: { sessionID: 'ses_1' },
+    };
+    const mock = createMockContext({ initialTabs: ['ses_1'], shells: [running] });
+    const tty = createMockTty();
+    const cleanup = await setupTerminalProgress(mock.context, {
+      env: { TERM_PROGRAM: 'rex' },
+      openTty: tty.openTty,
+      runEffect: mock.registerEffect,
+    });
+
+    await flush();
+    mock.emit('session.execution.started', { sessionID: 'ses_1' });
+    mock.emit('session.execution.failed', { sessionID: 'ses_1', error: {} });
+    await flush();
+    expect(tty.writes).toEqual([
+      '\x1b]7501;state=working:app=opencode\x1b\\',
+      '\x1b]7501;state=error:app=opencode\x1b\\',
+    ]);
+
+    mock.emit('shell.exited', { id: 'sh_0', status: 'exited', exit: 0 });
+    await flush();
+    expect(tty.writes).toEqual([
+      '\x1b]7501;state=working:app=opencode\x1b\\',
+      '\x1b]7501;state=error:app=opencode\x1b\\',
+    ]);
+
+    cleanup!();
+  });
+
   test('skips OSC 9;4 in herdr-core when HC_TERMINAL_ID is set alongside TERM_PROGRAM=ghostty', async () => {
     const mock = createMockContext({ initialTabs: ['ses_1'] });
     const tty = createMockTty();

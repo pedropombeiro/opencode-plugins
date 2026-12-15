@@ -10,7 +10,7 @@ import {
 import { detectKitty, isKittyHost, type KittyDeps } from './kitty.ts';
 import { createOscTransport, openTtyWriter, type TtyWriter } from './osc.ts';
 import { blockedStatus, formatOsc7501Pairs } from './osc7501.ts';
-import { createShellTracker } from './shells.ts';
+import { createShellTracker, isShellEvent } from './shells.ts';
 import { createPaneState, osc94Code, type PaneSessionState } from './state.ts';
 
 export type Terminal = 'iterm2' | 'wezterm' | 'windows-terminal' | 'ghostty' | 'kitty';
@@ -162,18 +162,26 @@ export async function setupTerminalProgress(
   });
 
   const shows = createViewFilter(context, tracker.tracks);
-  const settle = (): void => {
-    runQueued(async () => emitStatus(lastReported));
+  const reconcileShells = (): void => {
+    const nextActive = shells.active();
+
+    if (nextActive === shellsShown) return;
+
+    emitStatus(nextActive ? (pane.activeStatus() ?? { state: 'idle' }) : lastReported);
   };
 
   const stop = context.data.listen(({ details }) => {
-    if (shells.handle(details)) settle();
+    if (isShellEvent(details)) {
+      runQueued(async () => {
+        if (shells.handle(details)) reconcileShells();
+      });
+      return;
+    }
 
     if (shows(details)) runQueued(() => tracker.handle(details));
   });
 
   shells.seed(context.data.shell.list());
-  if (shells.active()) settle();
 
   const waitSync = createWaitSync({
     context,
@@ -183,13 +191,15 @@ export async function setupTerminalProgress(
       runQueued(async () => {
         const { removed, status } = pane.prune(visibleSessions(context));
 
-        shells.seed(context.data.shell.list());
-
         for (const sessionID of removed) tracker.forget(sessionID);
 
-        if (status) emitStatus(status);
-        else if (removed.length === 0 && shells.active() !== shellsShown) {
-          emitStatus(lastReported);
+        if (status) {
+          emitStatus(status);
+          return;
+        }
+
+        if (shells.active() !== shellsShown) {
+          emitStatus(pane.activeStatus() ?? { state: 'idle' });
         }
       });
     },

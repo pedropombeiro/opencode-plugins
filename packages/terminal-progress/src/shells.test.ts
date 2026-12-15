@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { OpenCodeEvent } from '../../_shared/src/index.ts';
-import { createShellTracker, type ShellInfo } from './shells.ts';
+import { createShellTracker, isShellEvent, type ShellInfo } from './shells.ts';
 
 function shell(id: string, sessionID?: string, status = 'running'): ShellInfo {
   return { id, status, metadata: sessionID ? { sessionID } : {} } as unknown as ShellInfo;
@@ -9,6 +9,15 @@ function shell(id: string, sessionID?: string, status = 'running'): ShellInfo {
 function event(type: string, data: Record<string, unknown>): OpenCodeEvent {
   return { type, data } as unknown as OpenCodeEvent;
 }
+
+describe('isShellEvent', () => {
+  test('matches only shell lifecycle events', () => {
+    expect(isShellEvent(event('shell.created', {}))).toBe(true);
+    expect(isShellEvent(event('shell.exited', {}))).toBe(true);
+    expect(isShellEvent(event('shell.deleted', {}))).toBe(true);
+    expect(isShellEvent(event('session.idle', {}))).toBe(false);
+  });
+});
 
 describe('createShellTracker', () => {
   test('counts only running shells owned by a visible session', () => {

@@ -3,6 +3,17 @@ import type { OpenCodeEvent } from '../../_shared/src/index.ts';
 
 export type ShellInfo = ReturnType<Plugin.Context['data']['shell']['list']>[number];
 
+export function isShellEvent(event: OpenCodeEvent): boolean {
+  switch (event.type) {
+    case 'shell.created':
+    case 'shell.exited':
+    case 'shell.deleted':
+      return true;
+    default:
+      return false;
+  }
+}
+
 export function createShellTracker(visible: () => ReadonlySet<string>) {
   const owners = new Map<string, string>();
 
