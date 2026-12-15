@@ -10,7 +10,12 @@ import {
 import { detectKitty, isKittyHost, type KittyDeps } from './kitty.ts';
 import { createOscTransport, openTtyWriter, type TtyWriter } from './osc.ts';
 import { blockedStatus, formatOsc7501Pairs } from './osc7501.ts';
-import { createShellTracker, isShellEvent } from './shells.ts';
+import {
+  createShellSync,
+  createShellTracker,
+  isShellEvent,
+  visibleShellLocations,
+} from './shells.ts';
 import { createPaneState, osc94Code, type PaneSessionState } from './state.ts';
 
 export type Terminal = 'iterm2' | 'wezterm' | 'windows-terminal' | 'ghostty' | 'kitty';
@@ -107,12 +112,15 @@ export async function setupTerminalProgress(
 
   const shells = createShellTracker(() => visibleSessions(context));
   let lastReported: PaneSessionState = { state: 'idle' };
+  let lastReportedSession: string | undefined;
   let shellsShown = false;
 
-  const emitStatus = (reported: PaneSessionState): void => {
+  const emitStatus = (reported: PaneSessionState, ownerSessionID?: string): void => {
     if (disposed) return;
 
     lastReported = reported;
+    lastReportedSession =
+      reported.state === 'done' || reported.state === 'error' ? ownerSessionID : undefined;
     shellsShown = shells.active();
 
     const status: PaneSessionState =
@@ -156,24 +164,56 @@ export async function setupTerminalProgress(
       if (next) emitStatus(next);
     },
     onBusy: (sessionID) => emitStatus(pane.setWorking(sessionID)),
-    onDone: (sessionID) => emitStatus(pane.finish(sessionID, { state: 'done' })),
+    onDone: (sessionID) => emitStatus(pane.finish(sessionID, { state: 'done' }), sessionID),
     onIdle: (sessionID) => emitStatus(pane.finish(sessionID, { state: 'idle' })),
-    onError: (sessionID) => emitStatus(pane.finish(sessionID, { state: 'error' })),
+    onError: (sessionID) => emitStatus(pane.finish(sessionID, { state: 'error' }), sessionID),
   });
 
-  const shows = createViewFilter(context, tracker.tracks);
-  const reconcileShells = (): void => {
-    const nextActive = shells.active();
+  const restingStatus = (visible: ReadonlySet<string>): PaneSessionState => {
+    const active = pane.activeStatus();
+
+    if (active) return active;
+
+    if (lastReportedSession && visible.has(lastReportedSession)) {
+      return lastReported;
+    }
+
+    return { state: 'idle' };
+  };
+
+  const reconcileShells = (visible: ReadonlySet<string> = visibleSessions(context)): void => {
+    const nextActive = shells.active(visible);
 
     if (nextActive === shellsShown) return;
 
-    emitStatus(nextActive ? (pane.activeStatus() ?? { state: 'idle' }) : lastReported);
+    if (nextActive) {
+      emitStatus(pane.activeStatus() ?? { state: 'idle' });
+      return;
+    }
+
+    emitStatus(restingStatus(visible), lastReportedSession);
   };
 
+  const shellSync = createShellSync({
+    context,
+    tracker: shells,
+    visible: () => visibleSessions(context),
+    runQueued,
+    onChange: () => reconcileShells(),
+  });
+
+  const shows = createViewFilter(context, tracker.tracks);
   const stop = context.data.listen(({ details }) => {
+    if (details.type === 'server.connected') {
+      runQueued(async () => {
+        shellSync.refresh(visibleShellLocations(context, visibleSessions(context)));
+      });
+      return;
+    }
+
     if (isShellEvent(details)) {
       runQueued(async () => {
-        if (shells.handle(details)) reconcileShells();
+        shellSync.handleEvent(details);
       });
       return;
     }
@@ -181,26 +221,28 @@ export async function setupTerminalProgress(
     if (shows(details)) runQueued(() => tracker.handle(details));
   });
 
-  shells.seed(context.data.shell.list());
+  shells.seed(context.data.shell?.list() ?? []);
 
   const waitSync = createWaitSync({
     context,
     runEffect: deps.runEffect ?? createEffect,
     enqueue,
-    onVisibleChange: () => {
+    onVisibleChange: (visible) => {
+      const locations = visibleShellLocations(context, visible);
+
       runQueued(async () => {
-        const { removed, status } = pane.prune(visibleSessions(context));
+        const current = visibleSessions(context);
+        const { removed, status } = pane.prune(current);
 
         for (const sessionID of removed) tracker.forget(sessionID);
 
         if (status) {
           emitStatus(status);
-          return;
+        } else {
+          reconcileShells(current);
         }
 
-        if (shells.active() !== shellsShown) {
-          emitStatus(pane.activeStatus() ?? { state: 'idle' });
-        }
+        shellSync.syncLocations(locations);
       });
     },
     handle: (event) => tracker.handle(event),
@@ -212,6 +254,7 @@ export async function setupTerminalProgress(
     disposed = true;
     stop();
     waitSync.stop();
+    shellSync.stop();
     clearStateTimer();
     if (emitOsc94) osc.writeOsc94('0');
     osc.writeOsc7501(formatOsc7501Pairs({ state: 'clear' }));

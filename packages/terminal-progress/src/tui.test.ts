@@ -20,9 +20,15 @@ async function eventually(check: () => boolean): Promise<void> {
 interface MockContextOptions {
   route?: { type: 'home' } | { type: 'session'; sessionID: string };
   initialTabs?: string[];
+  location?: { directory: string };
+  sessionLocations?: Record<string, { directory: string }>;
   permissions?: Record<string, Record<string, unknown>[]>;
   forms?: Record<string, Record<string, unknown>[]>;
   shells?: Record<string, unknown>[];
+  shellsByLocation?: Record<string, Record<string, unknown>[]>;
+  syncShells?: (location?: { directory: string }) => Promise<void>;
+  invalidateShells?: (location?: { directory: string }) => void;
+  omitShellApi?: boolean;
 }
 
 function createMockContext(options: MockContextOptions = {}) {
@@ -39,14 +45,34 @@ function createMockContext(options: MockContextOptions = {}) {
     fn();
   };
 
+  const shellApi = options.omitShellApi
+    ? undefined
+    : {
+        list: (location?: { directory: string }) => {
+          if (location && options.shellsByLocation) {
+            return options.shellsByLocation[location.directory] ?? [];
+          }
+
+          return options.shellsByLocation?.[''] ?? options.shells ?? [];
+        },
+        ...(options.syncShells ? { sync: options.syncShells } : {}),
+        ...(options.invalidateShells ? { invalidate: options.invalidateShells } : {}),
+      };
+
   const context = {
+    ...(options.location ? { location: options.location } : {}),
     data: {
       listen: (listener: Listener) => {
         listeners.add(listener);
         return () => listeners.delete(listener);
       },
-      shell: { list: () => options.shells ?? [] },
+      ...(shellApi ? { shell: shellApi } : {}),
       session: {
+        get: (sessionID: string) => {
+          const location = options.sessionLocations?.[sessionID];
+
+          return location ? { location } : undefined;
+        },
         root: (sessionID: string) => sessionID,
         family: (rootID: string) => [rootID],
         permission: {
@@ -410,6 +436,219 @@ describe('setupTerminalProgress', () => {
     expect(tty.writes).toEqual([
       '\x1b]7501;state=working:app=opencode\x1b\\',
       '\x1b]7501;state=error:app=opencode\x1b\\',
+    ]);
+
+    cleanup!();
+  });
+
+  test('preserves error on a visible tab when another tab with a running shell closes', async () => {
+    const running = {
+      id: 'sh_2',
+      status: 'running',
+      command: 'sleep 1',
+      metadata: { sessionID: 'ses_2' },
+    };
+    const mock = createMockContext({ initialTabs: ['ses_1', 'ses_2'], shells: [running] });
+    const tty = createMockTty();
+    const cleanup = await setupTerminalProgress(mock.context, {
+      env: { TERM_PROGRAM: 'rex' },
+      openTty: tty.openTty,
+      runEffect: mock.registerEffect,
+    });
+
+    await flush();
+    mock.emit('session.execution.started', { sessionID: 'ses_1' });
+    mock.emit('session.execution.failed', { sessionID: 'ses_1', error: {} });
+    await flush();
+    expect(tty.writes).toEqual([
+      '\x1b]7501;state=working:app=opencode\x1b\\',
+      '\x1b]7501;state=error:app=opencode\x1b\\',
+    ]);
+
+    mock.removeTab('ses_2');
+    await flush();
+    expect(tty.writes).toEqual([
+      '\x1b]7501;state=working:app=opencode\x1b\\',
+      '\x1b]7501;state=error:app=opencode\x1b\\',
+    ]);
+
+    cleanup!();
+  });
+
+  test('emits idle rather than stale done when a closed tab succeeded while another tab had a running shell', async () => {
+    const running = {
+      id: 'sh_1',
+      status: 'running',
+      command: 'sleep 1',
+      metadata: { sessionID: 'ses_1' },
+    };
+    const mock = createMockContext({ initialTabs: ['ses_1', 'ses_2'], shells: [running] });
+    const tty = createMockTty();
+    const cleanup = await setupTerminalProgress(mock.context, {
+      env: { TERM_PROGRAM: 'rex' },
+      openTty: tty.openTty,
+      runEffect: mock.registerEffect,
+    });
+
+    await flush();
+    mock.emit('session.execution.started', { sessionID: 'ses_2' });
+    mock.emit('session.execution.succeeded', { sessionID: 'ses_2' });
+    await flush();
+    expect(tty.writes).toEqual(['\x1b]7501;state=working:app=opencode\x1b\\']);
+
+    mock.removeTab('ses_2');
+    await flush();
+    expect(tty.writes).toEqual(['\x1b]7501;state=working:app=opencode\x1b\\']);
+
+    mock.emit('shell.exited', { id: 'sh_1', status: 'exited', exit: 0 });
+    await flush();
+    expect(tty.writes).toEqual([
+      '\x1b]7501;state=working:app=opencode\x1b\\',
+      '\x1b]7501;state=idle:app=opencode\x1b\\',
+    ]);
+
+    cleanup!();
+  });
+
+  test('preserves blocked when a visible shell starts and exits', async () => {
+    const mock = createMockContext({ initialTabs: ['ses_1'] });
+    const tty = createMockTty();
+    const cleanup = await setupTerminalProgress(mock.context, {
+      env: { TERM_PROGRAM: 'rex' },
+      openTty: tty.openTty,
+      runEffect: mock.registerEffect,
+    });
+
+    mock.emit('session.execution.started', { sessionID: 'ses_1' });
+    mock.emit('permission.asked', {
+      id: 'per_1',
+      sessionID: 'ses_1',
+      action: 'shell',
+      resources: ['sleep 1'],
+    });
+    await flush();
+    const blockedWrite = tty.writes.at(-1);
+
+    expect(blockedWrite).toContain('state=blocked');
+
+    mock.emit('shell.created', {
+      info: { id: 'sh_1', status: 'running', command: 'sleep 1', metadata: { sessionID: 'ses_1' } },
+    });
+    mock.emit('shell.exited', { id: 'sh_1', status: 'exited', exit: 0 });
+    await flush();
+    expect(tty.writes.at(-1)).toBe(blockedWrite);
+    expect(tty.writes).toHaveLength(2);
+
+    cleanup!();
+  });
+
+  test('syncs pre-existing shells on cold start and for worktree tabs', async () => {
+    const shellsByLocation: Record<string, Record<string, unknown>[]> = {
+      '': [],
+      '/wt/feature': [],
+    };
+    const mock = createMockContext({
+      initialTabs: ['ses_1'],
+      location: { directory: '/repo' },
+      sessionLocations: {
+        ses_1: { directory: '/repo' },
+        ses_wt: { directory: '/wt/feature' },
+      },
+      shellsByLocation,
+      syncShells: async (location) => {
+        if (!location) {
+          shellsByLocation[''] = [
+            {
+              id: 'sh_default',
+              status: 'running',
+              command: 'sleep 5',
+              metadata: { sessionID: 'ses_1' },
+            },
+          ];
+          return;
+        }
+
+        if (location.directory === '/wt/feature') {
+          shellsByLocation['/wt/feature'] = [
+            {
+              id: 'sh_wt',
+              status: 'running',
+              command: 'sleep 5',
+              metadata: { sessionID: 'ses_wt' },
+            },
+          ];
+        }
+      },
+    });
+    const tty = createMockTty();
+    const cleanup = await setupTerminalProgress(mock.context, {
+      env: { TERM_PROGRAM: 'rex' },
+      openTty: tty.openTty,
+      runEffect: mock.registerEffect,
+    });
+
+    await flush();
+    expect(tty.writes).toEqual(['\x1b]7501;state=working:app=opencode\x1b\\']);
+
+    mock.emit('shell.exited', { id: 'sh_default', status: 'exited', exit: 0 });
+    await flush();
+    expect(tty.writes.at(-1)).toBe('\x1b]7501;state=idle:app=opencode\x1b\\');
+
+    mock.addTab('ses_wt');
+    await flush();
+    expect(tty.writes.at(-1)).toBe('\x1b]7501;state=working:app=opencode\x1b\\');
+
+    cleanup!();
+  });
+
+  test('re-syncs shells on server.connected to clear shells that exited while disconnected', async () => {
+    const shellsByLocation: Record<string, Record<string, unknown>[]> = {
+      '': [{ id: 'sh_0', status: 'running', command: 'sleep 5', metadata: { sessionID: 'ses_1' } }],
+    };
+    const invalidated: (string | undefined)[] = [];
+    const mock = createMockContext({
+      initialTabs: ['ses_1'],
+      shellsByLocation,
+      invalidateShells: (location) => invalidated.push(location?.directory),
+      syncShells: async () => {},
+    });
+    const tty = createMockTty();
+    const cleanup = await setupTerminalProgress(mock.context, {
+      env: { TERM_PROGRAM: 'rex' },
+      openTty: tty.openTty,
+      runEffect: mock.registerEffect,
+    });
+
+    await flush();
+    expect(tty.writes).toEqual(['\x1b]7501;state=working:app=opencode\x1b\\']);
+
+    shellsByLocation[''] = [];
+    mock.emit('server.connected', {});
+    await flush();
+    expect(invalidated).toEqual([undefined]);
+    expect(tty.writes).toEqual([
+      '\x1b]7501;state=working:app=opencode\x1b\\',
+      '\x1b]7501;state=idle:app=opencode\x1b\\',
+    ]);
+
+    cleanup!();
+  });
+
+  test('runs cleanly when context.data.shell is unavailable', async () => {
+    const mock = createMockContext({ initialTabs: ['ses_1'], omitShellApi: true });
+    const tty = createMockTty();
+    const cleanup = await setupTerminalProgress(mock.context, {
+      env: { TERM_PROGRAM: 'rex' },
+      openTty: tty.openTty,
+      runEffect: mock.registerEffect,
+    });
+
+    mock.emit('session.execution.started', { sessionID: 'ses_1' });
+    mock.emit('session.execution.succeeded', { sessionID: 'ses_1' });
+    await flush();
+    expect(tty.writes).toEqual([
+      '\x1b]7501;state=working:app=opencode\x1b\\',
+      '\x1b]7501;state=done:app=opencode\x1b\\',
     ]);
 
     cleanup!();
