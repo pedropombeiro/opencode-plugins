@@ -28,6 +28,7 @@ export interface AgentStateOptions {
   onIdle?: Callback<[sessionID: string]>;
   onError?: Callback<[sessionID: string]>;
   emitRepeatedBusy?: boolean;
+  seedBusyOnStep?: boolean;
 }
 
 export function createAgentStateTracker(options: AgentStateOptions) {
@@ -107,12 +108,25 @@ export function createAgentStateTracker(options: AgentStateOptions) {
       case 'session.execution.started':
         await setState(event.data.sessionID, 'busy');
         return;
-      case 'session.step.started':
-        if (options.emitRepeatedBusy && states.get(event.data.sessionID) === 'busy') {
-          await options.onBusy?.(event.data.sessionID);
+      case 'session.step.started': {
+        const sessionID = event.data.sessionID;
+
+        if (states.get(sessionID) === 'busy' && options.emitRepeatedBusy) {
+          await options.onBusy?.(sessionID);
+        }
+
+        // A session that went busy before this tracker subscribed (server
+        // boot, plugin reload) never delivers its execution.started to it;
+        // its steps prove it is still running, so seed it as busy. The turn
+        // ends with an event this tracker does receive, so the seed clears
+        // on the normal close path.
+        if (options.seedBusyOnStep && !states.has(sessionID)) {
+          await setState(sessionID, 'busy');
         }
 
         return;
+      }
+
       case 'session.execution.succeeded':
         if (isActive(event.data.sessionID)) await finish(event.data.sessionID, 'done');
         return;

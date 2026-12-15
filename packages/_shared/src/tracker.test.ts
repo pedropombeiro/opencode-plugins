@@ -149,6 +149,55 @@ describe('createAgentStateTracker', () => {
     expect(calls).toEqual(['busy:ses_1']);
   });
 
+  test('seeds an untracked session as busy from its first step when seeding is on', async () => {
+    const calls: string[] = [];
+    const tracker = createAgentStateTracker({
+      seedBusyOnStep: true,
+      onBusy: (id) => {
+        calls.push(`busy:${id}`);
+      },
+      onIdle: (id) => {
+        calls.push(`idle:${id}`);
+      },
+    });
+
+    // The turn started before the tracker subscribed, so the only events it
+    // sees are steps and the close event.
+    await tracker.handle(event('session.step.started', { sessionID }));
+    await tracker.handle(event('session.step.started', { sessionID }));
+    await tracker.handle(event('session.execution.succeeded', { sessionID }));
+
+    expect(calls).toEqual(['busy:ses_1', 'idle:ses_1']);
+    expect(tracker.tracks(sessionID)).toBe(false);
+  });
+
+  test('does not seed a waiting session from a step', async () => {
+    const calls: string[] = [];
+    const tracker = createAgentStateTracker({
+      seedBusyOnStep: true,
+      onBusy: (id) => {
+        calls.push(`busy:${id}`);
+      },
+      onWaiting: (id) => {
+        calls.push(`waiting:${id}`);
+      },
+    });
+
+    await tracker.handle(permissionAsked('per_1'));
+    await tracker.handle(event('session.step.started', { sessionID }));
+
+    expect(calls).toEqual(['waiting:ses_1']);
+  });
+
+  test('leaves steps unseeded when seeding is off', async () => {
+    const { tracker, calls } = record();
+
+    await tracker.handle(event('session.step.started', { sessionID }));
+
+    expect(tracker.tracks(sessionID)).toBe(false);
+    expect(calls).toEqual([]);
+  });
+
   test('repeats busy notifications when requested', async () => {
     const calls: string[] = [];
     const tracker = createAgentStateTracker({

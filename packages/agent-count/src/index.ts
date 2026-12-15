@@ -4,12 +4,11 @@ import { join } from 'node:path';
 import type { Plugin } from '@opencode/plugin';
 import { createAgentStateTracker, TRACKED_EVENTS } from '../../_shared/src/index.ts';
 
-// Two display-ready lines that the tmux status bar reads with one `#(cat ...)`
-// each, so tmux can colour working and waiting counts with its own theme
-// palette. Each file is empty when its count is zero, which hides that part
-// of the segment. Per the repo convention, no tmux or TTY code lives here:
-// the server can run on another host, so the count is published as data and
-// tmux consumes it.
+// Two cache files holding bare counts that the tmux status bar reads with one
+// `#(cat ...)` each. Each file is empty when its count is zero, and the tmux
+// format decides icons, spacing, and colours with a `#{?#{!=:...}}` test. Per
+// the repo convention, no tmux or TTY code lives here: the server can run on
+// another host, so the count is published as data and tmux consumes it.
 const BUSY_CACHE_FILE = 'agent-count-busy';
 const WAITING_CACHE_FILE = 'agent-count-waiting';
 
@@ -19,17 +18,8 @@ function cacheDir(): string {
   return join(base, 'opencode');
 }
 
-// The bot emoji leads the segment, so it moves to the waiting part when the
-// busy part is empty.
-function formatBusy(working: number): string {
-  return working > 0 ? `🤖 ⚙ ${working} ` : '';
-}
-
-function formatWaiting(waiting: number, working: number): string {
-  if (waiting === 0) return '';
-  if (working > 0) return `⏸ ${waiting} `;
-
-  return `🤖 ⏸ ${waiting} `;
+function formatCount(count: number): string {
+  return count > 0 ? `${count}` : '';
 }
 
 function writeCacheFile(dir: string, name: string, content: string): void {
@@ -70,8 +60,8 @@ export default {
 
       const dir = cacheDir();
 
-      writeCacheFile(dir, BUSY_CACHE_FILE, formatBusy(working));
-      writeCacheFile(dir, WAITING_CACHE_FILE, formatWaiting(waiting, working));
+      writeCacheFile(dir, BUSY_CACHE_FILE, formatCount(working));
+      writeCacheFile(dir, WAITING_CACHE_FILE, formatCount(waiting));
     };
 
     // Clear counts left behind by a previous server run.
@@ -80,7 +70,12 @@ export default {
     // Reuse the shared state machine, so busy/waiting transitions match
     // tmux-indicator. A resolved wait returns the session to busy, which the
     // tracker reports through onBusy, so onResolved needs no handling here.
+    // seedBusyOnStep recovers agents that were already running when this
+    // plugin (re)subscribed: a server restart or reload clears the count,
+    // and their next step event re-seeds it without waiting for their next
+    // turn.
     const tracker = createAgentStateTracker({
+      seedBusyOnStep: true,
       onBusy: (sessionID) => {
         states.set(sessionID, 'busy');
         publish();
