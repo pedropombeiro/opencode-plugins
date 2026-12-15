@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-terminal-progress-1.3.0...opencode-terminal-progress-1.4.0) (2026-12-15)
+
+
+### Features
+
+* **terminal-progress:** keep working while a background shell runs ([#421](https://github.com/pedropombeiro/opencode-plugins/issues/421)) ([1a1301e](https://github.com/pedropombeiro/opencode-plugins/commit/1a1301e771aacfc24a20316e0e355ae52ccb83fb))
+
 ## [1.3.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-terminal-progress-1.2.1...opencode-terminal-progress-1.3.0) (2026-12-14)
 
 
