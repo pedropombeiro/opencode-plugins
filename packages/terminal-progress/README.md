@@ -61,7 +61,8 @@ Set `OPENCODE_TERMINAL_PROGRESS=0` (or `false`/`no`) to disable all reporting.
 
 When multiple visible sessions exist in one OpenCode TUI, the plugin aggregates their states by
 priority: `blocked` > `working` > `error` > `done` > `idle`. Attaching to or switching to a session
-that already has a pending permission or form reports `blocked` immediately.
+that already has a pending permission or form reports `blocked` immediately. A running background
+shell owned by a visible session keeps the state at `working` instead of `done` or `idle`.
 
 | Agent state        | OSC 7501 report                                             | OSC 9;4 indicator |
 | ------------------ | ----------------------------------------------------------- | ----------------- |

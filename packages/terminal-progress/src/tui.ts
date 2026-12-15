@@ -10,6 +10,7 @@ import {
 import { detectKitty, isKittyHost, type KittyDeps } from './kitty.ts';
 import { createOscTransport, openTtyWriter, type TtyWriter } from './osc.ts';
 import { blockedStatus, formatOsc7501Pairs } from './osc7501.ts';
+import { createShellTracker } from './shells.ts';
 import { createPaneState, osc94Code, type PaneSessionState } from './state.ts';
 
 export type Terminal = 'iterm2' | 'wezterm' | 'windows-terminal' | 'ghostty' | 'kitty';
@@ -104,8 +105,20 @@ export async function setupTerminalProgress(
     }
   };
 
-  const emitStatus = (status: PaneSessionState): void => {
+  const shells = createShellTracker(() => visibleSessions(context));
+  let lastReported: PaneSessionState = { state: 'idle' };
+  let shellsShown = false;
+
+  const emitStatus = (reported: PaneSessionState): void => {
     if (disposed) return;
+
+    lastReported = reported;
+    shellsShown = shells.active();
+
+    const status: PaneSessionState =
+      shellsShown && (reported.state === 'idle' || reported.state === 'done')
+        ? { state: 'working' }
+        : reported;
 
     // OSC 7501 needs no terminal allowlist. Unknown terminals ignore it, and
     // inside tmux tmux drops the wrapped report when passthrough is off.
@@ -149,9 +162,18 @@ export async function setupTerminalProgress(
   });
 
   const shows = createViewFilter(context, tracker.tracks);
+  const settle = (): void => {
+    runQueued(async () => emitStatus(lastReported));
+  };
+
   const stop = context.data.listen(({ details }) => {
+    if (shells.handle(details)) settle();
+
     if (shows(details)) runQueued(() => tracker.handle(details));
   });
+
+  shells.seed(context.data.shell.list());
+  if (shells.active()) settle();
 
   const waitSync = createWaitSync({
     context,
@@ -161,10 +183,14 @@ export async function setupTerminalProgress(
       runQueued(async () => {
         const { removed, status } = pane.prune(visibleSessions(context));
 
-        if (removed.length === 0) return;
+        shells.seed(context.data.shell.list());
 
         for (const sessionID of removed) tracker.forget(sessionID);
+
         if (status) emitStatus(status);
+        else if (removed.length === 0 && shells.active() !== shellsShown) {
+          emitStatus(lastReported);
+        }
       });
     },
     handle: (event) => tracker.handle(event),
