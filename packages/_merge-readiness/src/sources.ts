@@ -122,6 +122,7 @@ interface ApprovedByNode {
   id: string;
   username?: string | null;
   bot?: boolean;
+  type?: string | null;
 }
 
 interface ApprovalRuleNode {
@@ -232,7 +233,7 @@ const CONFLICT_RECHECK = 'CANNOT_BE_MERGED_RECHECK';
 
 const REVIEWER_FIELDS = (includeApprovedAt: boolean) =>
   `pageInfo { hasNextPage endCursor } nodes { id type username bot mergeRequestInteraction { reviewState approved${includeApprovedAt ? ' approvedAt' : ''} } }`;
-const APPROVED_BY_FIELDS = 'pageInfo { hasNextPage endCursor } nodes { id username bot }';
+const APPROVED_BY_FIELDS = 'pageInfo { hasNextPage endCursor } nodes { id username bot type }';
 
 const mergeRequestFields = (includeApprovedAt: boolean, includeExtendedStatus: boolean) => `
   iid title webUrl state draft conflicts approved mergeStatusEnum detailedMergeStatus diffHeadSha updatedAt targetBranch sourceBranch
@@ -432,6 +433,10 @@ const isGitLabDuo = (reviewer?: GitLabReviewerNode, username?: string, bot?: boo
   reviewer?.type === 'DUO_CODE_REVIEW_BOT' ||
   (bot === true && username?.toLowerCase() === 'gitlabduo');
 
+// GitLab can return bot: false for an automation account.
+const isGitLabAutomation = (user?: { type?: string | null }) =>
+  user?.type === 'SERVICE_USER' || user?.type === 'DUO_CODE_REVIEW_BOT';
+
 function mergeReviewerEntry(found: ReviewerApproval[], entry: ReviewerApproval) {
   const lower = entry.username.toLowerCase();
   const index = found.findIndex((existing) =>
@@ -490,13 +495,14 @@ function normalizeGitLabApprovers(
     const username = reviewer.username ?? (duo ? 'GitLabDuo' : undefined);
 
     if (!username) continue;
-    const bot = reviewer.bot === true || duo;
+    const automated = duo || isGitLabAutomation(reviewer);
+    const bot = reviewer.bot === true || automated;
 
     mergeReviewerEntry(found, {
       ...(reviewer.id ? { id: reviewer.id } : {}),
       username,
       ...(bot ? { bot: true } : {}),
-      ...(duo ? { automated: true } : {}),
+      ...(automated ? { automated: true } : {}),
       ...(interaction?.approvedAt ? { reviewID: interaction.approvedAt } : {}),
     });
   }
@@ -515,13 +521,14 @@ function normalizeGitLabApprovers(
     const username = approver.username ?? matched?.username ?? (duo ? 'GitLabDuo' : undefined);
 
     if (!username) continue;
-    const bot = approver.bot === true || matched?.bot === true || duo;
+    const automated = duo || isGitLabAutomation(approver) || isGitLabAutomation(matched);
+    const bot = approver.bot === true || matched?.bot === true || automated;
 
     mergeReviewerEntry(found, {
       ...(approver.id || matched?.id ? { id: approver.id ?? matched?.id ?? undefined } : {}),
       username,
       ...(bot ? { bot: true } : {}),
-      ...(duo ? { automated: true } : {}),
+      ...(automated ? { automated: true } : {}),
     });
   }
 
@@ -730,10 +737,13 @@ export function createGitLabSource(
     const discussionResolutionRequired =
       threads.count > 0 ? await discussionRequirement(host, node) : undefined;
     // Only approvals from people count as human approvals; bot approvals (e.g. Duo) don't.
-    const hasApprovals = approvedByPage.nodes.some((approver) => approver.bot !== true);
+    const hasApprovals = approvedByPage.nodes.some(
+      (approver) => approver.bot !== true && !isGitLabAutomation(approver),
+    );
     const unapproved = reviewersPage.nodes.filter(
       (reviewer) =>
         reviewer.bot !== true &&
+        !isGitLabAutomation(reviewer) &&
         reviewer.username &&
         reviewer.mergeRequestInteraction?.approved !== true,
     );
