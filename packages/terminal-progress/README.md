@@ -16,10 +16,11 @@ Requires OpenCode 2. For OpenCode 1, install the `opencode-v1` dist-tag
 
 ### OSC 7501 (Program Status)
 
-Outside tmux (when `TMUX` is unset), the plugin always writes OSC 7501 reports directly to
-`/dev/tty`. Terminals without OSC 7501 support ignore unknown OSC sequences. Status reporting works
-automatically in [Rex](https://www.superlogical.com/rex/), [herdr.dev](https://herdr.dev)
-(`herdr-core`), and future implementing terminals without an allowlist.
+Outside tmux (when `TMUX` is unset), the plugin always writes OSC 7501 reports directly to the
+terminal device: `/dev/tty` on Unix-like systems and `\\.\CONOUT$` on Windows. Terminals without
+OSC 7501 support ignore unknown OSC sequences. Status reporting works automatically in
+[Rex](https://www.superlogical.com/rex/), [herdr.dev](https://herdr.dev) (`herdr-core`), and
+future implementing terminals without an allowlist.
 
 Inside tmux (when `TMUX` is set), the plugin wraps OSC 7501 reports in DCS passthrough, the same
 way it wraps OSC 9;4. tmux drops the wrapped reports when `allow-passthrough` is off. With

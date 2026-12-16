@@ -31,6 +31,12 @@ interface MockContextOptions {
   omitShellApi?: boolean;
 }
 
+interface MockToast {
+  title?: string;
+  message: string;
+  variant?: string;
+}
+
 function createMockContext(options: MockContextOptions = {}) {
   let route = options.route ?? { type: 'home' };
   let tabList = [...(options.initialTabs ?? [])];
@@ -44,6 +50,8 @@ function createMockContext(options: MockContextOptions = {}) {
     effects.add(fn);
     fn();
   };
+
+  const toasts: MockToast[] = [];
 
   const shellApi = options.omitShellApi
     ? undefined
@@ -93,6 +101,11 @@ function createMockContext(options: MockContextOptions = {}) {
       router: {
         current: () => route,
       },
+      toast: {
+        show: (toast: MockToast) => {
+          toasts.push(toast);
+        },
+      },
       slot: (claim: { render: () => unknown }) => {
         claim.render();
         return () => effects.clear();
@@ -103,6 +116,7 @@ function createMockContext(options: MockContextOptions = {}) {
   return {
     context,
     registerEffect,
+    toasts,
     emit(type: string, data: Record<string, unknown>) {
       for (const listener of listeners) {
         listener({ details: { type, data } as OpenCodeEvent });
@@ -887,10 +901,11 @@ describe('setupTerminalProgress', () => {
 
       expect(cleanup).toBeUndefined();
       expect(opened).toBe(false);
+      expect(mock.toasts).toEqual([]);
     }
   });
 
-  test('returns undefined when opening TTY fails', async () => {
+  test('returns undefined and warns when opening TTY fails', async () => {
     const mock = createMockContext({ initialTabs: ['ses_1'] });
     const cleanup = await setupTerminalProgress(mock.context, {
       env: { TERM_PROGRAM: 'ghostty' },
@@ -899,6 +914,13 @@ describe('setupTerminalProgress', () => {
     });
 
     expect(cleanup).toBeUndefined();
+    expect(mock.toasts).toEqual([
+      {
+        title: 'Terminal progress disabled',
+        message: 'Could not open /dev/tty for status reports.',
+        variant: 'warning',
+      },
+    ]);
   });
 
   test('does not keep stale error or done across turns in other tabs', async () => {

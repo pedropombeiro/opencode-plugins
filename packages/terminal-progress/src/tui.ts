@@ -8,7 +8,7 @@ import {
   type EffectRunner,
 } from '../../_shared/src/index.ts';
 import { detectKitty, isKittyHost, type KittyDeps } from './kitty.ts';
-import { createOscTransport, openTtyWriter, type TtyWriter } from './osc.ts';
+import { createOscTransport, defaultTtyPath, openTtyWriter, type TtyWriter } from './osc.ts';
 import { blockedStatus, formatOsc7501Pairs } from './osc7501.ts';
 import {
   createShellSync,
@@ -80,7 +80,17 @@ export async function setupTerminalProgress(
 
   const writer = (deps.openTty ?? openTtyWriter)();
 
-  if (!writer) return;
+  if (!writer) {
+    // The TUI plugin API has no logger. Without this warning, a plugin that
+    // cannot report anything looks the same as a working one.
+    context.ui.toast.show({
+      title: 'Terminal progress disabled',
+      message: `Could not open ${defaultTtyPath()} for status reports.`,
+      variant: 'warning',
+    });
+
+    return;
+  }
 
   const osc = createOscTransport(writer, { inTmux });
   const isKitty = terminal === 'kitty';
