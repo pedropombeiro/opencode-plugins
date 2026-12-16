@@ -474,9 +474,20 @@ export async function harness(options: Options = {}) {
   let contextFails = false;
   // The model the session uses, for its requests and its stored selection.
   let model = { providerID: 'gitlab', id: 'strong' };
-  let toolHook: (event: { sessionID: string; tool: string }) => Promise<void> = async () => {};
+  let toolHook: (event: {
+    sessionID: string;
+    tool: string;
+    id?: string;
+  }) => Promise<void> = async () => {};
+  let toolAfterHook: (event: {
+    sessionID: string;
+    tool: string;
+    id?: string;
+    status: 'completed' | 'error';
+  }) => Promise<void> = async () => {};
   let permissionHook: (event: {
     sessionID: string;
+    action?: string;
     effect: string;
     message?: string;
   }) => Promise<void> = async () => {};
@@ -725,8 +736,9 @@ export async function harness(options: Options = {}) {
         });
         return { dispose: async () => void disposed.push('tool') };
       },
-      hook: async (_name: string, callback: typeof toolHook) => {
-        toolHook = callback;
+      hook: async (name: string, callback: typeof toolHook | typeof toolAfterHook) => {
+        if (name === 'execute.after') toolAfterHook = callback;
+        else toolHook = callback as typeof toolHook;
       },
     },
     command: {
@@ -1040,14 +1052,25 @@ export async function harness(options: Options = {}) {
         content: string;
       }>,
     linkedTool: () => linked,
-    toolCall: (sessionID = 'one', name = 'bash') =>
-      toolHook({ sessionID, tool: name }).then(
+    toolCall: (sessionID = 'one', name = 'bash', id = 'call_1') =>
+      toolHook({ sessionID, tool: name, id }).then(
         () => undefined,
         (error: Error) => error.message,
       ),
-    permission: async (sessionID = 'one', effect = 'allow') => {
-      const event = { sessionID, effect } as {
+    toolAfter: (
+      sessionID = 'one',
+      name = 'question',
+      status: 'completed' | 'error' = 'completed',
+      id = 'call_1',
+    ) => toolAfterHook({ sessionID, tool: name, id, status }),
+    permission: async (sessionID = 'one', effect = 'allow', action?: string) => {
+      const event = {
+        sessionID,
+        effect,
+        ...(action ? { action } : {}),
+      } as {
         sessionID: string;
+        action?: string;
         effect: string;
         message?: string;
       };
@@ -1055,9 +1078,14 @@ export async function harness(options: Options = {}) {
       await permissionHook(event);
       return event.effect;
     },
-    evaluatePermission: async (sessionID = 'one', effect = 'ask') => {
-      const event = { sessionID, effect } as {
+    evaluatePermission: async (sessionID = 'one', effect = 'ask', action?: string) => {
+      const event = {
+        sessionID,
+        effect,
+        ...(action ? { action } : {}),
+      } as {
         sessionID: string;
+        action?: string;
         effect: string;
         message?: string;
       };

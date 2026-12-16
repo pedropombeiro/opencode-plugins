@@ -2,7 +2,11 @@ import { describe, expect, test } from 'bun:test';
 import type { FeedbackItem } from './feedback-inbox';
 import {
   INVESTIGATION_INSTRUCTIONS,
+  INVESTIGATION_INTERACTIVE_INSTRUCTIONS,
+  INVESTIGATION_LINKED_INSTRUCTIONS,
   INVESTIGATION_QUIET_TIME,
+  INVESTIGATION_READONLY_FALLBACK,
+  investigationInstructions,
   investigationPrompt,
 } from './job-investigation';
 import {
@@ -392,5 +396,50 @@ describe('failed-job automation', () => {
     await f.settled();
     expect(f.records.get(batch)?.state).toBe('completed');
     expect(f.texts).toHaveLength(1);
+  });
+
+  test('persists viewerRole from validation on the investigation record', async () => {
+    const f = jobFixture({
+      validate: async () => ({ placement: 'session', rules: [jobRule], viewerRole: 'reviewer' }),
+    });
+    const first = failure('f1', 1_000);
+
+    f.setItems([first]);
+    await f.automation.selectAutomatic(first);
+    await f.settled();
+    expect(f.records.get(automationBatch(first))?.viewerRole).toBe('reviewer');
+  });
+
+  test('builds direct interactive, read-only fallback, and linked investigation instructions', () => {
+    const direct = investigationInstructions({
+      linked: false,
+      interactive: true,
+      viewerRole: 'author',
+    });
+
+    expect(direct).toContain(INVESTIGATION_INSTRUCTIONS);
+    expect(direct).toContain(INVESTIGATION_INTERACTIVE_INSTRUCTIONS);
+    expect(direct).toContain('authored this PR/MR');
+    expect(direct).not.toContain(INVESTIGATION_LINKED_INSTRUCTIONS);
+
+    const fallback = investigationInstructions({
+      linked: false,
+      interactive: false,
+      viewerRole: 'reviewer',
+    });
+
+    expect(fallback).toContain(INVESTIGATION_READONLY_FALLBACK);
+    expect(fallback).toContain('reviewing this PR/MR');
+    expect(fallback).not.toContain(INVESTIGATION_INTERACTIVE_INSTRUCTIONS);
+
+    const linked = investigationInstructions({
+      linked: true,
+      interactive: false,
+      viewerRole: 'other',
+    });
+
+    expect(linked).toContain(INVESTIGATION_LINKED_INSTRUCTIONS);
+    expect(linked).toContain('Someone else authored this PR/MR');
+    expect(linked).not.toContain(INVESTIGATION_INTERACTIVE_INSTRUCTIONS);
   });
 });

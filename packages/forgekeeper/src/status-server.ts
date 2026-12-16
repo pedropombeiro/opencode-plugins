@@ -31,7 +31,12 @@ import {
 } from './forges';
 import { FETCH_INTERVAL } from './human-review-watch';
 import { belongsToTargets, issueKeyOf, relatedTargets } from './issue-notifications';
-import { investigatesJobs, isJobFailure } from './job-investigation';
+import {
+  downstreamRef,
+  investigatesJobs,
+  investigationModels,
+  isJobFailure,
+} from './job-investigation';
 import { createKeyedQueue } from './keyed-queue';
 import { createLifecycleNotifications } from './lifecycle-notifications';
 import { CONCURRENCY, mapLimit } from './limit';
@@ -51,6 +56,7 @@ import {
   createReviewAutomation,
   matchesApprovalRule,
   modelKey,
+  modelRefusal,
 } from './review-automation';
 import {
   createAutomationHost,
@@ -61,6 +67,7 @@ import {
 import { createReviewMonitoring } from './review-monitoring';
 import { APPROVAL_ONLY_TOOLS, APPROVAL_TOOLS, UNBLOCK_TOOLS } from './review-preparation';
 import { REQUEST_INTERVAL } from './review-request-watch';
+import { QUESTION_TOOL } from './review-summary';
 import type { CleanupProgress, Notice } from './rpc';
 import {
   cleanupWatchKey,
@@ -778,6 +785,7 @@ export async function setupStatus(
     notice({ message: `${prefix}: ${reason}`, variant: 'error' });
   };
 
+  const automationRules = settings.automation.rules;
   const summaries = createSummaryDelivery(ctx, deps, {
     closing: () => closing,
     inbox: inbox.list,
@@ -785,9 +793,27 @@ export async function setupStatus(
     scan: scanStorage,
     write,
     report: (error) => reportOnce('summary', 'Could not restore review summary turns', error),
+    checkInvestigationModel(investigation, requested) {
+      const refusal = modelRefusal(investigation.models, requested, 'switch');
+
+      if (refusal) return refusal;
+      if (!investigation.downstreamProjects?.length) return undefined;
+
+      const ref = parseUrl(investigation.url);
+
+      if (!ref) return undefined;
+
+      for (const project of investigation.downstreamProjects) {
+        const allowed = investigationModels(automationRules, downstreamRef(ref, project));
+        const downstreamRefusal = modelRefusal(allowed, requested, 'switch');
+
+        if (downstreamRefusal) return downstreamRefusal;
+      }
+
+      return undefined;
+    },
   });
 
-  const automationRules = settings.automation.rules;
   const automationController = new AbortController();
   const automationHost = createAutomationHost(ctx, deps, {
     rules: automationRules,
@@ -1828,7 +1854,12 @@ export async function setupStatus(
         await automationHost.authorizeContinuation(record, model);
       }
 
-      event.system.push({ type: 'text', text: automationHost.instructions(started) });
+      const interactive = !started.execution && Boolean(event.tools?.[QUESTION_TOOL]);
+
+      event.system.push({
+        type: 'text',
+        text: automationHost.instructions(started, { interactive }),
+      });
       if (isApproval(started.item)) {
         if (event.tools) {
           for (const name of Object.keys(event.tools)) {
@@ -1888,6 +1919,15 @@ export async function setupStatus(
       await automationHost.substitutePrompt(event, record);
     },
     prepareSummary: summaries.prepare,
+    allowSummaryQuestion: (sessionID: string, callID?: string): Promise<boolean> =>
+      tracked(summaries.allowQuestion(sessionID, callID)),
+    summaryQuestionPending: (sessionID: string): Promise<boolean> =>
+      summaries.questionPending(sessionID),
+    finishSummaryQuestion: (
+      sessionID: string,
+      callID: string | undefined,
+      completed: boolean,
+    ): Promise<void> => tracked(summaries.finishQuestion(sessionID, callID, completed)),
     // Shows a report, such as a command's answer, in a tool-free turn.
     relay: (sessionID: string, title: string, report: string): Promise<void> =>
       tracked(summaries.relay(sessionID, title, report)),

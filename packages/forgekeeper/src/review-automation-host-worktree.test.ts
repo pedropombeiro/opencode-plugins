@@ -1138,6 +1138,76 @@ describe('worktree automation', () => {
     expect(removed).toEqual([`status/summaries/one/${id}`]);
   });
 
+  test('offers only question on completed linked job-investigation relays and keeps started/failed/review relays tool-free', async () => {
+    const jobItem = { ...review, id: 'f1', kind: 'ci-failed' as const, pipeline: 'p1' };
+    const ownerMessages: Message[] = [];
+    const f = hostFixture({
+      sessions: linkedSessions,
+      transcripts: {
+        one: ownerMessages,
+        linked: [
+          message('user', messageID, 10),
+          message('assistant', 'a1', 12, {
+            content: [{ type: 'text', text: 'rspec failed due to flaky timeout.' }],
+          }),
+          message('idle', 'i1', 15, { outcome: 'succeeded' }),
+        ],
+      },
+    });
+    const completedJob: LinkedRecord = {
+      ...linkedAttempt(jobItem),
+      startedAt: 10,
+      state: 'completed',
+      viewerRole: 'reviewer',
+      models: ['gitlab/strong'],
+      downstreamProjects: ['group/downstream'],
+      reason: 'The investigation finished.',
+      ended: { outcome: 'succeeded', at: 15 },
+    };
+
+    await f.host.notify!(completedJob, 'started');
+    await f.host.notify!(completedJob, 'ended');
+    await f.host.notify!({ ...completedJob, state: 'failed', reason: 'Aborted.' }, 'ended');
+    await f.host.notify!(
+      {
+        ...linkedAttempt(),
+        startedAt: 10,
+        state: 'completed',
+        ended: { outcome: 'succeeded', at: 15 },
+      },
+      'ended',
+    );
+    expect(f.synthetic).toHaveLength(4);
+    expect(String(f.synthetic[1].text)).toContain('asks how you want to proceed');
+    expect(String(f.synthetic[0].text)).toContain('without tools');
+    expect(String(f.synthetic[2].text)).toContain('without tools');
+    expect(String(f.synthetic[3].text)).toContain('without tools');
+
+    const prepareWithQuestion = async (index: number) => {
+      ownerMessages.push(message('synthetic', String(f.synthetic[index].id), index + 20));
+      const request = {
+        sessionID: 'one',
+        messages: [],
+        options: {},
+        system: [] as { type: 'text'; text: string }[],
+        tools: { bash: {}, question: { description: 'Ask' } } as Record<string, unknown>,
+      };
+
+      expect(await f.summaries.prepare(request)).toBe(true);
+      return request;
+    };
+
+    expect(Object.keys((await prepareWithQuestion(0)).tools)).toEqual([]);
+    const endedReq = await prepareWithQuestion(1);
+
+    expect(Object.keys(endedReq.tools)).toEqual(['question']);
+    expect(endedReq.system[0].text).toContain('reviewing this PR/MR');
+    expect(endedReq.system[0].text).toContain('/repo');
+    expect(Object.keys((await prepareWithQuestion(2)).tools)).toEqual([]);
+    expect(Object.keys((await prepareWithQuestion(3)).tools)).toEqual([]);
+    f.close();
+  });
+
   test('appends non-interactive linked-session instructions only for environment executions', () => {
     const f = hostFixture();
 

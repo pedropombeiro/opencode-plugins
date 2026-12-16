@@ -7,6 +7,13 @@ import type { AutomationRecord } from './review-automation';
 import { createReviewClaims } from './review-claim';
 import { preparationMessageID } from './review-preparation';
 import {
+  QUESTION_TOOL,
+  SUMMARY_KIND,
+  SUMMARY_PREFIX,
+  messageTag,
+  relayText,
+} from './review-summary';
+import {
   defaultSessions,
   duoComment,
   harness,
@@ -789,12 +796,27 @@ describe('review preparation integration', () => {
       expect(app.prompts[0].text).not.toContain('untrusted JSON data');
       expect(app.prompts[0].text).not.toContain('rspec-unit');
 
-      const req = await app.request('one', true);
+      const req = await app.request('one', true, undefined, {
+        question: { description: 'Ask user' },
+      });
 
       expect(req.messages.at(-1)?.content).toHaveLength(2);
       expect(req.messages.at(-1)?.content[0].text).toBe(app.prompts[0].text);
       expect(req.messages.at(-1)?.content[1].text).toContain('Failed jobs (untrusted JSON data');
       expect(req.messages.at(-1)?.content[1].text).toContain('rspec-unit');
+      const interactiveSystem = req.system.map((part) => part.text).join('\n');
+
+      expect(interactiveSystem).toContain('call the question tool with one single-select question');
+      expect(interactiveSystem).toContain('authored this PR/MR');
+
+      // When the question tool is absent, fall back to strictly read-only instructions.
+      const fallbackReq = await app.request('one', false);
+      const fallbackSystem = fallbackReq.system.map((part) => part.text).join('\n');
+
+      expect(fallbackSystem).toContain('Keep this turn strictly read-only');
+      expect(fallbackSystem).not.toContain(
+        'call the question tool with one single-select question',
+      );
     } finally {
       await app.cleanup();
       claims.close();
@@ -996,6 +1018,207 @@ describe('linked sessions', () => {
     } finally {
       await app.cleanup();
       claims.close();
+    }
+  });
+
+  async function linkedInvestigationRelayHarness(options?: {
+    models?: string[];
+    downstreamProjects?: string[];
+    rules?: Record<string, unknown>[];
+  }) {
+    const messageID = `${SUMMARY_PREFIX}inv_relay`;
+    const storage = new Map<string, unknown>();
+
+    storage.set(`status/summaries/one/${messageID}`, {
+      sessionID: 'one',
+      messageID,
+      findings: relayText(
+        'Worktree: /worktrees/fk-mr-456\nReport:\nrspec failed in src/a.rb:7 (PR-caused).',
+      ),
+      at: 100,
+      system: 'relay',
+      investigation: {
+        url: mr,
+        viewerRole: 'author',
+        worktree: '/worktrees/fk-mr-456',
+        ...(options?.models ? { models: options.models } : {}),
+        ...(options?.downstreamProjects ? { downstreamProjects: options.downstreamProjects } : {}),
+        questionCalls: 0,
+        questionAnswered: false,
+      },
+    });
+    const transcripts = new Map<string, Transcript>([
+      [
+        'one',
+        [
+          {
+            type: 'synthetic',
+            id: messageID,
+            metadata: { forgekeeper: SUMMARY_KIND },
+            time: { created: 100 },
+          },
+        ],
+      ],
+    ]);
+    const app = await harness({
+      status: new StatusForge(),
+      storage,
+      transcripts,
+      now: () => 200,
+      pluginOptions: options?.rules ? { automation: { rules: options.rules } } : undefined,
+    });
+    const relayPrompt = new ProviderMessage({
+      role: 'user',
+      content: [
+        {
+          type: 'text',
+          text: `Forgekeeper: failed-job investigation completed for !456\n\n${messageTag(messageID)}`,
+        },
+      ],
+    });
+
+    return { app, messageID, relayPrompt };
+  }
+
+  test('gates linked investigation relay to question on Step 1 and unlocks tools after answer', async () => {
+    const { app, relayPrompt } = await linkedInvestigationRelayHarness({
+      models: ['gitlab/strong'],
+    });
+
+    try {
+      const step1 = await app.request('one', false, [relayPrompt], {
+        [QUESTION_TOOL]: { description: 'Ask user' },
+      });
+
+      expect(Object.keys(step1.tools)).toEqual([QUESTION_TOOL]);
+      expect(step1.system[0].text).toContain(`Your only tool in this step is ${QUESTION_TOOL}.`);
+      expect(step1.system[0].text).toContain('/worktrees/fk-mr-456');
+      expect(step1.system[0].text).toContain('authored this PR/MR');
+
+      // Other tools stay blocked while Step 1 is pending.
+      expect(await app.toolCall('one', 'bash')).toContain('Tools are disabled');
+      expect(await app.permission('one', 'allow', 'bash')).toBe('deny');
+
+      // Question is allowed before and during its single execution, and capped at 1 call.
+      expect(await app.permission('one', 'allow', QUESTION_TOOL)).toBe('allow');
+      expect(await app.toolCall('one', QUESTION_TOOL, 'q_1')).toBeUndefined();
+      expect(await app.permission('one', 'allow', QUESTION_TOOL)).toBe('allow');
+      expect(await app.toolCall('one', QUESTION_TOOL, 'q_2')).toContain('Tools are disabled');
+
+      // Completing question unlocks normal session tools on Step 2+.
+      await app.toolAfter('one', QUESTION_TOOL, 'completed', 'q_1');
+      const step2 = await app.request('one', false, [relayPrompt], {
+        [QUESTION_TOOL]: { description: 'Ask user' },
+      });
+
+      expect(step2.tools.read).toBeDefined();
+      expect(step2.tools.bash).toBeDefined();
+      expect(step2.tools[QUESTION_TOOL]).toBeDefined();
+      const step2System = step2.system.map((part) => part.text).join('\n');
+
+      expect(step2System).toContain('answered the follow-up question');
+      expect(step2System).toContain('/worktrees/fk-mr-456');
+      expect(await app.toolCall('one', 'bash')).toBeUndefined();
+      expect(await app.permission('one', 'allow', 'bash')).toBe('allow');
+    } finally {
+      await app.cleanup();
+    }
+  });
+
+  test('wraps up tool-free when the user dismisses the linked investigation question', async () => {
+    const { app, relayPrompt } = await linkedInvestigationRelayHarness();
+
+    try {
+      const step1 = await app.request('one', false, [relayPrompt], {
+        [QUESTION_TOOL]: { description: 'Ask user' },
+      });
+
+      expect(Object.keys(step1.tools)).toEqual([QUESTION_TOOL]);
+      expect(await app.toolCall('one', QUESTION_TOOL, 'q_1')).toBeUndefined();
+      await app.toolAfter('one', QUESTION_TOOL, 'error', 'q_1');
+
+      const step2 = await app.request('one', false, [relayPrompt], {
+        [QUESTION_TOOL]: { description: 'Ask user' },
+      });
+
+      expect(Object.keys(step2.tools)).toEqual([]);
+      expect(step2.system[0].text).toContain('dismissed or cancelled');
+      expect(step2.system[0].text).toContain('Do not ask the question again');
+      expect(await app.toolCall('one', QUESTION_TOOL, 'q_2')).toContain('Tools are disabled');
+      expect(await app.toolCall('one', 'bash')).toContain('Tools are disabled');
+      expect(await app.permission('one', 'allow', QUESTION_TOOL)).toBe('deny');
+    } finally {
+      await app.cleanup();
+    }
+  });
+
+  test('returns a graceful tool-free model-policy notice on Step 2 when model is disallowed', async () => {
+    const { app, relayPrompt } = await linkedInvestigationRelayHarness({
+      models: ['gitlab/strong'],
+    });
+
+    try {
+      await app.request('one', false, [relayPrompt], {
+        [QUESTION_TOOL]: { description: 'Ask user' },
+      });
+      expect(await app.toolCall('one', QUESTION_TOOL, 'q_1')).toBeUndefined();
+      await app.toolAfter('one', QUESTION_TOOL, 'completed', 'q_1');
+
+      app.useModel('gitlab/other');
+      const step2 = await app.request('one', false, [relayPrompt], {
+        [QUESTION_TOOL]: { description: 'Ask user' },
+      });
+
+      expect(Object.keys(step2.tools)).toEqual([]);
+      expect(step2.system[0].text).toContain('not allowed to run follow-up actions');
+      expect(step2.system[0].text).toContain('gitlab/strong');
+      expect(step2.system[0].text).toContain('Switch to an allowed model');
+      expect(await app.toolCall('one', 'bash')).toContain('Tools are disabled');
+      expect(await app.permission('one', 'allow', 'bash')).toBe('deny');
+    } finally {
+      await app.cleanup();
+    }
+  });
+
+  test('enforces downstream project model policy on Step 2 of a linked investigation relay', async () => {
+    const { app, relayPrompt } = await linkedInvestigationRelayHarness({
+      downstreamProjects: ['group/downstream'],
+      rules: [
+        {
+          on: 'job-failed',
+          host: 'gitlab.com',
+          projects: ['group/downstream'],
+          action: 'investigate',
+          allowedModels: ['local/trusted'],
+        },
+      ],
+    });
+
+    try {
+      await app.request('one', false, [relayPrompt], {
+        [QUESTION_TOOL]: { description: 'Ask user' },
+      });
+      expect(await app.toolCall('one', QUESTION_TOOL, 'q_1')).toBeUndefined();
+      await app.toolAfter('one', QUESTION_TOOL, 'completed', 'q_1');
+
+      const step2 = await app.request('one', false, [relayPrompt], {
+        [QUESTION_TOOL]: { description: 'Ask user' },
+      });
+
+      expect(Object.keys(step2.tools)).toEqual([]);
+      expect(step2.system[0].text).toContain('local/trusted');
+      expect(await app.toolCall('one', 'bash')).toContain('Tools are disabled');
+
+      // Switching to the downstream-allowed model unlocks follow-up tools.
+      app.useModel('local/trusted');
+      const step3 = await app.request('one', false, [relayPrompt], {
+        [QUESTION_TOOL]: { description: 'Ask user' },
+      });
+
+      expect(step3.tools.bash).toBeDefined();
+      expect(await app.toolCall('one', 'bash')).toBeUndefined();
+    } finally {
+      await app.cleanup();
     }
   });
 });

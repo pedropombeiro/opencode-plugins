@@ -29,9 +29,15 @@ import {
   type ReviewFinding,
   type UnblockContext,
   type VerifiedApproval,
+  type ViewerRole,
 } from './review-automation';
 import type { createReviewClaims } from './review-claim';
-import { commentIDsOf, feedbackTarget, type SummaryDependencies } from './summary-delivery';
+import {
+  commentIDsOf,
+  feedbackTarget,
+  type RelayOptions,
+  type SummaryDependencies,
+} from './summary-delivery';
 
 export interface AutomationDependencies extends SummaryDependencies {
   forges: ForgeCatalog;
@@ -43,7 +49,13 @@ export interface AutomationDependencies extends SummaryDependencies {
 }
 
 export interface AutomationEnvironment {
-  relay: (sessionID: string, title: string, report: string, resume: boolean) => Promise<void>;
+  relay: (
+    sessionID: string,
+    title: string,
+    report: string,
+    resume: boolean,
+    options?: RelayOptions,
+  ) => Promise<void>;
   rules: readonly AutomationRule[];
   closing: () => boolean;
   inbox: {
@@ -342,6 +354,29 @@ export function createAuthorResolver(
   };
 }
 
+async function readViewer(
+  deps: AutomationDependencies,
+  directory: string,
+  ref: ReviewRef,
+  request: ReviewRequest,
+): Promise<string | undefined> {
+  return deps.viewerID
+    ? deps.viewerID(ref)
+    : traitsOf(request).feedback?.viewerID?.(deps.exec, directory, ref.host);
+}
+
+function resolveViewerRole(
+  viewer: string | undefined,
+  request: ReviewRequest,
+): ViewerRole | undefined {
+  if (!viewer) return undefined;
+  if (request.authorID === viewer) return 'author';
+  if (request.reviewerIDs?.includes(viewer)) return 'reviewer';
+  if (request.authorID) return 'other';
+
+  return undefined;
+}
+
 // The rules that cover the PR/MR's author. The signed-in user's own PR/MR, or
 // for failed jobs, one they review, is covered by every rule. Anyone else's
 // is covered only by the matching rules whose `authors` list its author, so
@@ -356,13 +391,12 @@ async function authorRules(
   request: ReviewRequest,
   jobs: boolean,
   approval = false,
-): Promise<readonly AutomationRule[]> {
-  const viewer = await (deps.viewerID
-    ? deps.viewerID(ref)
-    : traitsOf(request).feedback?.viewerID?.(deps.exec, directory, ref.host));
+): Promise<{ rules: readonly AutomationRule[]; viewer: string }> {
+  const viewer = await readViewer(deps, directory, ref, request);
 
   if (!viewer) throw new Error('Could not read the signed-in account');
-  if (request.authorID === viewer || (jobs && request.reviewerIDs?.includes(viewer))) return rules;
+  if (request.authorID === viewer || (jobs && request.reviewerIDs?.includes(viewer)))
+    return { rules, viewer };
 
   const on = jobs ? 'job-failed' : 'review';
   const matching = (rule: AutomationRule) =>
@@ -383,9 +417,12 @@ async function authorRules(
 
   if (!matched.size)
     throw new Ineligible(authorIneligibleMessage(traitsOf(request).noun, jobs, approval));
-  return rules.filter(
-    (rule) => !matching(rule) || !!rule.authors?.some((name) => matched.has(name)),
-  );
+  return {
+    rules: rules.filter(
+      (rule) => !matching(rule) || !!rule.authors?.some((name) => matched.has(name)),
+    ),
+    viewer,
+  };
 }
 
 // What applies to an update now: the PR/MR as the forge reports it, and the
@@ -394,6 +431,7 @@ export interface Policy {
   ref: ReviewRef;
   request: ReviewRequest;
   rules: readonly AutomationRule[];
+  viewerRole?: ViewerRole;
 }
 
 // Checks that the PR/MR is open, reports its source, and, for failed jobs,
@@ -416,10 +454,31 @@ export async function resolvePolicy(
   const jobs = isJobFailure(item);
   const approval = isApproval(item);
   const unblock = isMergeBlocked(item);
-  const applicable =
-    automatic || approval
-      ? await authorRules(deps, directory, rules, resolveAuthor, ref, request, jobs, approval)
-      : rules;
+  let applicable: readonly AutomationRule[];
+  let viewer: string | undefined;
+
+  if (automatic || approval) {
+    const resolved = await authorRules(
+      deps,
+      directory,
+      rules,
+      resolveAuthor,
+      ref,
+      request,
+      jobs,
+      approval,
+    );
+
+    applicable = resolved.rules;
+    viewer = resolved.viewer;
+  } else {
+    applicable = rules;
+    if (jobs) {
+      // Best-effort role lookup so manual investigations still tailor options
+      // without failing if the signed-in account cannot be read.
+      viewer = await readViewer(deps, directory, ref, request).catch(() => undefined);
+    }
+  }
 
   if (jobs) {
     const mismatch = pipelineMismatch(request, item);
@@ -431,7 +490,10 @@ export async function resolvePolicy(
     throw new Ineligible(
       `The checkout does not match the ${traitsOf(request).noun} source project and branch`,
     );
-  return { ref, request, rules: applicable };
+
+  const viewerRole = jobs ? resolveViewerRole(viewer, request) : undefined;
+
+  return { ref, request, rules: applicable, ...(viewerRole ? { viewerRole } : {}) };
 }
 
 // Why the checkout isn't the PR/MR's source branch at its head commit, or

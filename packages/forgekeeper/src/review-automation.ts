@@ -52,6 +52,7 @@ import {
   type UnblockContext,
   type Validation,
   type VerifiedApproval,
+  type ViewerRole,
 } from './review-automation-rules';
 import type { ExecutionClaim } from './review-claim';
 import {
@@ -95,6 +96,7 @@ export {
   type UnblockContext,
   type Validation,
   type VerifiedApproval,
+  type ViewerRole,
 };
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -103,6 +105,7 @@ interface PreparedExecution {
   // Identifies the data the prompt holds; see `findingsDigest`.
   digest: string;
   downstreamProjects?: string[];
+  viewerRole?: ViewerRole;
   reviewedThreads?: AutomationRecord['reviewedThreads'];
   readiness?: string;
   text: string;
@@ -390,7 +393,7 @@ export function createReviewAutomation(host: AutomationHost) {
     if ((!record.manual || isApproval(record.item)) && !ruleCovers(record.item))
       return { skip: 'No automation rule matches this project now.' };
 
-    const { placement, rules } = await host.validate(
+    const { placement, rules, viewerRole } = await host.validate(
       record.item,
       !record.manual || isApproval(record.item),
     );
@@ -406,6 +409,7 @@ export function createReviewAutomation(host: AutomationHost) {
         text: prompt.text,
         payload: prompt.payload,
         downstreamProjects: downstreamProjects(failures.gitlab),
+        ...(viewerRole ? { viewerRole } : {}),
         ...(models ? { models } : {}),
       };
     } else if (isApproval(record.item)) {
@@ -537,6 +541,7 @@ export function createReviewAutomation(host: AutomationHost) {
       digest: prepared.digest,
       ...(placement === 'session' ? { payload: prepared.payload, promptText: prepared.text } : {}),
       ...(prepared.downstreamProjects ? { downstreamProjects: prepared.downstreamProjects } : {}),
+      ...(prepared.viewerRole ? { viewerRole: prepared.viewerRole } : {}),
       ...(prepared.reviewedThreads ? { reviewedThreads: prepared.reviewedThreads } : {}),
       ...(prepared.readiness ? { readiness: prepared.readiness } : {}),
       ...(placement === 'environment' ? { placement } : {}),
