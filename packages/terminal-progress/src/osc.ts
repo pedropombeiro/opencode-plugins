@@ -11,7 +11,11 @@ export interface OscTransport {
   close(): void;
 }
 
-export function openTtyWriter(path = '/dev/tty'): TtyWriter | undefined {
+export function defaultTtyPath(platform: NodeJS.Platform = process.platform): string {
+  return platform === 'win32' ? '\\\\.\\CONOUT$' : '/dev/tty';
+}
+
+export function openTtyWriter(path = defaultTtyPath()): TtyWriter | undefined {
   let fd: number;
 
   try {

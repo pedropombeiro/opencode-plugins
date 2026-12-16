@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createOscTransport, openTtyWriter, type TtyWriter } from './osc.ts';
+import { createOscTransport, defaultTtyPath, openTtyWriter, type TtyWriter } from './osc.ts';
 
 function memoryWriter() {
   const writes: string[] = [];
@@ -43,6 +43,17 @@ describe('createOscTransport', () => {
       '\x1bPtmux;\x1b\x1b]9;4;4;50\x07\x1b\\',
       '\x1bPtmux;\x1b\x1b]7501;state=clear\x07\x1b\\',
     ]);
+  });
+});
+
+describe('defaultTtyPath', () => {
+  test('returns the Windows console device on win32', () => {
+    expect(defaultTtyPath('win32')).toBe('\\\\.\\CONOUT$');
+  });
+
+  test('returns /dev/tty on other platforms', () => {
+    expect(defaultTtyPath('linux')).toBe('/dev/tty');
+    expect(defaultTtyPath('darwin')).toBe('/dev/tty');
   });
 });
 
