@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-cache-coach-0.10.0...opencode-cache-coach-0.10.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **cache-coach:** leave cache state unknown for zero-cost models ([0facc3c](https://github.com/pedropombeiro/opencode-plugins/commit/0facc3c19e8c1efa44000c78242ba671152753ac))
+
 ## [0.10.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-cache-coach-0.9.0...opencode-cache-coach-0.10.0) (2026-12-13)
 
 
