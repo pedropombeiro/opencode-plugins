@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-terminal-progress-1.4.0...opencode-terminal-progress-1.4.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **terminal-progress:** open the Windows console device ([#430](https://github.com/pedropombeiro/opencode-plugins/issues/430)) ([ddf9ded](https://github.com/pedropombeiro/opencode-plugins/commit/ddf9dedbf04bbf7904cf23d5e328e8a6fab9863f))
+
 ## [1.4.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-terminal-progress-1.3.0...opencode-terminal-progress-1.4.0) (2026-12-15)
 
 
