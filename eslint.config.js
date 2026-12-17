@@ -161,6 +161,8 @@ export default tseslint.config(
     },
   },
   {
-    ignores: ['**/dist/**', 'node_modules/**'],
+    // The GUI plugin folder ships as-is: `plugin.toml` plus CommonJS the host
+    // loads directly, including the generated `pill.js` bundle.
+    ignores: ['**/dist/**', 'node_modules/**', 'packages/*/gui/**'],
   },
 );

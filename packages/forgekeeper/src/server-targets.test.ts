@@ -1,7 +1,7 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 import type { ReviewComment, ReviewRequest } from './forge';
 import { detailsMessage, footerSegments } from './format';
-import { statusPill } from './gui-status';
+import { statusPill } from './gui-pill';
 import { FETCH_INTERVAL, SETTLE_TIME } from './human-review-watch';
 import { SUMMARY_MAX_TOKENS } from './review-summary';
 import { PENDING_TARGET_TTL_MS } from './server';
@@ -1491,13 +1491,7 @@ describe('startup sweep', () => {
         'In dev',
         'stale',
       ]);
-      expect(
-        statusPill(failed.snapshot, undefined, {
-          external: () => {},
-          status: () => {},
-          feedback: () => {},
-        }),
-      ).toMatchObject({
+      expect(statusPill(failed.snapshot, { external: () => {} })).toMatchObject({
         label: '#42 · stale · In dev',
         tone: 'warning',
       });

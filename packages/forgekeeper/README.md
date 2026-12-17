@@ -15,7 +15,7 @@ Notification wording has changed since this capture.
 
 ## Installation
 
-Requires OpenCode 2.3 or later, plus an authenticated [`gh`](https://cli.github.com/) for GitHub
+Requires OpenCode 2.6 or later, plus an authenticated [`gh`](https://cli.github.com/) for GitHub
 or [`glab`](https://gitlab.com/gitlab-org/cli) for GitLab. The CLI must be available on the
 OpenCode server's `PATH`; only the CLI for your forge is required.
 
@@ -86,18 +86,10 @@ on periodic sweeps, and on manual refresh.
 
 ![Forgekeeper resumes an OpenCode session when a PR merges, then archives it with the cleanup command.](https://raw.githubusercontent.com/pedropombeiro/opencode-plugins/main/packages/forgekeeper/images/demo-merge.gif)
 
-In OpenCode Desktop, a pill above the composer shows the same status, and the commands
-above open side panels for the status and the inbox. Server notices appear as toasts and
-system notifications. The desktop part watches sessions on each listed server that runs
-Forgekeeper, and shows nothing on servers without it. Each remote server needs Forgekeeper
-and an authenticated forge CLI on its `PATH`. Detection re-probes when a remote server
-restarts or reconnects.
-
-![OpenCode Desktop showing a merged MR, review-update summaries, and the Forgekeeper status panel.](https://raw.githubusercontent.com/pedropombeiro/opencode-plugins/main/packages/forgekeeper/images/desktop-status.png)
-
-Conflicts appear in both the composer pill and the status panel:
-
-![OpenCode Desktop showing a PR with merge conflicts in the composer pill and Forgekeeper status panel.](https://raw.githubusercontent.com/pedropombeiro/opencode-plugins/main/packages/forgekeeper/images/desktop-conflicts.png)
+In OpenCode Desktop, a pill above the composer shows the same status for the session the
+window shows, and its rows open the PR/MR in your browser. The desktop part watches only that
+session, on the server the window works with; the status panel, inbox, and command toasts stay
+in the terminal UI for now.
 
 Status normally refreshes every 2 minutes, or every 30 seconds during automated reviews and
 while new review feedback settles.

@@ -16,7 +16,7 @@
       "default": "./dist/tui.js"
     },
     "./gui-experimental": {
-      "default": "./dist/gui-experimental.cjs"
+      "default": "./gui/plugin.toml"
     }
   },
   "repository": {
@@ -28,7 +28,8 @@
     "access": "public"
   },
   "files": [
-    "dist"
+    "dist",
+    "gui"
   ],
   "keywords": [
     "opencode",
@@ -44,7 +45,7 @@
   ],
   "license": "MIT",
   "peerDependencies": {
-    "@opencode/plugin": "^2.3.0",
+    "@opencode/plugin": "^2.6.0",
     "@opentui/core": ">=0.7.0",
     "@opentui/solid": ">=0.7.0",
     "solid-js": ">=1.9.0"

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { GitLabMergeRequest } from './forge';
-import { statusPill } from './gui-status';
+import { statusPill } from './gui-pill';
 import type { Snapshot } from './store';
 
 const mr = (overrides: Partial<GitLabMergeRequest> = {}): GitLabMergeRequest => ({
@@ -40,12 +40,6 @@ function harness() {
       external: (url: string) => {
         calls.push(url);
       },
-      status: () => {
-        calls.push('status');
-      },
-      feedback: () => {
-        calls.push('feedback');
-      },
     },
   };
 }
@@ -57,7 +51,6 @@ describe('Desktop status pill', () => {
       snapshot([
         mr({ approvalsLeft: 1, unresolvedThreads: 0, approvers: [{ username: 'alice' }] }),
       ]),
-      undefined,
       actions,
     );
 
@@ -68,55 +61,41 @@ describe('Desktop status pill', () => {
 
   test('keeps unknown mergeability after pending reviewers', () => {
     const { actions } = harness();
-    const pill = statusPill(snapshot([mr({ conflictsKnown: false })]), undefined, actions);
+    const pill = statusPill(snapshot([mr({ conflictsKnown: false })]), actions);
 
     expect(pill?.label).toBe('!4281 · 💬 2 · ✓ CI · ◷ @david · mergeability unknown');
     expect(pill?.rows?.map((row) => row.label)).toContain('mergeability unknown');
   });
   test('shows compact symbols and counts with unresolved threads before successful CI', () => {
     const { actions } = harness();
-    const pill = statusPill(
-      snapshot([mr({ duoReviewState: 'REVIEW_STARTED' })]),
-      undefined,
-      actions,
-    );
+    const pill = statusPill(snapshot([mr({ duoReviewState: 'REVIEW_STARTED' })]), actions);
 
     expect(pill?.label).toBe('!4281 · 💬 2 · 🤖 · ✓ CI · ◷ @david');
     expect(pill?.tone).toBe('warning');
   });
 
-  test('preserves dropdown status links, panel actions, and feedback', () => {
+  test('preserves status links in the menu', () => {
     const { actions, calls } = harness();
-    const pill = statusPill(snapshot([mr()]), '📥 2', actions)!;
+    const pill = statusPill(snapshot([mr()]), actions)!;
 
-    expect(pill.label).toBe('!4281 · 💬 2 · ✓ CI · ◷ @david · 📥 2');
+    expect(pill.label).toBe('!4281 · 💬 2 · ✓ CI · ◷ @david');
     expect(pill.title).toBe('MR status');
     expect(pill.rows?.map((row) => row.label)).toEqual([
       '!4281',
       'CI passed',
       '2 unresolved threads',
       'awaiting @david',
-      'Show MR status',
-      '📥 2',
     ]);
     pill.rows?.[0].run?.();
-    pill.rows?.find((row) => row.id === 'details')?.run?.();
-    pill.rows?.find((row) => row.id === 'feedback')?.run?.();
-    expect(calls).toEqual([mr().url, 'status', 'feedback']);
+    expect(calls).toEqual([mr().url]);
   });
 
   test('keeps the most urgent tone', () => {
     const { actions } = harness();
 
-    expect(statusPill(snapshot([mr({ conflicts: true })]), undefined, actions)?.tone).toBe(
-      'danger',
-    );
-    expect(statusPill(snapshot([mr({ state: 'merged' })]), undefined, actions)?.tone).toBe(
-      'success',
-    );
-    expect(
-      statusPill(snapshot([mr({ state: 'closed' })]), undefined, actions)?.tone,
-    ).toBeUndefined();
+    expect(statusPill(snapshot([mr({ conflicts: true })]), actions)?.tone).toBe('danger');
+    expect(statusPill(snapshot([mr({ state: 'merged' })]), actions)?.tone).toBe('success');
+    expect(statusPill(snapshot([mr({ state: 'closed' })]), actions)?.tone).toBeUndefined();
   });
 
   test('keeps all branch-discovered MR references before the warning', () => {
@@ -127,7 +106,6 @@ describe('Desktop status pill', () => {
     ];
     const pill = statusPill(
       { loading: false, lookup: { kind: 'found', explicitTarget: false, requests } },
-      undefined,
       actions,
     );
 
@@ -136,7 +114,6 @@ describe('Desktop status pill', () => {
       '!4281',
       '!4282',
       '2 open MRs, run /mr-status',
-      'Show MR status',
     ]);
     pill?.rows?.[0].run?.();
     pill?.rows?.[1].run?.();
@@ -152,7 +129,6 @@ describe('Desktop status pill', () => {
           mr({ pipeline: { status: 'FAILED', label: 'failed' } }),
           mr({ iid: '4282', duoReviewState: 'REVIEW_STARTED', conflicts: true }),
         ]),
-        undefined,
         actions,
       )?.label,
     ).toBe('2 MRs · ✗ CI 1 · 1 conflict · 🤖 1');
@@ -169,7 +145,6 @@ describe('Desktop status pill', () => {
           awaitingReviewers: ['a', 'b'],
         }),
       ]),
-      undefined,
       actions,
     );
 
@@ -177,7 +152,7 @@ describe('Desktop status pill', () => {
     expect(pill?.rows?.find((row) => row.label === 'CI failed')?.tone).toBe('danger');
   });
 
-  test('retains incomplete thread counts, reviewer totals, and paused feedback', () => {
+  test('retains incomplete thread counts and reviewer totals', () => {
     const { actions } = harness();
     const pill = statusPill(
       snapshot([
@@ -187,11 +162,10 @@ describe('Desktop status pill', () => {
           awaitingReviewers: ['a', 'b', 'c'],
         }),
       ]),
-      '📥 3 (paused)',
       actions,
     );
 
-    expect(pill?.label).toBe('!4281 · 💬 1+ · ✓ CI · ◷ @a +2 · 📥 3 (paused)');
+    expect(pill?.label).toBe('!4281 · 💬 1+ · ✓ CI · ◷ @a +2');
     expect(pill?.rows?.map((row) => row.label)).toContain('1+ unresolved threads');
     expect(pill?.rows?.map((row) => row.label)).toContain('awaiting @a, @b, @c');
   });
@@ -211,28 +185,23 @@ describe('Desktop status pill', () => {
             awaitingReviewers: [],
           }),
         ]),
-        undefined,
         actions,
       )?.label,
     ).toBe(`!4281 · ${expected}`);
   });
 
-  test('shows feedback on its own and hides an empty pill', () => {
+  test('hides an empty pill', () => {
     const { actions } = harness();
 
-    expect(statusPill({ loading: false }, undefined, actions)).toBeUndefined();
-    expect(statusPill({ loading: false }, '📥 2', actions)?.label).toBe('📥 2');
+    expect(statusPill({ loading: false }, actions)).toBeUndefined();
   });
 
-  test('includes a cleanup action row when all PRs/MRs are merged or tracked issues are closed', () => {
-    const { actions, calls } = harness();
-    const withCleanup = { ...actions, cleanup: () => calls.push('cleanup') };
-    const mergedPill = statusPill(snapshot([mr({ state: 'merged' })]), undefined, withCleanup);
-    const cleanupRow = mergedPill?.rows?.find((row) => row.id === 'cleanup');
+  test('marks the cleanup state in the label when all PRs/MRs are merged or tracked issues are closed', () => {
+    const { actions } = harness();
+    const mergedPill = statusPill(snapshot([mr({ state: 'merged' })]), actions);
 
-    expect(cleanupRow?.label).toBe('MR merged · /forge-cleanup');
-    cleanupRow?.run?.();
-    expect(calls).toEqual(['cleanup']);
+    expect(mergedPill?.label).toBe('!4281 · merged');
+    expect(mergedPill?.tone).toBe('success');
 
     const issuePill = statusPill(
       {
@@ -243,15 +212,12 @@ describe('Desktop status pill', () => {
           cleanupReady: { kind: 'closed-issues', reason: 'Tracked issue closed' },
         },
       },
-      undefined,
-      withCleanup,
+      actions,
     );
 
     expect(issuePill?.label).toBe('✓ Tracked issue closed');
     expect(issuePill?.tone).toBe('success');
-    expect(issuePill?.rows?.find((row) => row.id === 'cleanup')?.label).toBe(
-      'Tracked issue closed · /forge-cleanup',
-    );
+    expect(issuePill?.rows).toEqual([]);
 
     // Production snapshots carry the retired issue in lookup.issues; the
     // pill must still reach the cleanup state instead of rendering the
@@ -266,8 +232,7 @@ describe('Desktop status pill', () => {
           issues: [{ url: 'https://github.com/acme/app/issues/42', open: false, retired: true }],
         },
       },
-      undefined,
-      withCleanup,
+      actions,
     );
 
     expect(retiredIssuesPill?.label).toBe('✓ Tracked issue closed');
@@ -285,7 +250,6 @@ describe('Desktop status pill', () => {
           ],
         },
       },
-      undefined,
       actions,
     );
 
@@ -303,18 +267,14 @@ describe('Desktop status pill', () => {
           cleanupReady: { kind: 'merged-requests', reason: 'MR merged' },
         },
       },
-      undefined,
-      withCleanup,
+      actions,
     );
 
     expect(retiredMrPill?.label).toBe('✓ MR merged');
     expect(retiredMrPill?.tone).toBe('success');
-    expect(retiredMrPill?.rows?.find((row) => row.id === 'cleanup')?.label).toBe(
-      'MR merged · /forge-cleanup',
-    );
   });
 
-  test('adapts pill title and details row to GitHub, GitLab, mixed, and defaultForge', () => {
+  test('adapts the pill title to GitHub, GitLab, and mixed forges', () => {
     const { actions } = harness();
     const pr = {
       ...mr(),
@@ -324,32 +284,37 @@ describe('Desktop status pill', () => {
     };
     const ghPill = statusPill(
       { loading: false, lookup: { kind: 'found', explicitTarget: true, requests: [pr] } },
-      undefined,
       actions,
     )!;
 
     expect(ghPill.title).toBe('PR status');
-    expect(ghPill.rows?.find((row) => row.id === 'details')?.label).toBe('Show PR status');
 
     const mixedPill = statusPill(
       { loading: false, lookup: { kind: 'found', explicitTarget: true, requests: [mr(), pr] } },
-      undefined,
       actions,
       'github',
     )!;
 
     expect(mixedPill.title).toBe('PR/MR status');
-    expect(mixedPill.rows?.find((row) => row.id === 'details')?.label).toBe('Show PR/MR status');
 
-    const fallbackPill = statusPill({ loading: false }, '📥 1', actions, 'github')!;
+    const fallbackPill = statusPill(
+      {
+        loading: false,
+        lookup: {
+          kind: 'none',
+          reason: 'not a PR/MR',
+          cleanupReady: { kind: 'merged-requests', reason: 'MR merged' },
+        },
+      },
+      actions,
+      'github',
+    )!;
 
     expect(fallbackPill.title).toBe('PR status');
-    expect(fallbackPill.rows?.find((row) => row.id === 'details')?.label).toBe('Show PR status');
   });
 
-  test('renders issue-only pills with GitLab workflow status, clickable links, and cleanup', () => {
+  test('renders issue-only pills with workflow status and clickable links', () => {
     const { actions, calls } = harness();
-    const withCleanup = { ...actions, cleanup: () => calls.push('cleanup') };
     const glUrl = 'https://gitlab.com/group/project/-/issues/42';
     const ghUrl = 'https://github.com/owner/repo/issues/7';
 
@@ -363,17 +328,15 @@ describe('Desktop status pill', () => {
           issues: [{ url: glUrl, open: true, status: 'In dev' }],
         },
       },
-      undefined,
-      withCleanup,
+      actions,
     )!;
 
     expect(openGl.label).toBe('#42 · In dev');
     expect(openGl.tone).toBeUndefined();
     expect(openGl.title).toBe('Issue status');
-    expect(openGl.rows?.map((row) => row.label)).toEqual(['#42', 'In dev', 'Show issue status']);
+    expect(openGl.rows?.map((row) => row.label)).toEqual(['#42', 'In dev']);
     openGl.rows?.[0].run?.();
-    openGl.rows?.find((row) => row.id === 'details')?.run?.();
-    expect(calls).toEqual([glUrl, 'status']);
+    expect(calls).toEqual([glUrl]);
 
     const openGh = statusPill(
       {
@@ -385,8 +348,7 @@ describe('Desktop status pill', () => {
           issues: [{ url: ghUrl, open: true }],
         },
       },
-      undefined,
-      withCleanup,
+      actions,
     )!;
 
     expect(openGh.label).toBe('#7 · open');
@@ -404,19 +366,13 @@ describe('Desktop status pill', () => {
           cleanupReady: { kind: 'closed-issues', reason: 'Tracked issue closed' },
         },
       },
-      undefined,
-      withCleanup,
+      actions,
     )!;
 
     expect(closed.label).toBe('#42 · closed');
     expect(closed.tone).toBe('success');
     expect(closed.title).toBe('Issue status');
-    expect(closed.rows?.map((row) => row.label)).toEqual([
-      '#42',
-      'closed',
-      'Show issue status',
-      'Tracked issue closed · /forge-cleanup',
-    ]);
+    expect(closed.rows?.map((row) => row.label)).toEqual(['#42', 'closed']);
     expect(closed.rows?.[1].tone).toBe('success');
 
     const unavailable = statusPill(
@@ -429,8 +385,7 @@ describe('Desktop status pill', () => {
           issues: [{ url: ghUrl }],
         },
       },
-      undefined,
-      withCleanup,
+      actions,
     )!;
 
     expect(unavailable.label).toBe('#7 · unavailable');
@@ -440,7 +395,6 @@ describe('Desktop status pill', () => {
 
   test('summarizes multiple tracked issues in the pill label and lists clickable rows in the menu', () => {
     const { actions, calls } = harness();
-    const withCleanup = { ...actions, cleanup: () => calls.push('cleanup') };
     const glUrl = 'https://gitlab.com/group/project/-/issues/10';
     const ghUrl = 'https://github.com/owner/repo/issues/11';
 
@@ -456,18 +410,13 @@ describe('Desktop status pill', () => {
           ],
         },
       },
-      undefined,
-      withCleanup,
+      actions,
     )!;
 
     expect(mixed.label).toBe('2 issues · 1 open · 1 closed');
     expect(mixed.tone).toBeUndefined();
     expect(mixed.title).toBe('Issue status');
-    expect(mixed.rows?.map((row) => row.label)).toEqual([
-      '#10 · In dev',
-      '#11 · closed',
-      'Show issue status',
-    ]);
+    expect(mixed.rows?.map((row) => row.label)).toEqual(['#10 · In dev', '#11 · closed']);
     expect(mixed.rows?.[1].tone).toBe('success');
     mixed.rows?.[0].run?.();
     mixed.rows?.[1].run?.();
@@ -483,8 +432,7 @@ describe('Desktop status pill', () => {
           issues: [{ url: 'https://example.com/custom', open: true }, { url: ghUrl }],
         },
       },
-      undefined,
-      withCleanup,
+      actions,
     )!;
 
     expect(staleAndUnavailable.label).toBe('2 issues · 1 unavailable · stale · 1 open');
@@ -493,7 +441,6 @@ describe('Desktop status pill', () => {
       'issue · open',
       '#11 · unavailable',
       'stale',
-      'Show issue status',
     ]);
     expect(staleAndUnavailable.rows?.[1].tone).toBe('warning');
     expect(staleAndUnavailable.rows?.[2].tone).toBe('warning');
@@ -511,8 +458,7 @@ describe('Desktop status pill', () => {
           failed: [{ url: glUrl, reason: 'timeout' }],
         },
       },
-      undefined,
-      withCleanup,
+      actions,
     )!;
 
     expect(partialFailed.label).toBe('2 issues · stale · 1 open · 1 closed');
@@ -521,7 +467,6 @@ describe('Desktop status pill', () => {
       '#10 · In dev',
       '#11 · closed',
       'stale',
-      'Show issue status',
     ]);
 
     const unresolvedMixedMr = statusPill(
@@ -537,8 +482,7 @@ describe('Desktop status pill', () => {
           issues: [{ url: glUrl, open: true, status: 'In dev' }],
         },
       },
-      undefined,
-      withCleanup,
+      actions,
     )!;
 
     expect(unresolvedMixedMr.label).toBe('MR status unavailable');
@@ -558,14 +502,11 @@ describe('Desktop status pill', () => {
           cleanupReady: { kind: 'closed-issues', reason: 'All tracked issues closed' },
         },
       },
-      undefined,
-      withCleanup,
+      actions,
     )!;
 
     expect(allClosed.label).toBe('2 issues · 2 closed');
     expect(allClosed.tone).toBe('success');
-    expect(allClosed.rows?.find((row) => row.id === 'cleanup')?.label).toBe(
-      'All tracked issues closed · /forge-cleanup',
-    );
+    expect(allClosed.rows?.map((row) => row.label)).toEqual(['#10 · closed', '#11 · closed']);
   });
 });

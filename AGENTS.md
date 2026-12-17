@@ -66,11 +66,16 @@ Plugins target the OpenCode 2 plugin API (`@opencode/plugin`). See
 - Server plugins live in `src/index.ts`; CLI (TUI) plugins live in `src/tui.ts`, or `src/tui.tsx`
   when they render JSX. `.mise/bundle.ts` compiles whichever exist, and packages export them as `.`
   and `./tui`.
-- Desktop (GUI) parts live in `src/gui.tsx` and use `@opencode/plugin/gui`, with Solid's DOM
-  JSX (`/** @jsxImportSource solid-js */`). `.mise/bundle.ts` builds them under Node with
-  `.mise/vite.gui.config.mjs` into `dist/gui-experimental.cjs`, because Vite fails under Bun.
-  Packages export it as `./gui-experimental`. Only OpenCode Desktop loads GUI parts; the web UI
-  runs only built-in ones.
+- Desktop (GUI) parts are Psychoscript plugins for OpenCode Desktop (Rune): a folder with
+  `plugin.toml` plus plain CommonJS sources that the app loads directly, with nothing to
+  compile. The `./gui-experimental` export must resolve to the folder's `plugin.toml`, and
+  `files` ships the folder. TypeScript a GUI part shares with the package lives under `src/`,
+  and `.mise/bundle.ts` bundles it into the folder as CommonJS (`packages/forgekeeper/` does
+  this with `src/gui-pill.ts` → `gui/pill.js`, and syncs the `plugin.toml` version). Only
+  OpenCode Desktop loads GUI parts; the web UI runs only built-in ones. OpenCode 2.6+ ignores
+  the legacy SolidJS GUI bundle; cache-coach, model-prices, and session-finder still ship one
+  (`src/gui.tsx` → `dist/gui-experimental.cjs` via `.mise/vite.gui.config.mjs`), so migrate
+  them the same way before bumping the root `@opencode/plugin` past 2.5.1.
 - `.mise/bundle.ts` also compiles `src/worker.ts` into `dist/worker.js`, next to `dist/index.js`, for
   work that must not block the server. Resolve it from `import.meta.url`; see
   `packages/session-finder/src/run.ts`.
