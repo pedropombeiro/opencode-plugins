@@ -1,23 +1,45 @@
-import type { ComposerPillTone, ComposerPillView } from '@opencode/plugin/gui';
+// The composer pill's view model for the Psychoscript GUI part. The GUI loads
+// plain JavaScript, so this module bundles to gui/pill.js and carries its own
+// view types instead of a GUI SDK import. The host-facing wiring lives in
+// gui/init.js.
 import type { ForgeKind } from './forge';
 import { requestNoun, shortReference } from './forges';
 import { footerSegments, hasStaleIssues, issueState, type Segment, type Tone } from './format';
 import { cleanupReadyOf } from './session-cleanup';
 import { snapshotForge, type IssueTargetStatus, type Snapshot } from './store';
 
-type PillRows = NonNullable<ComposerPillView['rows']>;
+export type PillTone = 'success' | 'warning' | 'danger';
+
+export interface PillRow {
+  id: string;
+  label: string;
+  icon?: string;
+  tone?: PillTone;
+  run?: () => void;
+}
+
+export interface PillView {
+  icon: string;
+  label: string;
+  tone?: PillTone;
+  title: string;
+  rows: PillRow[];
+}
+
+export interface PillActions {
+  external(url: string): void;
+}
 
 export function statusPill(
   snapshot: Snapshot,
-  updates: string | undefined,
-  actions: { external(url: string): void; status(): void; feedback(): void; cleanup?(): void },
+  actions: PillActions,
   defaultForge?: ForgeKind,
-): ComposerPillView | undefined {
+): PillView | undefined {
   const segments = footerSegments(snapshot, defaultForge);
   const ready = cleanupReadyOf(snapshot);
   const cleanupOnly = !segments.length && !!ready;
 
-  if (!segments.length && !updates && !cleanupOnly) return undefined;
+  if (!segments.length && !cleanupOnly) return undefined;
 
   // Retired issues render in the details, not the pill: they left the
   // session's targets, so they must not read as active or block the
@@ -29,7 +51,6 @@ export function statusPill(
   const issueOnly = !!issues?.length || (cleanupOnly && ready?.kind === 'closed-issues');
   const noun = requestNoun(snapshotForge(snapshot, defaultForge));
   const title = issueOnly ? 'Issue status' : `${noun} status`;
-  const detailsLabel = issueOnly ? 'Show issue status' : `Show ${noun} status`;
   const firstStatus = segments.findIndex((segment) => !segment.essential || !segment.url);
   const referenceCount = firstStatus < 0 ? segments.length : Math.max(1, firstStatus);
   const pending =
@@ -40,7 +61,7 @@ export function statusPill(
     ...segments.map((segment) => segment.tone),
     ...(cleanupOnly ? (['success'] as const) : []),
   ];
-  const summaryRows: PillRows =
+  const rows: PillRow[] =
     issues && issues.length > 1
       ? multiIssueRows(issues, hasStaleIssues(snapshot), actions.external)
       : segments.map((segment, index) => {
@@ -52,7 +73,7 @@ export function statusPill(
               segment.text.startsWith('awaiting ') && pending?.length
                 ? `awaiting ${pending.map((username) => `@${username}`).join(', ')}`
                 : segment.text,
-            ...(segment.url ? { icon: 'outline-arrow-up-right' as const } : {}),
+            ...(segment.url ? { icon: 'outline-arrow-up-right' } : {}),
             ...(tone ? { tone } : {}),
             ...(segment.url ? { run: () => actions.external(segment.url!) } : {}),
           };
@@ -69,46 +90,14 @@ export function statusPill(
         .sort((a, b) => a.priority - b.priority)
         .map(({ segment }) => compactLabel(segment, pending)),
       ...(cleanupOnly ? [`✓ ${ready.reason}`] : []),
-      updates?.replace(/^(\d+) review updates?/, '📥 $1'),
-    ]
-      .filter(Boolean)
-      .join(' · '),
+    ].join(' · '),
     tone: pillTone(tones),
     title,
-    rows: [
-      ...summaryRows,
-      {
-        id: 'details',
-        label: detailsLabel,
-        icon: 'status',
-        run: actions.status,
-      },
-      ...(updates
-        ? [
-            {
-              id: 'feedback',
-              label: updates,
-              icon: 'comment' as const,
-              run: actions.feedback,
-            },
-          ]
-        : []),
-      ...(ready && actions.cleanup
-        ? [
-            {
-              id: 'cleanup',
-              label: `${ready.reason} · /forge-cleanup`,
-              icon: 'archive' as const,
-              tone: 'success' as const,
-              run: actions.cleanup,
-            },
-          ]
-        : []),
-    ],
+    rows,
   };
 }
 
-function rowTone(tone: Tone): 'success' | 'warning' | 'danger' | undefined {
+function rowTone(tone: Tone): PillTone | undefined {
   if (tone === 'success' || tone === 'warning') return tone;
   if (tone === 'error') return 'danger';
 
@@ -119,7 +108,7 @@ function multiIssueRows(
   issues: readonly IssueTargetStatus[],
   stale: boolean,
   external: (url: string) => void,
-): PillRows {
+): PillRow[] {
   return [
     ...issues.map((issue, index) => {
       const state = issueState(issue);
@@ -129,7 +118,7 @@ function multiIssueRows(
       return {
         id: `issue-${index}`,
         label: `${ref} · ${state.text}`,
-        icon: 'outline-arrow-up-right' as const,
+        icon: 'outline-arrow-up-right',
         ...(tone ? { tone } : {}),
         run: () => external(issue.url),
       };
@@ -161,7 +150,7 @@ function compactLabel(segment: Segment, pending?: readonly string[]): string {
   return segment.compact ?? segment.text;
 }
 
-function pillTone(tones: readonly Tone[]): ComposerPillTone | undefined {
+function pillTone(tones: readonly Tone[]): PillTone | undefined {
   if (tones.includes('error')) return 'danger';
   if (tones.includes('warning')) return 'warning';
   if (tones.includes('success')) return 'success';

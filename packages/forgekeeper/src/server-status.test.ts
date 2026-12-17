@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { InboxState } from './feedback-inbox';
 import type { GitHubPullRequest, GitLabMergeRequest, ReviewComment } from './forge';
 import { footerSegments } from './format';
-import { statusPill } from './gui-status';
+import { statusPill } from './gui-pill';
 import { FETCH_INTERVAL, SETTLE_TIME } from './human-review-watch';
 import {
   announcedIn,
@@ -116,13 +116,7 @@ describe('PR/MR status', () => {
         { text: '#10', tone: 'muted', url: issueUrl, essential: true },
         { text: 'In dev', tone: 'muted', essential: true },
       ]);
-      expect(
-        statusPill(snapshot, undefined, {
-          external: () => {},
-          status: () => {},
-          feedback: () => {},
-        }),
-      ).toMatchObject({
+      expect(statusPill(snapshot, { external: () => {} })).toMatchObject({
         label: '#10 · In dev',
         title: 'Issue status',
       });

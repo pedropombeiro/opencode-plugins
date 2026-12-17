@@ -1,0 +1,7 @@
+# The version mirrors package.json; .mise/bundle.ts syncs it on every build.
+id = "forgekeeper"
+name = "Forgekeeper"
+version = "6.15.0"
+contract = "1.15"
+description = "PR/MR and issue status pill above the session composer"
+capabilities = ["server-write"]

@@ -25,7 +25,9 @@ for (const file of ['index.ts', 'tui.ts', 'tui.tsx', 'worker.ts']) {
 }
 
 // The desktop app loads `gui-experimental.cjs`, one CommonJS file that its
-// Vite preset builds with Solid's DOM transform.
+// Vite preset builds with Solid's DOM transform. Packages that still ship the
+// legacy SolidJS GUI part build it here; the Psychoscript GUI part below is
+// the replacement.
 const gui = `${pkg}/src/gui.tsx`;
 
 if (await Bun.file(gui).exists()) {
@@ -45,4 +47,38 @@ if (await Bun.file(gui).exists()) {
   );
 
   if (build.exitCode !== 0) process.exit(build.exitCode ?? 1);
+}
+
+// OpenCode Desktop (Rune) loads the GUI part as a Psychoscript plugin folder:
+// a plugin.toml plus plain CommonJS sources. The pill view model lives in
+// TypeScript and bundles to gui/pill.js, so the folder itself needs no build
+// step at the host. The folder ships through the package `files` and the
+// `./gui-experimental` export; copying it into the output directory makes
+// local installs work, where plugin.toml sits at the directory root.
+const guiToml = `${pkg}/gui/plugin.toml`;
+
+if (await Bun.file(guiToml).exists()) {
+  const pill = await Bun.build({
+    entrypoints: [`${pkg}/src/gui-pill.ts`],
+    outdir: `${pkg}/gui`,
+    target: 'node',
+    format: 'cjs',
+    naming: 'pill.js',
+  });
+
+  if (!pill.success) {
+    for (const log of pill.logs) process.stderr.write(`${log}\n`);
+    process.exit(1);
+  }
+
+  const packageJson = await Bun.file(`${pkg}/package.json`).json();
+  const toml = (await Bun.file(guiToml).text()).replace(
+    /^version = ".*"$/m,
+    `version = "${packageJson.version}"`,
+  );
+
+  await Bun.write(guiToml, toml);
+  for (const file of ['plugin.toml', 'init.js', 'setup.js', 'pill.js']) {
+    await Bun.write(`${outdir}/${file}`, await Bun.file(`${pkg}/gui/${file}`));
+  }
 }

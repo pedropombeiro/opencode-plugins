@@ -128,7 +128,8 @@ The server normalizes and deduplicates the URLs, which can come from different p
 Operation `prune` takes no URLs. You can also run `/forge-prune` directly without a model call
 from any OpenCode client, including the web and mobile apps. The server looks up each target's
 PR/MR or issue state, removes the targets that merged or closed, and keeps and reports the
-targets it could not check. Removed targets move to the front of a retired list instead of disappearing, so the
+targets it could not check. Removed targets move to the front of a retired list instead of
+disappearing, so the
 most recently closed references stay visible when older ones collapse into `+N`. Their
 references stay in the title prefix under the retired mark `✓` after the active ones and
 their `○` mark, such as `[○ !101, ✓ !456, !789]`. Setting a retired URL as a target again
@@ -271,31 +272,18 @@ retire an issue that was explicitly attached while already closed.
 
 ### Desktop app
 
-OpenCode Desktop loads Forgekeeper's desktop part, so it matches the terminal UI:
+OpenCode Desktop (Rune) loads Forgekeeper's desktop part as a Psychoscript plugin:
 
-- A pill above the composer shows the footer's indicators (for PR/MR or issue-only sessions)
-  and the session's update count. Its menu opens the PR/MR, pipeline, or issue links, the
-  status panel, the inbox panel, and **Clean up session** when all tracked PRs/MRs have merged
-  or tracked issues have closed.
-- `/forge-status` opens a side panel with the status dialog's details, a refresh action, and
-  a **Clean up session** action when the session is eligible.
-- `/forge-feedback` opens a side panel with the active session's updates. Each update offers its
-  links and **Summarize in session**, **Act on feedback**, **Retry**, and **Acknowledge**, and
-  the panel can pause or resume monitoring.
-- `/forge-open` opens the PR/MR in the browser, or asks which one to open.
-- `/forge-cleanup` opens a dialog listing eligible sessions across the project's worktrees to
-  archive one or all of them and close their open tabs, plus any leftover Forgekeeper worktrees
-  with their blocking reasons and explicit force-removal confirmation. An inline reminder also
-  appears in the session header when a session is ready to archive.
-- Server notices appear as toasts, and as system notifications when no app window has
-  focus, following **Settings > Notifications**.
+- A pill above the composer shows the footer's indicators for PR/MR or issue-only sessions,
+  and the cleanup mark when all tracked PRs/MRs have merged or tracked issues have closed.
+  Its rows open the PR/MR, pipeline, or issue links in the browser.
+- The desktop part leases the session the window shows, so the server keeps watching its
+  targets, and refreshes the pill from the server's status events.
 
-The desktop part watches sessions on each compatible listed server that runs Forgekeeper,
-on the app's own server and on remote servers. Servers without Forgekeeper show nothing.
-Each remote server needs Forgekeeper and the forge CLI on its `PATH`. Detection re-probes
-when a remote server restarts, re-authenticates, or reconnects. It uses OpenCode's
-experimental GUI plugin API, which may change between releases. Settings > Extensions >
-Plugins can turn it off without affecting the server part.
+The status panel, inbox panel, commands, cleanup dialog, and notice toasts stay in the
+terminal UI for now. The part uses OpenCode's experimental GUI plugin API, which may change
+between releases. Settings > Extensions > Plugins can turn it off without affecting the
+server part.
 
 ### Web and mobile apps
 
@@ -1567,10 +1555,13 @@ If you set options for `opencode-forgekeeper` 2.x, also see
 - `src/options.ts` reads the plugin's status options.
 - `src/lookups.ts` reads a targeted PR/MR's source branch to infer its related issue.
 - `src/status-client.ts` holds the CLI's leases, snapshots, and per-directory settings.
-  `src/client-core.ts` connects it to the RPC for both clients. `src/tui.tsx` renders the
-  terminal footer, dialog, commands, and notices; `src/gui.tsx` renders the desktop pill,
-  panels, commands, and notices.
+  `src/client-core.ts` connects it to the RPC for the terminal client. `src/tui.tsx` renders
+  the terminal footer, dialog, commands, and notices.
   `src/notice.ts` decides which notices a CLI shows and which tabs it reopens.
+- `src/gui-pill.ts` builds the desktop composer pill's view model, which `.mise/bundle.ts`
+  bundles into `gui/pill.js`. The desktop part itself is a Psychoscript plugin:
+  `gui/plugin.toml`, `gui/init.js` (the host entry), and `gui/setup.js`, which leases the
+  routed session over the RPC and renders the pill.
 - `src/forge.ts` defines the forge-neutral types, the `Forge` adapter interface, and
   `ForgeTraits` with its optional `automatedReview`, `feedback`, and `lifecycle`
   capabilities.

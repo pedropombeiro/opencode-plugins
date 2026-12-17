@@ -3,6 +3,7 @@ coverageSkipTestFiles = true
 coverageReporter = ["text", "lcov"]
 coveragePathIgnorePatterns = [
   "**/dist/**",
+  "**/gui/pill.js",
   "**/bench/**",
   "**/*.fixture.ts",
   "**/*-harness.ts",
