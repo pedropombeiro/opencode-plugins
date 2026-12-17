@@ -277,13 +277,21 @@ OpenCode Desktop (Rune) loads Forgekeeper's desktop part as a Psychoscript plugi
 - A pill above the composer shows the footer's indicators for PR/MR or issue-only sessions,
   and the cleanup mark when all tracked PRs/MRs have merged or tracked issues have closed.
   Its rows open the PR/MR, pipeline, or issue links in the browser.
-- The desktop part leases the session the window shows, so the server keeps watching its
-  targets, and refreshes the pill from the server's status events.
+- A status panel shows the tracked requests' details, and an inbox panel lists the review
+  updates with the same actions as the terminal inbox.
+- The commands match the terminal's: `/forge-status`, `/forge-feedback`, `/forge-open`, and
+  `/forge-cleanup`, plus `/forge-target`, which sets the session's target from the desktop.
+- The cleanup dialog lists finished sessions and leftover worktrees, and archives or removes
+  them with the same confirmations as the terminal flow.
+- Notice toasts surface the server's notices for the sessions the window shows, and reopen
+  their tabs in the background.
 
-The status panel, inbox panel, commands, cleanup dialog, and notice toasts stay in the
-terminal UI for now. The part uses OpenCode's experimental GUI plugin API, which may change
-between releases. Settings > Extensions > Plugins can turn it off without affecting the
-server part.
+The desktop part leases the sessions the window shows, so the server keeps watching their
+targets, and refreshes the pill and panels from the server's status events. It probes each
+remote server once to learn whether Forgekeeper runs there.
+
+The part uses OpenCode's experimental GUI plugin API, which may change between releases.
+Settings > Extensions > Plugins can turn it off without affecting the server part.
 
 ### Web and mobile apps
 

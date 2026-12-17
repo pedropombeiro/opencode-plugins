@@ -87,9 +87,9 @@ on periodic sweeps, and on manual refresh.
 ![Forgekeeper resumes an OpenCode session when a PR merges, then archives it with the cleanup command.](https://raw.githubusercontent.com/pedropombeiro/opencode-plugins/main/packages/forgekeeper/images/demo-merge.gif)
 
 In OpenCode Desktop, a pill above the composer shows the same status for the session the
-window shows, and its rows open the PR/MR in your browser. The desktop part watches only that
-session, on the server the window works with; the status panel, inbox, and command toasts stay
-in the terminal UI for now.
+window shows, and its rows open the PR/MR in your browser. The desktop part also carries the
+status and inbox panels, the `/forge-*` commands, the cleanup dialog, and notice toasts. It
+watches only the sessions the window shows, on the server the window works with.
 
 Status normally refreshes every 2 minutes, or every 30 seconds during automated reviews and
 while new review feedback settles.
