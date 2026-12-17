@@ -4,3 +4,4 @@ name = "Session Finder"
 version = "1.5.3"
 contract = "1.15"
 description = "Search session titles, messages, and tool output"
+capabilities = ["server-write"]
