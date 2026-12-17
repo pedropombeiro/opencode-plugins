@@ -25,6 +25,7 @@ import type { TitleLookups } from './lookups';
 import type { MonitoringStatus } from './monitoring-status';
 import { createReviewClaims } from './review-claim';
 import { LINKED_NOTE_TOOL } from './review-summary';
+import type { TargetOutput } from './rpc';
 import { setupServer } from './server';
 import type { CleanupResult, CleanupScanResult } from './session-cleanup';
 import type { Snapshot } from './store';
@@ -880,6 +881,8 @@ export async function harness(options: Options = {}) {
     sessionGetCalls: () => sessionGetCalls,
     sessionListCalls: () => sessionListCalls,
     target: (sessionID = 'one') => handlers.target({ sessionID }),
+    setTarget: (url: string, sessionID = 'one') =>
+      handlers.setTarget({ sessionID, url }) as Promise<TargetOutput>,
     monitoringStatus: (sessionID = 'one') =>
       handlers.monitoringStatus({ sessionID }) as Promise<MonitoringStatus>,
     feedback: () => handlers.feedback({}) as Promise<InboxState>,

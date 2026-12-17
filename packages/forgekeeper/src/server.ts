@@ -322,6 +322,11 @@ export async function setupServer(
               targets: [],
             },
       target: async ({ sessionID }) => targetOutput((await stateFor(sessionID)).targets),
+      setTarget: async ({ sessionID, url }) => {
+        await changeTargets(sessionID, url === 'none' ? { target: 'none' } : { target: url });
+
+        return targetOutput((await stateFor(sessionID)).targets);
+      },
       watch: async ({ clientID, keys, visible }) => {
         const forge = await directoryForge();
 

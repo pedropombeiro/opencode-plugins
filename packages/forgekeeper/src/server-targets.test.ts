@@ -152,6 +152,32 @@ describe('session targets', () => {
     await app.cleanup();
   });
 
+  test('the setTarget RPC sets and clears a target without a model call', async () => {
+    const app = await harness();
+
+    const output = await app.setTarget(mr);
+
+    expect(output.url).toBe(mr);
+    expect(app.sessions.get('one')?.title).toBe('[○ !456] Review changes');
+    expect(app.entries()['forgekeeper-session-target']).toContain(mr);
+    expect(app.emitted.filter((event) => event.name === 'targetChanged')).toEqual([
+      { name: 'targetChanged', data: { sessionID: 'one', url: mr, targets: [{ url: mr }] } },
+    ]);
+
+    expect(await app.setTarget('none')).toEqual({});
+    expect(app.sessions.get('one')?.title).toBe('Review changes');
+    await app.cleanup();
+  });
+
+  test('the setTarget RPC rejects a URL that is not a forge request', async () => {
+    const app = await harness();
+
+    await expect(app.setTarget('https://example.com/x')).rejects.toThrow(
+      'Use a GitHub or GitLab issue, pull request, or merge request URL.',
+    );
+    await app.cleanup();
+  });
+
   test('persists the target and owned prefix across plugin reloads', async () => {
     const storage = new Map<string, unknown>();
     const first = await harness({ storage });

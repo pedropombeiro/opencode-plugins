@@ -122,6 +122,18 @@ export const ForgeSessionRpc = {
       },
       output: target,
     },
+    // Sets the session's targets to one full URL, or clears them with "none".
+    // Clients use it to set a target without a model call; the agent tool
+    // covers the richer changes.
+    setTarget: {
+      input: {
+        type: 'object',
+        properties: { sessionID: { type: 'string' }, url: { type: 'string' } },
+        required: ['sessionID', 'url'],
+        additionalProperties: false,
+      },
+      output: target,
+    },
     // Renews the CLI's leases on the keys it has shown, and returns their
     // snapshots. `visible` is the key on screen, which polls even without
     // reviews to watch. Keys the CLI no longer lists lose its lease.
@@ -353,6 +365,8 @@ export const implement = (handlers: Handlers) => ({
     handlers.pauseFeedback(input as Input<'pauseFeedback'>, context),
   target: (input: unknown, context?: HandlerContext) =>
     handlers.target(input as Input<'target'>, context),
+  setTarget: (input: unknown, context?: HandlerContext) =>
+    handlers.setTarget(input as Input<'setTarget'>, context),
   watch: (input: unknown, context?: HandlerContext) =>
     handlers.watch(input as Input<'watch'>, context),
   release: (input: unknown, context?: HandlerContext) =>
