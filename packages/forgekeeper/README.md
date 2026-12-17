@@ -42,7 +42,7 @@ For example, a session working on issue `#12` and MR `!45` gets a title prefix s
 for a larger set. Your own title text is preserved.
 
 Run `/forge-detach` to clear all explicit targets without a model call. To remove only specific
-targets, pass their full URLs separated by spaces. Run `/forge-prune` to check the session's
+targets, pass their full URLs separated by spaces. Run `/forge-retire` to check the session's
 active targets and retire merged PRs/MRs or closed issues without a model call. Both commands
 run on the server, so they also work in the OpenCode web and mobile apps. Removing the last
 target clears the Forgekeeper title prefix and PR/MR status. The agent can also clear all targets with
@@ -87,9 +87,9 @@ on periodic sweeps, and on manual refresh.
 ![Forgekeeper resumes an OpenCode session when a PR merges, then archives it with the cleanup command.](https://raw.githubusercontent.com/pedropombeiro/opencode-plugins/main/packages/forgekeeper/images/demo-merge.gif)
 
 In OpenCode Desktop, a pill above the composer shows the same status for the session the
-window shows, and its rows open the PR/MR in your browser. The desktop part watches only that
-session, on the server the window works with; the status panel, inbox, and command toasts stay
-in the terminal UI for now.
+window shows, and its rows open the PR/MR in your browser. The desktop part also carries the
+status and inbox panels, the `/forge-*` commands, the cleanup dialog, and notice toasts. It
+watches only the sessions the window shows, on the server the window works with.
 
 Status normally refreshes every 2 minutes, or every 30 seconds during automated reviews and
 while new review feedback settles.

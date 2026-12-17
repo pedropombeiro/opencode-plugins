@@ -322,6 +322,11 @@ export async function setupServer(
               targets: [],
             },
       target: async ({ sessionID }) => targetOutput((await stateFor(sessionID)).targets),
+      setTarget: async ({ sessionID, url }) => {
+        await changeTargets(sessionID, url === 'none' ? { target: 'none' } : { target: url });
+
+        return targetOutput((await stateFor(sessionID)).targets);
+      },
       watch: async ({ clientID, keys, visible }) => {
         const forge = await directoryForge();
 
@@ -816,10 +821,10 @@ export async function setupServer(
       },
     });
     editor.add({
-      name: 'forge-prune',
+      name: 'forge-retire',
       description: 'Check session targets and retire merged PRs/MRs or closed issues',
       execute: async ({ sessionID, prompt }) => {
-        if ((prompt.text ?? '').trim()) throw new Error('/forge-prune takes no arguments.');
+        if ((prompt.text ?? '').trim()) throw new Error('/forge-retire takes no arguments.');
 
         const message = await changeTargets(sessionID, { operation: 'prune' });
 

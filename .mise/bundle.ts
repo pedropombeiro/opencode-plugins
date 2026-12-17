@@ -80,18 +80,23 @@ module.exports = {};`,
 };
 
 if (await Bun.file(guiToml).exists()) {
-  const pill = await Bun.build({
-    entrypoints: [`${pkg}/src/gui-pill.ts`],
-    outdir: `${pkg}/gui`,
-    target: 'node',
-    format: 'cjs',
-    naming: 'pill.js',
-    plugins: [nodeStubPlugin],
-  });
+  for (const [entry, name] of [
+    ['gui-pill', 'pill'],
+    ['gui-views', 'views'],
+  ]) {
+    const bundle = await Bun.build({
+      entrypoints: [`${pkg}/src/${entry}.ts`],
+      outdir: `${pkg}/gui`,
+      target: 'node',
+      format: 'cjs',
+      naming: `${name}.js`,
+      plugins: [nodeStubPlugin],
+    });
 
-  if (!pill.success) {
-    for (const log of pill.logs) process.stderr.write(`${log}\n`);
-    process.exit(1);
+    if (!bundle.success) {
+      for (const log of bundle.logs) process.stderr.write(`${log}\n`);
+      process.exit(1);
+    }
   }
 
   const packageJson = await Bun.file(`${pkg}/package.json`).json();
@@ -101,7 +106,11 @@ if (await Bun.file(guiToml).exists()) {
   );
 
   await Bun.write(guiToml, toml);
-  for (const file of ['plugin.toml', 'init.js', 'setup.js', 'pill.js']) {
+  // The folder ships whole: plugin.toml, the window half, and every module
+  // and bundle the host loads from it.
+  const { readdir } = await import('node:fs/promises');
+
+  for (const file of await readdir(`${pkg}/gui`)) {
     await Bun.write(`${outdir}/${file}`, await Bun.file(`${pkg}/gui/${file}`));
   }
 }

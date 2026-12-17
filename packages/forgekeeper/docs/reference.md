@@ -125,7 +125,7 @@ change the current targets with `operation`:
 
 The server normalizes and deduplicates the URLs, which can come from different projects.
 
-Operation `prune` takes no URLs. You can also run `/forge-prune` directly without a model call
+Operation `prune` takes no URLs. You can also run `/forge-retire` directly without a model call
 from any OpenCode client, including the web and mobile apps. The server looks up each target's
 PR/MR or issue state, removes the targets that merged or closed, and keeps and reports the
 targets it could not check. Removed targets move to the front of a retired list instead of
@@ -277,19 +277,27 @@ OpenCode Desktop (Rune) loads Forgekeeper's desktop part as a Psychoscript plugi
 - A pill above the composer shows the footer's indicators for PR/MR or issue-only sessions,
   and the cleanup mark when all tracked PRs/MRs have merged or tracked issues have closed.
   Its rows open the PR/MR, pipeline, or issue links in the browser.
-- The desktop part leases the session the window shows, so the server keeps watching its
-  targets, and refreshes the pill from the server's status events.
+- A status panel shows the tracked requests' details, and an inbox panel lists the review
+  updates with the same actions as the terminal inbox.
+- The commands match the terminal's: `/forge-status`, `/forge-feedback`, `/forge-open`, and
+  `/forge-cleanup`, plus `/forge-target`, which sets the session's target from the desktop.
+- The cleanup dialog lists finished sessions and leftover worktrees, and archives or removes
+  them with the same confirmations as the terminal flow.
+- Notice toasts surface the server's notices for the sessions the window shows, and reopen
+  their tabs in the background.
 
-The status panel, inbox panel, commands, cleanup dialog, and notice toasts stay in the
-terminal UI for now. The part uses OpenCode's experimental GUI plugin API, which may change
-between releases. Settings > Extensions > Plugins can turn it off without affecting the
-server part.
+The desktop part leases the sessions the window shows, so the server keeps watching their
+targets, and refreshes the pill and panels from the server's status events. It probes each
+remote server once to learn whether Forgekeeper runs there.
+
+The part uses OpenCode's experimental GUI plugin API, which may change between releases.
+Settings > Extensions > Plugins can turn it off without affecting the server part.
 
 ### Web and mobile apps
 
 The OpenCode web and mobile apps run no terminal or desktop plugin parts, so they have no
 footer, panels, toasts, or `/forge-status`, `/forge-open`, `/forge-feedback`, and
-`/forge-cleanup`. The server-side `/forge-detach` and `/forge-prune` commands work there without
+`/forge-cleanup`. The server-side `/forge-detach` and `/forge-retire` commands work there without
 a model call. Monitoring doesn't depend on client parts: the server watches
 [discovered sessions](#which-sessions-the-server-watches) without a client. To see updates in the
 web or mobile app, set `delivery.reviews` and
@@ -1566,7 +1574,7 @@ If you set options for `opencode-forgekeeper` 2.x, also see
 
 - `src/index.ts` wires the server: the forge catalogs from the options, with a shared
   concurrency limit for status, and title lookups.
-- `src/server.ts` registers the tool, `/forge-detach`, `/forge-prune`, the agent guidance, title
+- `src/server.ts` registers the tool, `/forge-detach`, `/forge-retire`, the agent guidance, title
   reconciliation, periodic target sweeps, and the RPC.
 - `src/status-server.ts` connects the status service to sessions, storage, notifications,
   and RPC events. `src/status-service.ts` holds the leases and decides which keys poll.

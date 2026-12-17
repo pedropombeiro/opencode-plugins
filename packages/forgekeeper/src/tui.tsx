@@ -1658,6 +1658,7 @@ export default {
             {
               id: 'forge.review.feedback',
               title: 'Show pending review feedback',
+              description: 'Reload the review updates inbox and show its actions',
               group: 'Forge',
               palette: true,
               slash: { name: 'forge-feedback' },
@@ -1666,6 +1667,7 @@ export default {
             {
               id: 'forge.review.status',
               title: `Show ${requestNoun(sessionForge())} status`,
+              description: 'Refresh the session and show the status of its tracked requests',
               group: 'Forge',
               palette: true,
               slash: { name: 'forge-status', aliases: ['mr-status', 'pr-status'] },
@@ -1674,6 +1676,7 @@ export default {
             {
               id: 'forge.review.open',
               title: `Open ${requestNoun(sessionForge())} in browser`,
+              description: 'Open the tracked PR/MR in the browser, choosing between several',
               group: 'Forge',
               palette: true,
               slash: { name: 'forge-open', aliases: ['mr-open', 'pr-open'] },
@@ -1682,6 +1685,7 @@ export default {
             {
               id: 'forge.review.cleanup',
               title: 'Clean up finished sessions',
+              description: 'Archive finished sessions and remove leftover Forgekeeper worktrees',
               group: 'Forge',
               palette: true,
               slash: { name: 'forge-cleanup', aliases: ['mr-cleanup', 'pr-cleanup'] },
