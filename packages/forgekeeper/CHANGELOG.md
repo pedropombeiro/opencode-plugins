@@ -1,5 +1,19 @@
 # Changelog
 
+## [6.16.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.15.0...opencode-forgekeeper-6.16.0) (2026-12-17)
+
+
+### Features
+
+* **forgekeeper:** end failed-job investigations with question tool ([#429](https://github.com/pedropombeiro/opencode-plugins/issues/429)) ([93331dc](https://github.com/pedropombeiro/opencode-plugins/commit/93331dcf9fffc5f8256b0902c0a1b7f485012b11))
+* **forgekeeper:** show the composer pill in OpenCode Desktop (Rune) ([#435](https://github.com/pedropombeiro/opencode-plugins/issues/435)) ([dd6540d](https://github.com/pedropombeiro/opencode-plugins/commit/dd6540d3ff19db6cf76750bd3b8bec9718c16a69))
+
+
+### Bug Fixes
+
+* **forgekeeper:** classify GitLab service account approvals as automated ([#422](https://github.com/pedropombeiro/opencode-plugins/issues/422)) ([7ff1e20](https://github.com/pedropombeiro/opencode-plugins/commit/7ff1e209bbae193b8c81a76d04586d51f6d0fd8d))
+* **forgekeeper:** describe failures that carry no message in the notice ([#433](https://github.com/pedropombeiro/opencode-plugins/issues/433)) ([f9a85cd](https://github.com/pedropombeiro/opencode-plugins/commit/f9a85cd1cc454d3ea3ed1d3e6591298963d5781e))
+
 ## [6.15.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.14.0...opencode-forgekeeper-6.15.0) (2026-12-12)
 
 
