@@ -14,9 +14,15 @@ function setup(ctx) {
   const System = ctx.GetService('System');
   const changed = ctx.CreateSignal();
   // A client ID for leases. `crypto.randomUUID` needs a secure context, which
-  // a browser on a plain-HTTP address lacks.
-  const clientID =
-    globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  // a browser on a plain-HTTP address lacks, and the GUI sandbox may lack
+  // `crypto` entirely, so fall back to a timestamp ID.
+  let clientID;
+
+  try {
+    clientID = crypto.randomUUID();
+  } catch {
+    clientID = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  }
 
   // Session id to the snapshot the server last reported for it, plus the
   // checkout that snapshot belongs to.
@@ -36,7 +42,9 @@ function setup(ctx) {
 
     if (!res.ok) return;
 
-    const body = res.json ?? {};
+    // The RPC contract wraps results in `{ output: ... }`; the typed TUI
+    // client unwraps it, this raw call must too.
+    const body = res.json?.output ?? res.json ?? {};
 
     enabled = body.enabled !== false;
     forge = body.forge;

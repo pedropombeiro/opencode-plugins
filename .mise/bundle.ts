@@ -57,6 +57,28 @@ if (await Bun.file(gui).exists()) {
 // local installs work, where plugin.toml sits at the directory root.
 const guiToml = `${pkg}/gui/plugin.toml`;
 
+// The Psychoscript host has no Node builtins and no `Proxy`: a `node:` require
+// in the bundle fails the whole load, and a Proxy stub fails at load too. The
+// view model never calls the builtins — the server-only modules the bundler
+// keeps stay inert — so an empty stub keeps the load alive; any call from dead
+// code fails loudly at the call site instead. `node:module` is Bun runtime's
+// own import for the CJS interop; stubbing it emits a hoisted call that runs
+// before its definition, so the filter leaves it alone.
+const nodeStubPlugin = {
+  name: 'node-stub',
+  setup(build) {
+    build.onResolve({ filter: /^node:(?!module$)/ }, (args) => ({
+      path: args.path,
+      namespace: 'node-stub',
+    }));
+    build.onLoad({ filter: /.*/, namespace: 'node-stub' }, (args) => ({
+      contents: `// ${args.path}: stubbed out of the GUI bundle; the view model never calls it.
+module.exports = {};`,
+      loader: 'js',
+    }));
+  },
+};
+
 if (await Bun.file(guiToml).exists()) {
   const pill = await Bun.build({
     entrypoints: [`${pkg}/src/gui-pill.ts`],
@@ -64,6 +86,7 @@ if (await Bun.file(guiToml).exists()) {
     target: 'node',
     format: 'cjs',
     naming: 'pill.js',
+    plugins: [nodeStubPlugin],
   });
 
   if (!pill.success) {

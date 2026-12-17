@@ -1,3 +1,5 @@
+var __create = Object.create;
+var __getProtoOf = Object.getPrototypeOf;
 var __defProp = Object.defineProperty;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -5,6 +7,30 @@ var __hasOwnProp = Object.prototype.hasOwnProperty;
 function __accessProp(key) {
   return this[key];
 }
+var __toESMCache_node;
+var __toESMCache_esm;
+var __toESM = (mod, isNodeMode, target) => {
+  var canCache = mod != null && typeof mod === "object";
+  if (canCache) {
+    var cache = isNodeMode ? __toESMCache_node ??= new WeakMap : __toESMCache_esm ??= new WeakMap;
+    var cached = cache.get(mod);
+    if (cached)
+      return cached;
+  }
+  target = mod != null ? __create(__getProtoOf(mod)) : {};
+  const to = isNodeMode || !mod || !mod.__esModule || !__hasOwnProp.call(mod, "default") ? __defProp(target, "default", { value: mod, enumerable: true }) : target;
+  if (mod && typeof mod === "object" || typeof mod === "function") {
+    for (let key of __getOwnPropNames(mod))
+      if (!__hasOwnProp.call(to, key))
+        __defProp(to, key, {
+          get: __accessProp.bind(mod, key),
+          enumerable: true
+        });
+  }
+  if (canCache)
+    cache.set(mod, to);
+  return to;
+};
 var __toCommonJS = (from) => {
   var entry = (__moduleCache ??= new WeakMap).get(from), desc;
   if (entry)
@@ -22,6 +48,7 @@ var __toCommonJS = (from) => {
   return entry;
 };
 var __moduleCache;
+var __commonJS = (cb, mod) => () => (mod || cb((mod = { exports: {} }).exports, mod), mod.exports);
 var __returnValue = (v) => v;
 function __exportSetter(name, newValue) {
   this[name] = __returnValue.bind(null, newValue);
@@ -36,12 +63,32 @@ var __export = (target, all) => {
     });
 };
 
+// node-stub:node:crypto
+var require_node_crypto = __commonJS(function(exports2, module2) {
+  module2.exports = {};
+});
+
+// node-stub:node:fs/promises
+var require_promises = __commonJS(function(exports2, module2) {
+  module2.exports = {};
+});
+
+// node-stub:node:path
+var require_node_path = __commonJS(function(exports2, module2) {
+  module2.exports = {};
+});
+
 // packages/forgekeeper/src/gui-pill.ts
 var exports_gui_pill = {};
 __export(exports_gui_pill, {
   statusPill: () => statusPill
 });
 module.exports = __toCommonJS(exports_gui_pill);
+
+// packages/forgekeeper/src/git.ts
+var import_node_crypto = __toESM(require_node_crypto(), 1);
+var import_promises = __toESM(require_promises(), 1);
+var import_node_path = __toESM(require_node_path(), 1);
 
 // packages/_merge-readiness/src/types.ts
 var FINISHED = new Set(["SUCCESS", "FAILED", "CANCELED", "CANCELLED", "SKIPPED", "MANUAL"]);
@@ -2245,7 +2292,7 @@ function duoReady(snapshot, now) {
 }
 
 // packages/forgekeeper/src/adapters/gitlab/cable-socket.ts
-var import_node_crypto = require("node:crypto");
+var import_node_crypto2 = __toESM(require_node_crypto(), 1);
 function cableSocket(url, credential, origin) {
   const headers = { Authorization: `Bearer ${credential}`, Origin: origin };
   const ws = new WebSocket(url, { protocols: ["actioncable-v1-json"], headers });
@@ -2290,7 +2337,7 @@ function cableSocket(url, credential, origin) {
           Connection: "Upgrade",
           Upgrade: "websocket",
           "Sec-WebSocket-Version": "13",
-          "Sec-WebSocket-Key": import_node_crypto.randomBytes(16).toString("base64"),
+          "Sec-WebSocket-Key": import_node_crypto2.randomBytes(16).toString("base64"),
           "Sec-WebSocket-Protocol": "actioncable-v1-json"
         }
       });
@@ -3452,10 +3499,14 @@ function createKeyedQueue() {
 var listeners = new Map;
 var writes = createKeyedQueue();
 
+// packages/forgekeeper/src/job-investigation.ts
+var import_node_crypto4 = __toESM(require_node_crypto(), 1);
+
 // packages/forgekeeper/src/target.ts
 var OPERATIONS = new Set(["replace", "add", "remove", "prune"]);
 
 // packages/forgekeeper/src/review-preparation.ts
+var import_node_crypto3 = __toESM(require_node_crypto(), 1);
 var PREPARE_PREFIX = `${MESSAGE_PREFIX}prepare_`;
 var APPROVAL_STATUS_TOOL = "forgekeeper_approval_status";
 var MARK_READY_TOOL = "forgekeeper_mark_ready";

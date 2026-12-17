@@ -136,7 +136,8 @@ function harness(
               if (method === 'watch') {
                 if (!ok) return { ok: false, status: 500, text: 'boom' };
 
-                return { ok: true, json: { enabled, forge: 'gitlab', statuses } };
+                // The host wraps RPC results in `{ output: ... }`.
+                return { ok: true, json: { output: { enabled, forge: 'gitlab', statuses } } };
               }
 
               return { ok: true, json: {} };
