@@ -1,4 +1,5 @@
 import type { Plugin } from '@opencode/plugin';
+import { errorDetail } from '../../_shared/src/error.ts';
 import { automatedReview } from './automated-review-watch';
 import { closedFeedback, resolvedFeedback, settledFeedback } from './feedback-cleanup';
 import { createFeedbackDiscovery, DISCOVERY_INTERVAL } from './feedback-discovery';
@@ -773,7 +774,7 @@ export async function setupStatus(
     if (reported.has(kind)) return;
 
     reported.add(kind);
-    const reason = error instanceof Error ? error.message : String(error);
+    const reason = errorDetail(error);
 
     notice({ message: `${prefix}: ${reason}`, variant: 'error' });
   };
