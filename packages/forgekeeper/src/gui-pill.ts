@@ -57,27 +57,47 @@ export function statusPill(
     snapshot.lookup?.kind === 'found' && snapshot.lookup.requests.length === 1
       ? snapshot.lookup.requests[0].awaitingReviewers
       : undefined;
+  const requests = snapshot.lookup?.kind === 'found' ? snapshot.lookup.requests : [];
   const tones = [
     ...segments.map((segment) => segment.tone),
     ...(cleanupOnly ? (['success'] as const) : []),
   ];
-  const rows: PillRow[] =
-    issues && issues.length > 1
-      ? multiIssueRows(issues, hasStaleIssues(snapshot), actions.external)
-      : segments.map((segment, index) => {
-          const tone = rowTone(segment.tone);
 
-          return {
-            id: `segment-${index}`,
-            label:
-              segment.text.startsWith('awaiting ') && pending?.length
-                ? `awaiting ${pending.map((username) => `@${username}`).join(', ')}`
-                : segment.text,
-            ...(segment.url ? { icon: 'outline-arrow-up-right' } : {}),
-            ...(tone ? { tone } : {}),
-            ...(segment.url ? { run: () => actions.external(segment.url!) } : {}),
-          };
-        });
+  // The segment row shared by the menu branches.
+  const segmentRow = (segment: Segment, index: number): PillRow => {
+    const tone = rowTone(segment.tone);
+
+    return {
+      id: `segment-${index}`,
+      label:
+        segment.text.startsWith('awaiting ') && pending?.length
+          ? `awaiting ${pending.map((username) => `@${username}`).join(', ')}`
+          : segment.text,
+      ...(segment.url ? { icon: 'outline-arrow-up-right' } : {}),
+      ...(tone ? { tone } : {}),
+      ...(segment.url ? { run: () => actions.external(segment.url!) } : {}),
+    };
+  };
+
+  let rows: PillRow[];
+
+  if (issues && issues.length > 1) {
+    rows = multiIssueRows(issues, hasStaleIssues(snapshot), actions.external);
+  } else if (snapshot.lookup?.explicitTarget && requests.length > 1) {
+    // The pill's label shows the target count; the menu lists each request
+    // with its title, and keeps the stale segments after them.
+    rows = [
+      ...requests.map((request, index) => ({
+        id: `request-${index}`,
+        label: `${shortReference(request.url) ?? request.iid} · ${request.title}`,
+        icon: 'outline-arrow-up-right',
+        run: () => actions.external(request.url),
+      })),
+      ...segments.slice(1).map(segmentRow),
+    ];
+  } else {
+    rows = segments.map(segmentRow);
+  }
 
   // The cleanup-ready pill has no segments, so its menu would be empty.
   // A display-only row keeps the menu from opening blank.
