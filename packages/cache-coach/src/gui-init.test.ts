@@ -31,6 +31,7 @@ interface ServerCall {
 interface ToastRecord {
   title: string;
   description?: string;
+  actions?: { label: string; run: () => void }[];
 }
 
 interface NotifyRecord {
@@ -57,6 +58,11 @@ function signal(): Signal {
     },
   };
 }
+
+type DiagnoseRpc = (
+  method: string,
+  input: Record<string, unknown>,
+) => { ok: boolean; json?: unknown } | never;
 
 const TOKENS = {
   input: 60_000,
@@ -109,6 +115,7 @@ const MODELS = [
 const PROVIDERS = [{ id: 'google', name: 'Google' }];
 
 let setup: ((ctx: unknown) => void) | undefined;
+let delayed: (() => void)[] = [];
 
 beforeAll(async () => {
   await mock.module('@opencode/ui', () => uiModule);
@@ -121,7 +128,10 @@ beforeAll(async () => {
         if (result instanceof Promise) pending.push(result);
         return {};
       },
-      delay: () => ({}),
+      delay: (_seconds: number, fn: () => void) => {
+        delayed.push(fn);
+        return {};
+      },
       cancel: () => {},
     },
     configurable: true,
@@ -148,8 +158,9 @@ function findAll(node: unknown, kind: string, out: UiNode[] = []): UiNode[] {
   return out;
 }
 
-function harness() {
+function harness(options?: Record<string, unknown>, rpc?: DiagnoseRpc) {
   pending = [];
+  delayed = [];
   const serverCalls: ServerCall[] = [];
   const rpcCalls: Record<string, unknown>[] = [];
   const toasts: ToastRecord[] = [];
@@ -157,8 +168,11 @@ function harness() {
   const panels: { id: string; options?: Record<string, unknown> }[] = [];
   const tabs: Record<string, unknown>[] = [];
   const sessions = new Map([['ses_1', sessionSnapshot()]]);
-  const messages = [assistantMessage()];
-  let model: { providerId: string; modelId: string } = { providerId: 'google', modelId: 'neon' };
+  const messages: Record<string, unknown>[] = [assistantMessage()];
+  let model: { providerId: string; modelId: string } | undefined = {
+    providerId: 'google',
+    modelId: 'neon',
+  };
   let routed: Record<string, unknown> | undefined = sessions.get('ses_1');
 
   const signals = new Map<string, Signal>();
@@ -169,7 +183,7 @@ function harness() {
   let dispose: (() => void) | undefined;
 
   const ctx = {
-    options: undefined,
+    options,
     GetService: (name: string) => {
       switch (name) {
         case 'Server':
@@ -193,6 +207,9 @@ function harness() {
             },
             RpcAsync: async (rpcId: string, method: string, input: Record<string, unknown>) => {
               rpcCalls.push({ rpcId, method, input });
+
+              if (rpc) return rpc(method, input);
+
               return { ok: true, json: { output: { diagnosis: { cause: 'tools' } } } };
             },
             OnEvent: (prefix: string) => {
@@ -264,7 +281,7 @@ function harness() {
         render: (view: unknown, props: { sessionId: string }) => UiNode;
         list: (sessionId: string, open: string[]) => unknown[];
       },
-    select: (next: { providerId: string; modelId: string }) => {
+    select: (next: { providerId: string; modelId: string } | undefined) => {
       model = next;
       composerChanged.fire({});
     },
@@ -274,6 +291,12 @@ function harness() {
       signals.get(prefix)?.fire({ type, data });
     },
     firePicker: () => signals.get('composer.')?.fire(undefined),
+    runDelayed: () => {
+      const running = delayed;
+
+      delayed = [];
+      for (const fn of running) fn();
+    },
     flush: async () => {
       const running = pending;
 
@@ -394,4 +417,233 @@ test('stops reacting after disposal', async () => {
   await app.flush();
 
   expect(app.serverCalls).toHaveLength(0);
+});
+
+test('the toast action opens the session tab and the details panel', async () => {
+  const app = harness();
+
+  app.messages.length = 0;
+  app.messages.push(
+    assistantMessage({
+      content: [
+        {
+          type: 'tool',
+          id: 't1',
+          name: 'Bash',
+          state: { output: [{ type: 'text', text: 'x'.repeat(80_001) }] },
+        },
+      ],
+    }),
+  );
+
+  app.emit('message.updated', { sessionID: 'ses_1' });
+  await app.flush();
+
+  app.toasts[0]?.actions?.[0]?.run();
+
+  expect(app.tabs).toEqual([{ sessionId: 'ses_1', focus: true }]);
+  expect(app.panels).toEqual([{ id: 'details', options: { sessionId: 'ses_1' } }]);
+});
+
+test('a page without an assistant message leaves the pill empty', async () => {
+  const app = harness();
+
+  app.messages.length = 0;
+  app.messages.push({ id: 'u1', type: 'user', time: { created: 1 } });
+  app.emit('message.updated', { sessionID: 'ses_1' });
+  await app.flush();
+
+  expect(app.pill().show({ sessionId: 'ses_1', directory: '/repo' })).toBeUndefined();
+  expect(app.toasts).toHaveLength(0);
+});
+
+test('an idle session completes a step whose message has no completion time', async () => {
+  const app = harness();
+
+  app.messages.length = 0;
+  app.messages.push(assistantMessage({ time: { created: 2 } }));
+  app.emit('message.updated', { sessionID: 'ses_1' });
+  await app.flush();
+
+  // The session is idle, so the step counts as finished without
+  // time.completed and the indicator shows.
+  expect(app.pill().show({ sessionId: 'ses_1', directory: '/repo' })?.label).toContain('cache');
+});
+
+test('a completed compaction resets the coach without ending a step', async () => {
+  const app = harness();
+
+  app.messages.length = 0;
+  app.messages.push({ id: 'c1', type: 'compaction', status: 'completed' }, assistantMessage());
+  app.emit('message.updated', { sessionID: 'ses_1' });
+  await app.flush();
+
+  // The compaction short-circuits the read; no step tip fires.
+  expect(app.toasts).toHaveLength(0);
+});
+
+test('session events track the busy flip and tolerate an id-less event', async () => {
+  const app = harness();
+
+  app.pill().show({ sessionId: 'ses_1', directory: '/repo' });
+  await app.flush();
+
+  const session = app.sessions.get('ses_1')!;
+
+  session.busy = true;
+  app.emit('session.updated', { sessionID: 'ses_1' });
+  session.busy = false;
+  app.emit('session.updated', { sessionID: 'ses_1' });
+  app.emit('session.updated', {});
+
+  expect(app.pill().show({ sessionId: 'ses_1', directory: '/repo' })).toBeDefined();
+});
+
+test('an expired notice delivers on the clock and leaves the panel', async () => {
+  const app = harness();
+
+  // The step started 4.5 minutes ago on the default 5-minute TTL, so the
+  // notice is inside its 60-second delivery window right now; the first
+  // clock tick delivers it.
+  const started = Date.now() - 270_000;
+
+  app.messages.length = 0;
+  app.messages.push(assistantMessage({ time: { created: started, completed: started + 1 } }));
+  app.emit('message.updated', { sessionID: 'ses_1' });
+  await app.flush();
+
+  const render = () =>
+    app
+      .panel()
+      .render(
+        { Memo: (_key: string, _version: unknown, build: () => UiNode) => build() },
+        { sessionId: 'ses_1' },
+      );
+
+  expect(
+    findAll(render(), 'text')
+      .map(({ content }) => content)
+      .some((text) => typeof text === 'string' && text.includes('Estimated prompt cache expiry')),
+  ).toBe(true);
+
+  app.runDelayed();
+
+  expect(app.toasts.map(({ title }) => title)).toContain('Prompt cache may expire soon');
+  expect(app.notifications.map(({ title }) => title)).toContain('Prompt cache may expire soon');
+  expect(
+    findAll(render(), 'text')
+      .map(({ content }) => content)
+      .some((text) => typeof text === 'string' && text.includes('Estimated prompt cache expiry')),
+  ).toBe(false);
+});
+
+test('a cache miss explains through the server and tips the cause', async () => {
+  // The step rewrote most of the context and read none of the previous
+  // cache, so the coach flags an unexpected miss and asks the server.
+  const app = harness({ minCost: 0.01 });
+
+  // The harness serves the page newest-first, so the current step goes first.
+  app.messages.length = 0;
+  app.messages.push(
+    assistantMessage({
+      id: 'a1',
+      tokens: { input: 10_000, output: 1_000, reasoning: 0, cache: { read: 0, write: 60_000 } },
+      time: { created: 5, completed: 6 },
+    }),
+    assistantMessage({ id: 'a0', time: { created: 1, completed: 2 } }),
+  );
+  app.emit('message.updated', { sessionID: 'ses_1' });
+  await app.flush();
+
+  expect(app.rpcCalls.map(({ method }) => method)).toContain('diagnose');
+  expect(app.toasts.map(({ title }) => title)).toContain('Cache miss');
+});
+
+test('a failed or empty diagnosis stays quiet', async () => {
+  const missMessages = () => [
+    assistantMessage({
+      id: 'a1',
+      tokens: { input: 10_000, output: 1_000, reasoning: 0, cache: { read: 0, write: 60_000 } },
+      time: { created: 5, completed: 6 },
+    }),
+    assistantMessage({ id: 'a0', time: { created: 1, completed: 2 } }),
+  ];
+
+  const failed = harness({ minCost: 0.01 }, () => ({ ok: false }));
+
+  failed.messages.length = 0;
+  failed.messages.push(...missMessages());
+  failed.emit('message.updated', { sessionID: 'ses_1' });
+  await failed.flush();
+
+  expect(failed.rpcCalls.map(({ method }) => method)).toContain('diagnose');
+  expect(failed.toasts.map(({ title }) => title)).not.toContain('Cache miss');
+
+  const empty = harness({ minCost: 0.01 }, () => ({ ok: true, json: {} }));
+
+  empty.messages.length = 0;
+  empty.messages.push(...missMessages());
+  empty.emit('message.updated', { sessionID: 'ses_1' });
+  await empty.flush();
+
+  expect(empty.toasts.map(({ title }) => title)).not.toContain('Cache miss');
+
+  const throwing = harness({ minCost: 0.01 }, () => {
+    throw new Error('no diagnose method');
+  });
+
+  throwing.messages.length = 0;
+  throwing.messages.push(...missMessages());
+  throwing.emit('message.updated', { sessionID: 'ses_1' });
+  await throwing.flush();
+
+  expect(throwing.toasts).toHaveLength(0);
+});
+
+test('the panel lists its instance only while open', () => {
+  const app = harness();
+
+  expect(app.panel().list('ses_1', ['details'])).toEqual([
+    { instance: 'details', title: 'Prompt cache' },
+  ]);
+  expect(app.panel().list('ses_1', [])).toEqual([]);
+});
+
+test('the panel offers the configured compaction model', async () => {
+  const app = harness({ compactionModel: 'google/compact' });
+
+  app.pill().show({ sessionId: 'ses_1', directory: '/repo' });
+  await app.flush();
+
+  const tree = app
+    .panel()
+    .render(
+      { Memo: (_key: string, _version: unknown, build: () => UiNode) => build() },
+      { sessionId: 'ses_1' },
+    );
+
+  expect(
+    findAll(tree, 'text')
+      .map(({ content }) => content)
+      .some((text) => typeof text === 'string' && text.startsWith('Compacting on Compact Model')),
+  ).toBe(true);
+});
+
+test('a model switch stays quiet without a session or a model', async () => {
+  const app = harness();
+
+  app.pill().show({ sessionId: 'ses_1', directory: '/repo' });
+  await app.flush();
+
+  app.route(undefined);
+  app.select({ providerId: 'google', modelId: 'compact' });
+  await app.flush();
+
+  expect(app.toasts).toHaveLength(0);
+
+  app.route(app.sessions.get('ses_1'));
+  app.select(undefined);
+  await app.flush();
+
+  expect(app.toasts).toHaveLength(0);
 });

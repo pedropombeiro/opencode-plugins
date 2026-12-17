@@ -6,6 +6,7 @@ import {
   mapModels,
   mapProviders,
   mapSession,
+  pillLabel,
 } from './gui-views.ts';
 
 test('mapSession maps a host snapshot to the SessionInfo shape the coach reads', () => {
@@ -142,6 +143,15 @@ test('createCoachData wires message reads and the config client', async () => {
 
   await client.config.get({ location: { directory: '/repo' } });
   expect(configCalls).toEqual(['/repo']);
+
+  // The config client keeps the full shape; the coach uses neither stub.
+  expect(await client.config.shells()).toEqual([]);
+  await client.config.update();
+});
+
+test('pillLabel strips the indicator glyph the host draws separately', () => {
+  expect(pillLabel('● cache warm')).toBe('cache warm');
+  expect(pillLabel('plain text')).toBe('plain text');
 });
 
 test('createDesktopCoach builds a working coach over the adapter', async () => {

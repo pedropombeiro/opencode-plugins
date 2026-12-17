@@ -73,10 +73,21 @@ const uiModule = {
   text: (content: unknown, props: UiProps = {}): UiNode => ({ kind: 'text', props, content }),
   each: (
     items: UiOption[],
-    _key: unknown,
-    _version: unknown,
+    key: unknown,
+    version: unknown,
     build: (item: UiOption) => UiNode,
-  ): UiNode[] => items.map((item) => build(item)),
+  ): UiNode[] =>
+    items.map((item) => {
+      // The host calls the key and version accessors per item for memoization.
+      const keyOf = typeof key === 'function' ? (key as (item: UiOption) => unknown) : () => key;
+      const versionOf =
+        typeof version === 'function' ? (version as (item: UiOption) => unknown) : () => version;
+
+      keyOf(item);
+      versionOf(item);
+
+      return build(item);
+    }),
 };
 
 function signal(): FakeSignal {

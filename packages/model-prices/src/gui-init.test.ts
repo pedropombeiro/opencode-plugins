@@ -97,9 +97,11 @@ function harness() {
   pending = [];
   const toasts: ToastRecord[] = [];
   const rpcCalls: string[] = [];
+  const requests: string[] = [];
   const pickerChanged = signal();
   const sessionChanged = signal();
   const routedChanged = signal();
+  const modelsChanged = signal();
   let command: CommandSpec | undefined;
   let dispose: (() => void) | undefined;
   let routed: { id: string } | undefined = { id: 'ses_1' };
@@ -127,6 +129,7 @@ function harness() {
             },
             RequestAsync: async (_method: string, path: string) => {
               expect(path).toBe('/api/model');
+              requests.push(path);
 
               return { ok: true, json: catalogResponse };
             },
@@ -140,7 +143,7 @@ function harness() {
         case 'Composer':
           return { Model: () => model, PickerChanged: pickerChanged };
         case 'Models':
-          return { Changed: signal() };
+          return { Changed: modelsChanged };
         case 'Toast':
           return { Show: (toast: ToastRecord) => toasts.push(toast) };
         default:
@@ -169,8 +172,10 @@ function harness() {
   return {
     toasts,
     rpcCalls,
+    requests,
     flush,
     command: () => command!,
+    modelsChanged: () => modelsChanged.fire(undefined),
     select: (next: SelectedModel | undefined) => {
       model = next;
       pickerChanged.fire(undefined);
@@ -298,4 +303,39 @@ test('stops reacting after disposal', async () => {
   await app.flush();
 
   expect(app.toasts).toHaveLength(0);
+});
+
+test('a session without a model clears the baseline instead of toasting', async () => {
+  const app = harness();
+
+  await app.flush();
+  app.select(undefined);
+  await app.flush();
+
+  expect(app.toasts).toHaveLength(0);
+
+  // The baseline is gone, so the next selection only re-baselines; with the
+  // old baseline kept, this switch would toast.
+  app.select({ providerId: 'gitlab', modelId: 'duo-chat-gpt-6-2-astra' });
+  await app.flush();
+  expect(app.toasts).toHaveLength(0);
+});
+
+test('a host catalog change drops the cached catalog', async () => {
+  const app = harness();
+
+  await app.flush();
+  app.command().run();
+  await app.flush();
+
+  const loaded = app.requests.filter((path) => path === '/api/model').length;
+
+  expect(loaded).toBe(1);
+
+  app.modelsChanged();
+  app.command().run();
+  await app.flush();
+
+  // The cached catalog was dropped, so the command fetches it again.
+  expect(app.requests.filter((path) => path === '/api/model')).toHaveLength(2);
 });
