@@ -336,10 +336,10 @@ describe('PR/MR status lifecycle', () => {
     await app.cleanup();
   });
 
-  test('registers forge-detach and forge-prune and updates session targets without a model call', async () => {
+  test('registers forge-detach and forge-retire and updates session targets without a model call', async () => {
     const off = await harness();
 
-    expect(off.commandNames()).toEqual(['forge-detach', 'forge-prune']);
+    expect(off.commandNames()).toEqual(['forge-detach', 'forge-retire']);
     const first = 'https://gitlab.com/group/project/-/merge_requests/1';
     const second = 'https://gitlab.com/group/project/-/merge_requests/2';
 
@@ -349,7 +349,7 @@ describe('PR/MR status lifecycle', () => {
     expect(off.entries()['forgekeeper-session-target']).not.toContain(first);
     expect(await off.runCommand('forge-detach')).toEqual([]);
     expect(off.entries()['forgekeeper-session-target']).toBe('Current session target: none.');
-    await expect(off.runCommand('forge-prune')).rejects.toThrow('forge access');
+    await expect(off.runCommand('forge-retire')).rejects.toThrow('forge access');
     await off.cleanup();
 
     const forge = new StatusForge('github');
@@ -361,12 +361,12 @@ describe('PR/MR status lifecycle', () => {
     const app = await harness({ status: forge, pluginOptions: quiet });
 
     try {
-      expect(app.commandNames()).toEqual(['forge-detach', 'forge-prune']);
+      expect(app.commandNames()).toEqual(['forge-detach', 'forge-retire']);
       await app.set({ targets: [ghIssue, ghPr] });
-      await expect(app.runCommand('forge-prune', ghIssue)).rejects.toThrow(
-        '/forge-prune takes no arguments.',
+      await expect(app.runCommand('forge-retire', ghIssue)).rejects.toThrow(
+        '/forge-retire takes no arguments.',
       );
-      expect(await app.runCommand('forge-prune')).toEqual([]);
+      expect(await app.runCommand('forge-retire')).toEqual([]);
       expect(await app.target('one')).toMatchObject({ url: ghPr });
       expect(app.sessions.get('one')?.title).toBe('[○ #11, ✓ #10] Review changes');
       expect(app.notices()).toContainEqual({

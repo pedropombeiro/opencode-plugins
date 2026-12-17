@@ -42,7 +42,7 @@ For example, a session working on issue `#12` and MR `!45` gets a title prefix s
 for a larger set. Your own title text is preserved.
 
 Run `/forge-detach` to clear all explicit targets without a model call. To remove only specific
-targets, pass their full URLs separated by spaces. Run `/forge-prune` to check the session's
+targets, pass their full URLs separated by spaces. Run `/forge-retire` to check the session's
 active targets and retire merged PRs/MRs or closed issues without a model call. Both commands
 run on the server, so they also work in the OpenCode web and mobile apps. Removing the last
 target clears the Forgekeeper title prefix and PR/MR status. The agent can also clear all targets with
