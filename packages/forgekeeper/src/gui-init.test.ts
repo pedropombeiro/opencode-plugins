@@ -1230,6 +1230,36 @@ test('the status panel renders the full request card', async () => {
   expect(body).toContain('Last fetched');
 });
 
+test('the issue-only status panel links its URLs and shows the fetch time once', async () => {
+  const issue = 'https://github.com/acme/app/issues/2539';
+  const app = harness({
+    statuses: {
+      ses_1: {
+        lookup: {
+          kind: 'none',
+          reason: 'The session target is not an MR',
+          issues: [{ url: issue, open: true }],
+        },
+        fetchedAt: 1_700_000_000_000,
+        loading: false,
+      },
+    },
+  });
+
+  await app.flush();
+
+  const tree = app.renderPanel('status');
+  const body = texts(tree).join(' ');
+
+  expect(body).toContain(`Issue open: ${issue}`);
+  expect(body.match(/Last fetched/g)).toHaveLength(1);
+
+  const link = findAll(tree, 'box').find((node) => typeof node.props.onPress === 'function');
+
+  (link?.props.onPress as (() => void) | undefined)?.();
+  expect(app.opened).toEqual([issue]);
+});
+
 test('a ready status panel offers cleanup and opens the dialog', async () => {
   const app = harness({
     routes: {
