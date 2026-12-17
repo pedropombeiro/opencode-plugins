@@ -14,6 +14,9 @@ import { parseReference, requestNoun } from './forges';
 import { isJobFailure, pipelineBatch } from './job-investigation';
 import { coversProject, type AutomationRule, type ReviewAutomationRule } from './options';
 import type { ExecutionClaim } from './review-claim';
+import type { ViewerRole } from './review-summary';
+
+export type { ViewerRole };
 
 export type AutomationState = 'queued' | 'running' | 'completed' | 'failed' | 'skipped';
 
@@ -33,6 +36,7 @@ export type Placement = 'session' | 'environment';
 export interface Validation {
   placement: Placement;
   rules: readonly AutomationRule[];
+  viewerRole?: ViewerRole;
 }
 
 // A turn in a linked session. The owning session keeps the target, the
@@ -79,6 +83,8 @@ export interface AutomationRecord extends AutomationStatus {
   promptText?: string;
   // Downstream projects whose GitLab CI data the investigation prompt contains.
   downstreamProjects?: string[];
+  // Signed-in user's relationship to the PR/MR under investigation.
+  viewerRole?: ViewerRole;
   reviewedThreads?: {
     head: string;
     entries: { id: string; anchor?: string; digest: string }[];
@@ -268,14 +274,16 @@ export function allowedModelsFor(
 }
 
 // What to do after switching models: act on a skipped batch, retry one
-// that failed before its turn started, or inspect a turn that started.
-export type ModelRemedy = 'act' | 'retry' | 'inspect';
+// that failed before its turn started, inspect a turn that started, or switch
+// before taking follow-up action after an investigation question.
+export type ModelRemedy = 'act' | 'retry' | 'inspect' | 'switch';
 
 const REMEDIES: Record<ModelRemedy, string> = {
   act: 'Switch models, then use Act on feedback.',
   retry: 'Switch models, then use Retry feedback work.',
   inspect:
     'The turn may have made changes. Inspect the session, switch models, then use Retry feedback work.',
+  switch: 'Switch to an allowed model before taking follow-up action.',
 };
 
 // Why the model may not act on feedback that `allowed` restricts, or

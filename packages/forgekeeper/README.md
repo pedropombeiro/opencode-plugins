@@ -172,7 +172,9 @@ feedback work** (Ctrl+T) retries one after you inspect it.
 
 A `job-failed` rule investigates failed jobs on matching projects instead. Once a pipeline's
 failures go quiet for four minutes, or the pipeline finishes, one turn reads the failed jobs'
-logs and reports each failure's cause and a recommended fix, without changing anything. It runs
+logs, reports each failure's cause and a recommended fix without making changes, and finishes
+with the `question` tool offering concrete next-step options tailored to the failures and your
+role on the PR/MR before taking any follow-up action. It runs
 on PRs/MRs you wrote or review, or that an account in the rule's `authors` wrote, with the
 checkout at the head commit the pipeline tested. See
 [Investigate failed jobs](https://github.com/pedropombeiro/opencode-plugins/blob/main/packages/forgekeeper/docs/reference.md#investigate-failed-jobs).

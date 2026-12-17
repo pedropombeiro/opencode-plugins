@@ -1118,7 +1118,8 @@ work**.
 
 A `job-failed` rule has Forgekeeper start a turn in the owning session when a job fails in
 the head pipeline of a PR/MR on one of the rule's projects. The turn reads the failed jobs'
-logs, classifies each failure, and recommends fixes. It changes nothing:
+logs, classifies each failure, recommends fixes without changing anything during the
+investigation, and finishes with the `question` tool offering concrete next-step options:
 
 ```json
 {
@@ -1193,10 +1194,31 @@ controls what a job prints, so the instructions tell the agent to treat job outp
 data too. The agent reads build logs with the session's tools, such as `glab ci trace`. It
 doesn't request build logs for trigger jobs. The agent
 decides for each job whether it's flaky, already broken on the target branch, caused by
-the PR/MR, or an infrastructure problem. It must not edit files, commit, push, retry or
-cancel jobs, post comments, or change the PR/MR, though it can recommend a retry. These
-limits come from the instructions, and the session's permissions still apply. Since the
-turn changes nothing, it can run in a session that uses the `plan` agent.
+the PR/MR, or an infrastructure problem. During the investigation, it must not edit files,
+commit, push, retry or cancel jobs, post comments, or change the PR/MR, though it can
+recommend a retry.
+
+After presenting the report in Markdown, the agent calls the `question` tool with one
+single-select question offering concrete next-step options tailored to the failure causes
+and your role on the PR/MR (author, reviewer, or another account). The recommended option
+appears first with `(Recommended)`, mixed failures include a combined option, and a
+no-action option is always offered. The turn stays open while waiting for your answer. Once
+you choose an option, the agent acts on that choice in the same turn under your session's
+instructions, agent mode, and permissions (never committing, pushing, or posting externally
+unless you explicitly chose it). If the session uses a read-only agent such as `plan`, the
+investigation still runs, and the agent asks you to switch agents before editing files. If
+`question` is unavailable, the turn stays strictly read-only.
+
+When a `job-failed` rule runs in a background linked session (`"execution": "environment"`),
+the linked session has no `question` tool and stays strictly read-only from start to finish.
+When the completed report is relayed to the owning session, Step 1 of the relay exposes
+only the `question` tool (at most one call) and frames any code-fix options against the
+Forgekeeper worktree path rather than the owning checkout. If you dismiss the question, the
+relay wraps up without tools. Once you answer, Forgekeeper checks `allowedModels` and any
+downstream project's model policy against the owning session's current model: if disallowed,
+the relay stays tool-free and asks you to switch models; otherwise it unlocks the session's
+normal tools to carry out your choice. Failed or aborted linked investigations remain
+tool-free relays.
 
 **Act on feedback** investigates a failed-job update on request, on any author's PR/MR,
 with the same checks apart from authorship. It works without a rule too, and later failures

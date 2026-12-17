@@ -15,9 +15,9 @@ import { pipelineRunning } from './forge';
 import { parseReference, parseUrl, requestNoun, traitsOf } from './forges';
 import {
   downstreamRef,
-  INVESTIGATION_INSTRUCTIONS,
   INVESTIGATION_QUIET_TIME,
   investigatesJobs,
+  investigationInstructions,
   investigationModels,
   isJobFailure,
   sameUpdate,
@@ -353,7 +353,7 @@ export function createAutomationHost(
     // An investigation changes nothing, so a read-only agent may run it.
     if (session.agent === 'plan' && !isJobFailure(item))
       throw new Ineligible('Switch the owning session to a coding agent before acting on feedback');
-    return { placement, rules };
+    return { placement, rules, ...(policy.viewerRole ? { viewerRole: policy.viewerRole } : {}) };
   }
 
   const validate = (item: FeedbackItem, automatic: boolean) =>
@@ -548,8 +548,27 @@ export function createAutomationHost(
         details,
       );
       const description = linkedNotifyDescription(phase, job, label, record.state);
+      const worktree =
+        record.execution.provider === 'local-worktree' &&
+        typeof record.execution.state.directory === 'string'
+          ? record.execution.state.directory
+          : undefined;
+      const relayOptions =
+        phase === 'ended' && job && record.state === 'completed'
+          ? {
+              investigation: {
+                url: record.item.url,
+                ...(record.viewerRole ? { viewerRole: record.viewerRole } : {}),
+                ...(worktree ? { worktree } : {}),
+                ...(record.models ? { models: record.models } : {}),
+                ...(record.downstreamProjects?.length
+                  ? { downstreamProjects: record.downstreamProjects }
+                  : {}),
+              },
+            }
+          : undefined;
 
-      await env.relay(record.item.sessionID, description, lines.join('\n\n'), true);
+      await env.relay(record.item.sessionID, description, lines.join('\n\n'), true, relayOptions);
     }
 
     if (phase === 'ended' && record.state === 'completed' && provider.archive) {
@@ -772,11 +791,16 @@ export function createAutomationHost(
     preparationFor: (sessionID: string) => storedPreparation(ctx, claims, sessionID),
 
     // The task instructions for the attempt's turn.
-    instructions: (record: AutomationRecord) => {
+    instructions: (record: AutomationRecord, options?: { interactive?: boolean }) => {
       let base = PREPARATION_INSTRUCTIONS;
 
-      if (isJobFailure(record.item)) base = INVESTIGATION_INSTRUCTIONS;
-      else if (isApproval(record.item)) base = APPROVAL_INSTRUCTIONS;
+      if (isJobFailure(record.item)) {
+        base = investigationInstructions({
+          linked: Boolean(record.execution),
+          interactive: options?.interactive ?? !record.execution,
+          viewerRole: record.viewerRole,
+        });
+      } else if (isApproval(record.item)) base = APPROVAL_INSTRUCTIONS;
       else if (isMergeBlocked(record.item)) base = UNBLOCK_INSTRUCTIONS;
       return record.execution ? `${base}\n${LINKED_INSTRUCTIONS}` : base;
     },

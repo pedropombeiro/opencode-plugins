@@ -126,10 +126,14 @@ describe('failed-job checks', () => {
   }
 
   test('automatic investigations cover your own PRs/MRs and ones you review', async () => {
-    for (const viewer of ['author', 'reviewer']) {
+    for (const [viewer, expectedRole] of [
+      ['author', 'author'],
+      ['reviewer', 'reviewer'],
+    ] as const) {
       const f = jobHost({ viewer });
+      const validated = await f.host.validate(failure, true);
 
-      await f.host.validate(failure, true);
+      expect(validated.viewerRole).toBe(expectedRole);
       f.close();
     }
 
@@ -138,14 +142,61 @@ describe('failed-job checks', () => {
     await expect(outsider.host.validate(failure, true)).rejects.toThrow(
       'You neither wrote nor review this MR',
     );
-    // A manual run works on any PR/MR.
-    await outsider.host.validate(failure, false);
+    // A manual run works on any PR/MR and still resolves the viewer role.
+    expect((await outsider.host.validate(failure, false)).viewerRole).toBe('other');
     outsider.close();
     // Review preparation still needs your own PR/MR.
     const reviewer = jobHost({ viewer: 'reviewer' });
 
     await expect(reviewer.host.validate(review, true)).rejects.toThrow('You did not write');
     reviewer.close();
+  });
+
+  test('manual investigation tolerates missing viewer lookup and builds role-tailored instructions', async () => {
+    const f = jobHost({ viewer: '' });
+
+    expect((await f.host.validate(failure, false)).viewerRole).toBeUndefined();
+    f.close();
+
+    const noAuthor = jobHost({ viewer: 'someone' });
+
+    noAuthor.request.authorID = '';
+    expect((await noAuthor.host.validate(failure, false)).viewerRole).toBeUndefined();
+    noAuthor.close();
+
+    const g = jobHost({ viewer: 'reviewer' });
+    const record: AutomationRecord = {
+      batch: 'role-instructions',
+      item: failure,
+      messageID: preparationMessageID('role-instructions', 1),
+      state: 'running',
+      attempt: 1,
+      at: 1,
+      viewerRole: 'reviewer',
+    };
+
+    expect(g.automation.instructions(record, { interactive: true })).toContain(
+      'call the question tool with one single-select question',
+    );
+    expect(g.automation.instructions(record, { interactive: true })).toContain(
+      'reviewing this PR/MR',
+    );
+    expect(g.automation.instructions(record, { interactive: false })).toContain(
+      'Keep this turn strictly read-only',
+    );
+    expect(
+      g.automation.instructions({
+        ...record,
+        execution: {
+          stage: 'submitting',
+          provider: 'local-worktree',
+          version: 1,
+          state: { directory: '/repo', sessionID: 'linked' },
+          prompt: 'Investigate failed jobs.',
+        },
+      }),
+    ).toContain('End your report with clear, concrete next-step options');
+    g.close();
   });
 
   describe('rule authors', () => {

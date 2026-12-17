@@ -19,6 +19,10 @@ import {
   addLinked,
   capMaxTokens,
   findingsText,
+  INVESTIGATION_RELAY_DISMISSED_SYSTEM,
+  investigationRelayFollowUpSystem,
+  investigationRelayModelRefusalSystem,
+  investigationRelaySystem,
   LIFECYCLE_SYSTEM,
   lifecycleText,
   LINKED_NOTE_TOOL,
@@ -29,6 +33,7 @@ import {
   MAX_LINKED_NOTES,
   MAX_TOTAL,
   messageTag,
+  QUESTION_TOOL,
   RELAY_SYSTEM,
   relayText,
   relayMaxTokens,
@@ -46,6 +51,7 @@ import {
   type LinkedResult,
   type LinkedState,
   type SummaryRequest,
+  type ViewerRole,
 } from './review-summary';
 import { compactedTurn, forgetTurn, pruneTurns, recordedTurn } from './turn-record';
 
@@ -104,6 +110,23 @@ export const summaryPrefix = (sessionID: string) =>
 const summaryKey = (sessionID: string, messageID: string) =>
   `${summaryPrefix(sessionID)}${messageID}`;
 
+export interface InvestigationRelayOptions {
+  url: string;
+  viewerRole?: ViewerRole;
+  worktree?: string;
+  models?: string[];
+  downstreamProjects?: string[];
+}
+
+export interface RelayOptions {
+  investigation?: InvestigationRelayOptions;
+}
+
+interface InvestigationRelayState extends InvestigationRelayOptions {
+  questionCalls: number;
+  questionAnswered: boolean;
+}
+
 interface SummaryRecord {
   sessionID: string;
   messageID: string;
@@ -112,6 +135,7 @@ interface SummaryRecord {
   request?: string;
   linked?: LinkedState;
   system?: 'lifecycle' | 'relay' | 'review-request';
+  investigation?: InvestigationRelayState;
 }
 
 export interface SummaryDependencies {
@@ -128,6 +152,10 @@ interface SummaryHost {
   scan: (prefix: string) => Promise<{ key: string; value: unknown }[]>;
   write: (task: () => Promise<void>) => void;
   report: (error: unknown) => void;
+  checkInvestigationModel?: (
+    investigation: Pick<InvestigationRelayOptions, 'url' | 'models' | 'downstreamProjects'>,
+    requested: string | undefined,
+  ) => string | undefined;
 }
 
 const receipt = (note: LinkedResult) => {
@@ -163,6 +191,8 @@ export function createSummaryDelivery(
   const now = deps.now ?? Date.now;
   const summaries = new Map<string, Set<string>>();
   const requesting = new Map<string, string | undefined>();
+  const refused = new Set<string>();
+  const inFlightQuestion = new Map<string, { messageID: string; callID: string }>();
   const queue = createKeyedQueue();
   const track = (sessionID: string, messageID: string) =>
     summaries.set(sessionID, (summaries.get(sessionID) ?? new Set()).add(messageID));
@@ -470,24 +500,38 @@ export function createSummaryDelivery(
 
   // Starts a tool-free turn in which the model shows the developer a report,
   // such as a command's answer. Only the turn's request holds the report, so
-  // it stays out of the session's history, like a summary's findings.
+  // it stays out of the session's history, like a summary's findings. Completed
+  // linked-investigation relays offer only `question` on Step 1 and unlock
+  // normal session tools once the user answers, subject to model policy.
   async function relay(
     sessionID: string,
     title: string,
     report: string,
     resume = true,
+    options?: RelayOptions,
   ): Promise<void> {
     const hash = createHash('sha256')
       .update(`${sessionID} ${title} ${now()} ${Math.random()}`)
       .digest('hex');
     const messageID = `${SUMMARY_PREFIX}${hash}`;
+    const investigation: InvestigationRelayState | undefined = options?.investigation
+      ? {
+          ...options.investigation,
+          questionCalls: 0,
+          questionAnswered: false,
+        }
+      : undefined;
     const record: SummaryRecord = {
       sessionID,
       messageID,
       findings: relayText(report),
       at: now(),
       system: 'relay',
+      ...(investigation ? { investigation } : {}),
     };
+    const subtitle = investigation
+      ? 'Forgekeeper shows this investigation report and asks how you want to proceed.'
+      : 'Forgekeeper shows this report without tools.';
 
     await ctx.storage.set(summaryKey(sessionID, messageID), record as never);
     track(sessionID, messageID);
@@ -495,9 +539,7 @@ export function createSummaryDelivery(
     await ctx.session.synthetic({
       sessionID,
       id: messageID,
-      text: [title, 'Forgekeeper shows this report without tools.', messageTag(messageID)].join(
-        '\n\n',
-      ),
+      text: [title, subtitle, messageTag(messageID)].join('\n\n'),
       description: title,
       metadata: { forgekeeper: SUMMARY_KIND },
       delivery: 'queue',
@@ -505,12 +547,110 @@ export function createSummaryDelivery(
     });
   }
 
+  async function allowQuestion(sessionID: string, callID?: string): Promise<boolean> {
+    const messageID = requesting.get(sessionID);
+
+    if (!messageID) return false;
+
+    const key = summaryKey(sessionID, messageID);
+
+    return queue.run(key, async () => {
+      if (host.closing()) return false;
+
+      const current = await summaryTurn(sessionID);
+
+      if (
+        current === undefined ||
+        current === 'failed' ||
+        current.messageID !== messageID ||
+        !current.investigation ||
+        current.investigation.questionAnswered ||
+        current.investigation.questionCalls > 0
+      )
+        return false;
+
+      const updated: SummaryRecord = {
+        ...current,
+        investigation: {
+          ...current.investigation,
+          questionCalls: current.investigation.questionCalls + 1,
+        },
+      };
+
+      await ctx.storage.set(key, updated as never);
+      inFlightQuestion.set(sessionID, { messageID, callID: callID ?? '' });
+      return true;
+    });
+  }
+
+  async function questionPending(sessionID: string): Promise<boolean> {
+    const messageID = requesting.get(sessionID);
+
+    if (!messageID) return false;
+
+    const inFlight = inFlightQuestion.get(sessionID);
+
+    if (inFlight && inFlight.messageID === messageID) return true;
+
+    const current = await summaryTurn(sessionID);
+
+    return (
+      current !== undefined &&
+      current !== 'failed' &&
+      current.messageID === messageID &&
+      !!current.investigation &&
+      !current.investigation.questionAnswered &&
+      current.investigation.questionCalls === 0
+    );
+  }
+
+  async function finishQuestion(
+    sessionID: string,
+    callID: string | undefined,
+    completed: boolean,
+  ): Promise<void> {
+    const inFlight = inFlightQuestion.get(sessionID);
+    const messageID = inFlight?.messageID ?? requesting.get(sessionID);
+
+    if (!messageID) return;
+
+    if (inFlight && (!callID || inFlight.callID === callID)) {
+      inFlightQuestion.delete(sessionID);
+    }
+
+    if (!completed) return;
+
+    const key = summaryKey(sessionID, messageID);
+
+    await queue.run(key, async () => {
+      if (host.closing()) return;
+
+      const current = await readRecord(sessionID, messageID);
+
+      if (!current?.investigation || current.investigation.questionAnswered) return;
+
+      const updated: SummaryRecord = {
+        ...current,
+        investigation: {
+          ...current.investigation,
+          questionAnswered: true,
+        },
+      };
+
+      await ctx.storage.set(key, updated as never);
+    });
+  }
+
   return {
     deliver,
     relay,
     fetchLinked,
+    allowQuestion,
+    questionPending,
+    finishQuestion,
     async prepare(event: SummaryRequest): Promise<boolean> {
       requesting.delete(event.sessionID);
+      refused.delete(event.sessionID);
       const tagged = taggedInput(event.messages);
       let record = await summaryTurn(event.sessionID);
 
@@ -521,6 +661,66 @@ export function createSummaryDelivery(
 
       if (!record) {
         return false;
+      }
+
+      if (record !== 'failed' && record.investigation) {
+        const investigation = record.investigation;
+        const incomingMaxTokens = event.options.maxTokens;
+
+        if (investigation.questionAnswered) {
+          const requested = event.model ? `${event.model.providerID}/${event.model.id}` : undefined;
+          const refusal = host.checkInvestigationModel?.(investigation, requested);
+
+          if (refusal) {
+            restrictRequest(
+              event,
+              investigationRelayModelRefusalSystem(refusal),
+              'The user answered the follow-up question, but this session’s current model is not allowed to act on this investigation. Explain the model policy to the user.',
+              undefined,
+              record.messageID,
+            );
+            refused.add(event.sessionID);
+            requesting.set(event.sessionID, record.messageID);
+            return true;
+          }
+
+          event.system.push({
+            type: 'text',
+            text: investigationRelayFollowUpSystem({ worktree: investigation.worktree }),
+          });
+          return false;
+        }
+
+        if (investigation.questionCalls > 0) {
+          restrictRequest(
+            event,
+            INVESTIGATION_RELAY_DISMISSED_SYSTEM,
+            'The user dismissed the follow-up question. Briefly acknowledge that no action will be taken.',
+            undefined,
+            record.messageID,
+          );
+          requesting.set(event.sessionID, record.messageID);
+          return true;
+        }
+
+        const questionTool = event.tools?.[QUESTION_TOOL];
+        const system = questionTool
+          ? investigationRelaySystem({
+              viewerRole: investigation.viewerRole,
+              worktree: investigation.worktree,
+            })
+          : RELAY_SYSTEM;
+
+        restrictRequest(
+          event,
+          system,
+          record.findings,
+          questionTool ? { name: QUESTION_TOOL, value: questionTool } : undefined,
+          record.messageID,
+        );
+        event.options.maxTokens = capMaxTokens(relayMaxTokens(record.findings), incomingMaxTokens);
+        requesting.set(event.sessionID, record.messageID);
+        return true;
       }
 
       const linked =
@@ -561,7 +761,14 @@ export function createSummaryDelivery(
       return true;
     },
     async summarizing(sessionID: string): Promise<boolean> {
-      return requesting.has(sessionID) || (await summaryTurn(sessionID)) !== undefined;
+      if (requesting.has(sessionID) || refused.has(sessionID)) return true;
+
+      const current = await summaryTurn(sessionID);
+
+      if (!current) return false;
+      if (current === 'failed') return true;
+
+      return !current.investigation?.questionAnswered;
     },
     async prune() {
       const at = now();

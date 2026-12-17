@@ -8,6 +8,7 @@ import { statusOptions } from './options';
 import { passiveDigest } from './passive-digest';
 import {
   LINKED_NOTE_TOOL,
+  QUESTION_TOOL,
   restrictRequest,
   summarySystem,
   taggedInput,
@@ -1030,8 +1031,17 @@ export async function setupServer(
   await ctx.tool.hook('execute.before', async (event) => {
     if (watcher && event.tool === LINKED_NOTE_TOOL) return;
 
-    if (await summarizing(event.sessionID))
+    if (await summarizing(event.sessionID)) {
+      if (
+        watcher &&
+        event.tool === QUESTION_TOOL &&
+        (await watcher.allowSummaryQuestion(event.sessionID, event.id))
+      )
+        return;
+
       throw new Error('Tools are disabled while Forgekeeper summarizes review feedback.');
+    }
+
     if (watcher && (await watcher.approvalTurn(event.sessionID))) {
       if (!APPROVAL_TOOLS.has(event.tool))
         throw new Error(
@@ -1039,8 +1049,20 @@ export async function setupServer(
         );
     }
   });
+  await ctx.tool.hook('execute.after', async (event) => {
+    if (!watcher || event.tool !== QUESTION_TOOL) return;
+
+    await watcher.finishSummaryQuestion(event.sessionID, event.id, event.status === 'completed');
+  });
   await ctx.permission.hook('evaluate', async (event) => {
     if (await summarizing(event.sessionID)) {
+      if (
+        watcher &&
+        event.action === QUESTION_TOOL &&
+        (await watcher.summaryQuestionPending(event.sessionID))
+      )
+        return;
+
       event.effect = 'deny';
       event.message = 'Forgekeeper review summaries run without tools.';
       return;
