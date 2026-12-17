@@ -475,20 +475,27 @@ function setup(ctx) {
           const pill = entry ? statusPill(entry.snapshot, { external: openExternal }, forge) : undefined;
           const rows = pill?.rows ?? [];
 
+          // Rows without their own action, like the cleanup summary or a
+          // bare status word, open the status panel, where the request
+          // URLs are clickable.
+          const actionable = rows.map((row) =>
+            row.run
+              ? row
+              : { ...row, run: () => Layout.OpenPanel('status', { sessionId: props.sessionId }) },
+          );
+
           return ui.col(
             { gap: 6, px: 6, py: 2 },
-            rows.map((row) =>
+            actionable.map((row) =>
               ui.row(
-                row.run
-                  ? {
-                      gap: 8,
-                      align: 'center',
-                      cursor: 'pointer',
-                      hover: 'surface-hover',
-                      press: 'surface-press',
-                      onPress: row.run,
-                    }
-                  : { gap: 8, align: 'center' },
+                {
+                  gap: 8,
+                  align: 'center',
+                  cursor: 'pointer',
+                  hover: 'surface-hover',
+                  press: 'surface-press',
+                  onPress: row.run,
+                },
                 [
                   ...(row.icon ? [ui.icon(row.icon, { tone: row.tone })] : []),
                   ui.text(row.label, { grow: 1, noWrap: true, truncate: true }),

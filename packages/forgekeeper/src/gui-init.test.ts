@@ -689,6 +689,32 @@ test('renders the pill rows as a host menu whose press opens the URL', async () 
   expect(app.opened).toEqual([MR_URL]);
 });
 
+test('menu rows without an action open the status panel', async () => {
+  const app = harness({
+    statuses: {
+      ses_1: {
+        lookup: {
+          kind: 'none',
+          reason: 'All session targets are merged',
+          cleanupReady: { kind: 'merged-requests', reason: 'All MRs merged' },
+        },
+        loading: false,
+      },
+    },
+  });
+
+  await app.flush();
+
+  const menu = app.renderMenu();
+
+  const row = menu?.children[0];
+
+  expect(row?.kind).toBe('row');
+  expect(row?.children[0]?.content).toBe('All MRs merged');
+  (row?.props.onPress as (() => void) | undefined)?.();
+  expect(app.panelsOpened).toEqual([{ panelId: 'status', options: { sessionId: 'ses_1' } }]);
+});
+
 test('renews the lease on the heartbeat', async () => {
   const app = harness();
 
