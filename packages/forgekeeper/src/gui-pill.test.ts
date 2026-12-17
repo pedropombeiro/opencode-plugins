@@ -217,7 +217,9 @@ describe('Desktop status pill', () => {
 
     expect(issuePill?.label).toBe('✓ Tracked issue closed');
     expect(issuePill?.tone).toBe('success');
-    expect(issuePill?.rows).toEqual([]);
+    // The cleanup-ready pill has no segments; the menu falls back to a
+    // display-only row so it never opens blank.
+    expect(issuePill?.rows).toEqual([{ id: 'ready', label: 'Tracked issue closed' }]);
 
     // Production snapshots carry the retired issue in lookup.issues; the
     // pill must still reach the cleanup state instead of rendering the
@@ -272,6 +274,34 @@ describe('Desktop status pill', () => {
 
     expect(retiredMrPill?.label).toBe('✓ MR merged');
     expect(retiredMrPill?.tone).toBe('success');
+  });
+
+  test('lists multiple explicit targets with their titles', () => {
+    const { actions, calls } = harness();
+    const pill = statusPill(
+      snapshot([
+        mr(),
+        mr({
+          iid: '4282',
+          title: 'Fix other things',
+          url: 'https://gitlab.com/group/project/-/merge_requests/4282',
+        }),
+      ]),
+      actions,
+    )!;
+
+    expect(pill?.rows.map((row) => row.label)).toEqual([
+      '!4281 · Add things',
+      '!4282 · Fix other things',
+    ]);
+
+    pill.rows[0]?.run?.();
+    pill.rows[1]?.run?.();
+
+    expect(calls).toEqual([
+      'https://gitlab.com/group/project/-/merge_requests/4281',
+      'https://gitlab.com/group/project/-/merge_requests/4282',
+    ]);
   });
 
   test('adapts the pill title to GitHub, GitLab, and mixed forges', () => {

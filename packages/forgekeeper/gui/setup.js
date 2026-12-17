@@ -4,6 +4,7 @@
 // part watches the sessions this window shows, through the same RPC lease the
 // TUI uses, and pushes status changes. The view models bundle from
 // src/gui-pill.ts and src/gui-views.ts into gui/pill.js and gui/views.js.
+const ui = require('@opencode/ui');
 const { renderCleanup } = require('./cleanup.js');
 const { renderFeedback, renderStatus } = require('./panels.js');
 const { statusPill } = require('./pill.js');
@@ -461,6 +462,45 @@ function setup(ctx) {
 
       return view;
     },
+    // The native Desktop host opens the menu only through renderMenu; the
+    // view's rows alone do nothing there. The first argument is the view
+    // module, not the pill view, so the menu recomputes the rows from the
+    // session's snapshot, the way the status panel does.
+    renderMenu: (view, props) =>
+      view.Memo(
+        'status',
+        `${props.sessionId}:${changed.Version()}`,
+        () => {
+          const entry = snapshots.get(props.sessionId);
+          const pill = entry ? statusPill(entry.snapshot, { external: openExternal }, forge) : undefined;
+          const rows = pill?.rows ?? [];
+
+          return ui.col(
+            { gap: 6, px: 6, py: 2 },
+            rows.map((row) =>
+              ui.row(
+                row.run
+                  ? {
+                      gap: 8,
+                      align: 'center',
+                      cursor: 'pointer',
+                      hover: 'surface-hover',
+                      press: 'surface-press',
+                      onPress: row.run,
+                    }
+                  : { gap: 8, align: 'center' },
+                [
+                  ...(row.icon ? [ui.icon(row.icon, { tone: row.tone })] : []),
+                  ui.text(row.label, { grow: 1, noWrap: true, truncate: true }),
+                  ...(row.detail
+                    ? [ui.text(row.detail, { size: 12, color: 'text-weak', noWrap: true })]
+                    : []),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
   });
 
   const routedSession = (sessionId) => Sessions.Get(sessionId) ?? undefined;
