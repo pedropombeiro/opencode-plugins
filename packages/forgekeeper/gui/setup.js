@@ -614,6 +614,7 @@ function setup(ctx) {
   ctx.AddCommand({
     id: 'status',
     title: 'Show PR/MR status',
+    description: 'Refresh the session and show the status of its tracked requests',
     keywords: 'PR MR pull request merge request issue',
     group: 'Forge',
     slash: { name: 'forge-status' },
@@ -632,6 +633,7 @@ function setup(ctx) {
   ctx.AddCommand({
     id: 'feedback',
     title: 'Show pending review feedback',
+    description: 'Reload the review updates inbox and show its actions',
     group: 'Forge',
     slash: { name: 'forge-feedback' },
     enabled: () => Boolean(Sessions.Routed()),
@@ -648,6 +650,7 @@ function setup(ctx) {
   ctx.AddCommand({
     id: 'open',
     title: 'Open PR/MR in browser',
+    description: 'Open the tracked PR/MR in the browser, choosing between several',
     keywords: 'PR MR pull request merge request',
     group: 'Forge',
     slash: { name: 'forge-open' },
@@ -730,6 +733,7 @@ function setup(ctx) {
   ctx.AddCommand({
     id: 'cleanup',
     title: 'Clean up finished sessions',
+    description: 'Archive finished sessions and remove leftover Forgekeeper worktrees',
     group: 'Forge',
     slash: { name: 'forge-cleanup' },
     enabled: () => Boolean(Sessions.Routed()),
