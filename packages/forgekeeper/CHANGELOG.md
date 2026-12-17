@@ -1,5 +1,21 @@
 # Changelog
 
+## [7.0.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.16.0...opencode-forgekeeper-7.0.0) (2026-12-17)
+
+
+### ⚠ BREAKING CHANGES
+
+* **forgekeeper:** /forge-prune is now /forge-retire
+
+### Features
+
+* **forgekeeper:** port the desktop GUI to panels, commands, and dialogs ([#438](https://github.com/pedropombeiro/opencode-plugins/issues/438)) ([f1c41b3](https://github.com/pedropombeiro/opencode-plugins/commit/f1c41b3e5ba60f59152794aaa7a1a27d8c557a15))
+
+
+### Bug Fixes
+
+* **forgekeeper:** render the composer pill menu on native Desktop ([#443](https://github.com/pedropombeiro/opencode-plugins/issues/443)) ([8a1a866](https://github.com/pedropombeiro/opencode-plugins/commit/8a1a866e9a9b138e493430a3afb1543a249cd64f))
+
 ## [6.16.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.15.0...opencode-forgekeeper-6.16.0) (2026-12-17)
 
 
