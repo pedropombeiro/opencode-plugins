@@ -76,7 +76,9 @@ function renderCleanup(model, host) {
       list.push(groupLabel('Forgekeeper worktrees'));
       for (const item of model.worktrees) list.push(row(item, host));
     }
-    children.push(ui.col({ gap: 2, scrollY: true, h: 360 }, list));
+    children.push(
+      ui.col({ gap: 2, scrollY: true, grow: 1, shrink: true, minH: 0 }, list),
+    );
   }
 
   const footer = [
@@ -110,7 +112,7 @@ function renderCleanup(model, host) {
 
   children.push(ui.row({ w: 'full', gap: 8, justify: 'end' }, footer));
 
-  return ui.col({ gap: 10 }, children);
+  return ui.col({ w: 'full', h: 'full', gap: 10, pad: 12 }, children);
 }
 
 module.exports = { renderCleanup };
