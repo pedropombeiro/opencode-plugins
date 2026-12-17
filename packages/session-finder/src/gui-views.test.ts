@@ -1,20 +1,19 @@
 import { expect, test } from 'bun:test';
 import type { Result } from './db.ts';
-import { createDesktopSearch, isRpcUnavailable, type DesktopSearchState } from './gui-search.ts';
+import { createDesktopSearch, type DesktopSearchState } from './gui-views.ts';
 import type { SearchRequest } from './rpc.ts';
 
 function setup() {
   const states: DesktopSearchState[] = [];
   const calls: (SearchRequest & {
-    signal: AbortSignal;
     complete: (result: Result) => void;
     fail: (error: unknown) => void;
   })[] = [];
   const search = createDesktopSearch(
-    (request, signal) => {
+    (request) => {
       const { promise, resolve, reject } = Promise.withResolvers<Result>();
 
-      calls.push({ ...request, signal, complete: resolve, fail: reject });
+      calls.push({ ...request, complete: resolve, fail: reject });
       return promise;
     },
     (state) => states.push(state),
@@ -51,36 +50,34 @@ test('shows title matches while searching, then keeps them first in the full res
   const { search, states, calls } = setup();
   const pending = search.run(' term ');
 
-  await Promise.resolve();
-  expect(calls[0]).toMatchObject({ query: 'term', limit: 30 });
-  expect(calls[1]).toMatchObject({ query: 'term', limit: 30, titles: true });
-  calls[1].complete(result('title'));
+  expect(calls[0]).toMatchObject({ query: 'term', limit: 30, titles: true });
+  expect(calls[1]).toMatchObject({ query: 'term', limit: 30 });
+  calls[0].complete(result('title'));
   await Bun.sleep(0);
   expect(states.at(-1)).toMatchObject({ searching: true, titleCount: 1 });
   expect(states.at(-1)?.result?.sessions.map(({ id }) => id)).toEqual(['title']);
 
-  calls[0].complete(result('message', 'title'));
+  calls[1].complete(result('message', 'title'));
   await pending;
   expect(states.at(-1)).toMatchObject({ searching: false, titleCount: 1 });
   expect(states.at(-1)?.result?.sessions.map(({ id }) => id)).toEqual(['title', 'message']);
 });
 
-test('cancels both search requests and ignores late responses', async () => {
+test('a newer run supersedes an older one and ignores its late responses', async () => {
   const { search, states, calls } = setup();
   const stale = search.run('old');
-
-  await Promise.resolve();
   const fresh = search.run('new');
 
-  await Promise.resolve();
-  expect(calls.slice(0, 2).map(({ signal }) => signal.aborted)).toEqual([true, true]);
-  calls[1].complete(result('old title'));
-  calls[0].complete(result('old message'));
+  expect(calls).toHaveLength(4);
+
+  // The superseded run's responses arrive late and change nothing.
+  calls[0].complete(result('old title'));
+  calls[1].complete(result('old message'));
   await stale;
   expect(states.at(-1)).toEqual({ query: 'new', titleCount: 0, searching: true });
+  expect(states).toHaveLength(2);
 
   search.cancel();
-  expect(calls.slice(2).map(({ signal }) => signal.aborted)).toEqual([true, true]);
   calls[2].fail(new Error('aborted'));
   calls[3].complete(result('new title'));
   await fresh;
@@ -91,10 +88,9 @@ test('shows the RPC error without dropping available title matches', async () =>
   const { search, states, calls } = setup();
   const pending = search.run('term');
 
-  await Promise.resolve();
-  calls[1].complete(result('title'));
+  calls[0].complete(result('title'));
   await Bun.sleep(0);
-  calls[0].fail({ type: 'rpc.internal', message: 'Search database unavailable' });
+  calls[1].fail(new Error('Search database unavailable'));
   await pending;
   expect(states.at(-1)).toMatchObject({
     searching: false,
@@ -103,25 +99,20 @@ test('shows the RPC error without dropping available title matches', async () =>
   });
 });
 
-test('formats rpc.unavailable errors with a custom formatError callback', async () => {
-  expect(isRpcUnavailable({ type: 'rpc.unavailable', message: 'missing' })).toBe(true);
-  expect(isRpcUnavailable({ type: 'rpc.internal', message: 'boom' })).toBe(false);
-  expect(isRpcUnavailable(null)).toBe(false);
-
+test('formats failures with a custom formatError callback', async () => {
   const states: DesktopSearchState[] = [];
   const search = createDesktopSearch(
     async () => {
-      // eslint-disable-next-line @typescript-eslint/only-throw-error -- simulates OpenCode RPC failure object
-      throw { type: 'rpc.unavailable', message: 'RPC is unavailable: opencode-session-finder' };
+      throw new Error('RPC is unavailable');
     },
     (state) => states.push(state),
-    (error) => (isRpcUnavailable(error) ? 'Session search is not installed on nas.' : 'failed'),
+    () => 'Session search is not installed.',
   );
 
   await search.run('term');
   expect(states.at(-1)).toMatchObject({
     searching: false,
     titleCount: 0,
-    error: 'Session search is not installed on nas.',
+    error: 'Session search is not installed.',
   });
 });
