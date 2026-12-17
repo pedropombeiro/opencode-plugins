@@ -24,7 +24,7 @@ function panel(children) {
 
 // A quiet one-line notice, such as "Forgekeeper is not installed on NAS".
 function notice(message, tone) {
-  return ui.text(message, { color: tone ? toneColor(tone) : 'text-weak' });
+  return ui.text(message, { wrap: true, color: tone ? toneColor(tone) : 'text-weak' });
 }
 
 // An interactive line: the value opens a URL in the browser.
@@ -38,7 +38,11 @@ function link(content, url, onOpen) {
 // when the row carries a URL.
 function field(row, onOpen) {
   const color = toneColor(row.tone);
-  const value = ui.text(row.value, { weight: 'semibold', ...(color ? { color } : {}) });
+  const value = ui.text(row.value, {
+    weight: 'semibold',
+    wrap: true,
+    ...(color ? { color } : {}),
+  });
 
   return ui.row({ gap: 4, align: 'center' }, [
     ui.text(`${row.label}: `, { color: 'text-weak' }),

@@ -8,11 +8,17 @@ function row(view, host) {
   const busy = host.cleaningKey === view.key;
 
   return ui.row({ w: 'full', gap: 12, align: 'center' }, [
-    ui.col({ gap: 2, grow: 1, shrink: true }, [
+    ui.col({ gap: 2, grow: 1, shrink: true, minW: 0 }, [
       ui.box({ onPress: () => host.onOpenTab(view), cursor: 'pointer', shrink: true }, [
-        ui.text(view.title, { weight: 'medium', truncate: true }),
+        ui.text(view.title, { weight: 'medium', shrink: true, noWrap: true, truncate: true }),
       ]),
-      ui.text(view.meta, { size: 12, color: 'text-weak', truncate: true }),
+      ui.text(view.meta, {
+        size: 12,
+        color: 'text-weak',
+        shrink: true,
+        noWrap: true,
+        truncate: true,
+      }),
     ]),
     button(isWorktree ? 'Remove' : 'Clean up', {
       icon: isWorktree ? 'trash' : 'archive',
@@ -28,7 +34,7 @@ function row(view, host) {
 function renderCleanup(model, host) {
   const children = [
     ui.text(model.title, { weight: 'semibold' }),
-    ui.text(model.description, { size: 12, color: 'text-weak' }),
+    ui.text(model.description, { size: 12, color: 'text-weak', wrap: true }),
   ];
 
   if (model.error) children.push(notice(model.error, 'error'));
@@ -77,7 +83,7 @@ function renderCleanup(model, host) {
       for (const item of model.worktrees) list.push(row(item, host));
     }
     children.push(
-      ui.col({ gap: 2, scrollY: true, grow: 1, shrink: true, minH: 0 }, list),
+      ui.col({ gap: 2, scrollY: true, grow: 1, shrink: true, minW: 0, minH: 0 }, list),
     );
   }
 
@@ -112,7 +118,7 @@ function renderCleanup(model, host) {
 
   children.push(ui.row({ w: 'full', gap: 8, justify: 'end' }, footer));
 
-  return ui.col({ w: 'full', h: 'full', gap: 10, pad: 12 }, children);
+  return ui.col({ w: 'full', h: 'full', gap: 10, pad: 24 }, children);
 }
 
 module.exports = { renderCleanup };
