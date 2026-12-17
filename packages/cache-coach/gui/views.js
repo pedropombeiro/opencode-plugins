@@ -1501,7 +1501,7 @@ function mapMessages(body) {
   const data = body?.data;
   if (!Array.isArray(data))
     return [];
-  return [...data].reverse();
+  return data.slice().reverse();
 }
 function createCoachData(input) {
   return {
