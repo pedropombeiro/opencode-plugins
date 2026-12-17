@@ -41,7 +41,7 @@ var exports_gui_views = {};
 __export(exports_gui_views, {
   FALLBACK_RATES: () => FALLBACK_RATES,
   findModel: () => findModel,
-  flattenProviders: () => flattenProviders,
+  flattenModels: () => flattenModels,
   formatCostToast: () => formatCostToast,
   formatDuoCreditsToast: () => formatDuoCreditsToast,
   lookupDuoRate: () => lookupDuoRate
@@ -208,18 +208,18 @@ function formatDuoCreditsToast(name, rate, layout = "multiline") {
 }
 
 // packages/model-prices/src/gui-views.ts
-function flattenProviders(response) {
+function flattenModels(response) {
   const models = [];
-  for (const provider of response?.providers ?? []) {
-    for (const [key, model] of Object.entries(provider.models ?? {})) {
-      models.push({
-        providerID: provider.id,
-        modelID: model.id ?? key,
-        id: model.id,
-        name: model.name,
-        cost: model.cost ? [model.cost] : undefined
-      });
-    }
+  for (const model of response?.data ?? []) {
+    if (!model.providerID)
+      continue;
+    models.push({
+      providerID: model.providerID,
+      modelID: model.modelID ?? model.id,
+      id: model.id,
+      name: model.name,
+      cost: model.cost ? [model.cost] : undefined
+    });
   }
   return models;
 }

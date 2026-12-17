@@ -1,17 +1,17 @@
 import { expect, test } from 'bun:test';
-import { findModel, flattenProviders } from './gui-views.ts';
+import { findModel, flattenModels } from './gui-views.ts';
 
-test('flattenProviders maps the provider catalog to ModelLike entries', () => {
-  const models = flattenProviders({
-    providers: [
+test('flattenModels maps the model catalog to ModelLike entries', () => {
+  const models = flattenModels({
+    data: [
       {
-        id: 'google',
-        models: {
-          neon: { id: 'neon', name: 'Gemini Neon', cost: { input: 2, output: 10 } },
-          keyed: { name: 'Keyed Model' },
-        },
+        providerID: 'google',
+        id: 'neon',
+        name: 'Gemini Neon',
+        cost: { input: 2, output: 10 },
       },
-      { id: 'gitlab', models: {} },
+      { providerID: 'google', id: 'uncached', name: 'Uncached Model' },
+      { id: 'orphan', name: 'Orphan' },
     ],
   });
 
@@ -23,19 +23,19 @@ test('flattenProviders maps the provider catalog to ModelLike entries', () => {
     name: 'Gemini Neon',
     cost: [{ input: 2, output: 10 }],
   });
-  // Without a model id the catalog key stands in, and an absent cost stays
-  // undefined so findModel can report the missing pricing.
+  // An absent cost stays undefined so findModel can report the missing
+  // pricing, and an entry without a provider is skipped.
   expect(models[1]).toEqual({
     providerID: 'google',
-    modelID: 'keyed',
-    id: undefined,
-    name: 'Keyed Model',
+    modelID: 'uncached',
+    id: 'uncached',
+    name: 'Uncached Model',
     cost: undefined,
   });
-  expect(findModel(models, 'google', 'keyed')?.name).toBe('Keyed Model');
+  expect(findModel(models, 'google', 'uncached')?.name).toBe('Uncached Model');
   expect(findModel(models, 'gitlab', 'anything')).toBeUndefined();
 });
 
-test('flattenProviders tolerates a missing response', () => {
-  expect(flattenProviders(undefined)).toEqual([]);
+test('flattenModels tolerates a missing response', () => {
+  expect(flattenModels(undefined)).toEqual([]);
 });

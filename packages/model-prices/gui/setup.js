@@ -5,7 +5,7 @@
 const {
   FALLBACK_RATES,
   findModel,
-  flattenProviders,
+  flattenModels,
   formatCostToast,
   formatDuoCreditsToast,
   lookupDuoRate,
@@ -24,8 +24,8 @@ function setup(ctx) {
   let disposed = false;
   let duoRates = FALLBACK_RATES;
   let duoFresh = false;
-  // The provider catalog from GET /config/providers, loaded on first use and
-  // dropped when the host catalog changes.
+  // The model catalog from GET /api/model, loaded on first use and dropped
+  // when the host catalog changes.
   let catalog;
   // The routed session and composer model the switch watcher last saw.
   let lastSeen;
@@ -54,9 +54,9 @@ function setup(ctx) {
   task.spawn(() => loadDuoCredits('duoCredits'));
 
   async function loadCatalog() {
-    const res = await Server.RequestAsync('GET', '/config/providers');
+    const res = await Server.RequestAsync('GET', '/api/model');
 
-    if (res.ok) catalog = flattenProviders(res.json);
+    if (res.ok) catalog = flattenModels(res.json);
   }
 
   function showToast(toast) {

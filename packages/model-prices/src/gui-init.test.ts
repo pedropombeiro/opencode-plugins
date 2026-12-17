@@ -30,28 +30,19 @@ const TIERED = {
   ],
 };
 
-// The GET /config/providers shape the server SDK returns, flattened by
+// The GET /api/model shape the server SDK returns, flattened by
 // `gui-views.ts` into the catalog `pricing.ts` expects.
 const catalogResponse = {
-  providers: [
+  data: [
     {
-      id: 'google',
-      models: {
-        neon: {
-          id: 'neon',
-          name: 'Gemini Neon',
-          cost: { input: 2, output: 10, cache: { read: 0.1 } },
-        },
-        uncached: { id: 'uncached', name: 'Uncached Model' },
-      },
+      providerID: 'google',
+      id: 'neon',
+      name: 'Gemini Neon',
+      cost: { input: 2, output: 10, cache: { read: 0.1 } },
     },
-    {
-      id: 'gitlab',
-      models: {
-        'duo-chat-gpt-6-2-astra': { id: 'duo-chat-gpt-6-2-astra', name: 'GPT-6.2 Astra' },
-        'duo-chat-brand-new': { id: 'duo-chat-brand-new', name: 'Brand New Duo' },
-      },
-    },
+    { providerID: 'google', id: 'uncached', name: 'Uncached Model' },
+    { providerID: 'gitlab', id: 'duo-chat-gpt-6-2-astra', name: 'GPT-6.2 Astra' },
+    { providerID: 'gitlab', id: 'duo-chat-brand-new', name: 'Brand New Duo' },
   ],
 };
 
@@ -135,7 +126,7 @@ function harness() {
               return { ok: true, json: { output: snapshot(rates, fresh) } };
             },
             RequestAsync: async (_method: string, path: string) => {
-              expect(path).toBe('/config/providers');
+              expect(path).toBe('/api/model');
 
               return { ok: true, json: catalogResponse };
             },
