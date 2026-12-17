@@ -1,0 +1,6 @@
+# The version mirrors package.json; .mise/bundle.ts syncs it on every build.
+id = "model-prices"
+name = "Model Prices"
+version = "0.2.0"
+contract = "1.15"
+description = "Toast token pricing and GitLab Duo credits on model switches"
