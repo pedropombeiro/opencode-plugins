@@ -75,22 +75,17 @@ function renderStatus(model, host) {
   const children = [];
 
   children.push(
-    header(
-      model.title,
-      host.canAct
+    header(model.title, [
+      ...(model.ready
         ? [
-            ...(model.ready
-              ? [
-                  button('Clean up session', {
-                    icon: 'archive',
-                    onPress: () => host.onClean(host.sessionId),
-                  }),
-                ]
-              : []),
-            button('Refresh', { icon: 'refresh', onPress: () => host.onRefresh() }),
+            button('Clean up session', {
+              icon: 'archive',
+              onPress: () => host.onClean(host.sessionId),
+            }),
           ]
-        : [],
-    ),
+        : []),
+      button('Refresh', { icon: 'refresh', onPress: () => host.onRefresh() }),
+    ]),
   );
 
   if (model.ready)

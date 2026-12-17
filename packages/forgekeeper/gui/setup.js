@@ -121,7 +121,7 @@ function setup(ctx) {
 
     if (cached !== undefined) return cached;
 
-    void probe(server);
+    task.spawn(() => probe(server));
 
     return false;
   }
@@ -336,7 +336,7 @@ function setup(ctx) {
         return;
       }
       case 'feedbackChanged': {
-        if (inboxes.has(event.data.directory)) void loadInbox(event.data.directory).catch(() => {});
+        if (inboxes.has(event.data.directory)) task.spawn(() => loadInbox(event.data.directory));
 
         return;
       }
@@ -350,7 +350,8 @@ function setup(ctx) {
 
         closeTabs(event.serverId, sessionIDs);
         if (archive)
-          for (const sessionID of sessionIDs) void archiveSession(event.serverId, sessionID);
+          for (const sessionID of sessionIDs)
+            task.spawn(() => archiveSession(event.serverId, sessionID));
 
         return;
       }
@@ -486,7 +487,7 @@ function setup(ctx) {
         sessionId: props.sessionId,
         canAct: isSupported(server) && enabled,
         onOpen: openExternal,
-        onRefresh: () => session && void refreshSession(session),
+        onRefresh: () => session && task.spawn(() => refreshSession(session)),
         onClean: (sessionId) => openCleanup({ server, directory: props.directory, sessionId }),
       },
       model: statusView(snapshot, items, forge),
@@ -562,8 +563,6 @@ function setup(ctx) {
             return inboxAction('actOnFeedback', { id, retry: true });
           case 'acknowledge':
             return inboxAction('acknowledgeFeedback', { id });
-          default:
-            return undefined;
         }
       },
     };
@@ -590,7 +589,11 @@ function setup(ctx) {
         'feedback',
         `${props.sessionId}:${inboxChanged.Version()}:${changed.Version()}`,
         () => {
-          const model = feedbackView(inboxes.get(props.directory), props.sessionId);
+          const model = feedbackView(
+            inboxes.get(props.directory),
+            props.sessionId,
+            inboxErrors.get(props.directory),
+          );
 
           return renderFeedback(model, feedbackPanelHost(props));
         },
@@ -786,7 +789,7 @@ function setup(ctx) {
     cleanup.progress = undefined;
     cleanup.confirmKey = undefined;
     Dialog.Open('cleanup', { server: resolved.server, directory: resolved.directory });
-    void loadScan();
+    task.spawn(() => loadScan());
   }
 
   const nextScanID = () => `gui-cleanup-${Date.now()}-${++cleanupScanSeq}`;
@@ -938,9 +941,11 @@ function setup(ctx) {
       return;
     }
 
-    void executeWorktreeCleanup(
-      removable.map((worktree) => worktree.directory),
-      keys ? keys[0] : 'all-worktrees',
+    task.spawn(() =>
+      executeWorktreeCleanup(
+        removable.map((worktree) => worktree.directory),
+        keys ? keys[0] : 'all-worktrees',
+      ),
     );
   }
 
@@ -1033,9 +1038,11 @@ function setup(ctx) {
                 ? worktrees.filter((worktree) => worktree.removable)
                 : worktrees.filter((worktree) => worktree.directory === cleanup.confirmKey);
 
-            void executeWorktreeCleanup(
-              removable.map((worktree) => worktree.directory),
-              cleanup.confirmKey === 'all-worktrees' ? 'all-worktrees' : cleanup.confirmKey,
+            task.spawn(() =>
+              executeWorktreeCleanup(
+                removable.map((worktree) => worktree.directory),
+                cleanup.confirmKey === 'all-worktrees' ? 'all-worktrees' : cleanup.confirmKey,
+              ),
             );
           },
           onCancelConfirm: () => {

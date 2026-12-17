@@ -69,6 +69,22 @@ const press = async (node: FakeNode) => {
   await (node.props.onPress as (() => unknown) | undefined)?.();
 };
 
+// Lets the untracked promise chains, such as inbox retries, run to completion.
+const settle = async () => {
+  for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve));
+};
+
+const pressRow = async (node: FakeNode | undefined, title: string) => {
+  const found = findAll(node, 'box').find((box) => {
+    const text = box.children[0] as FakeNode | undefined;
+
+    return box.props.cursor === 'pointer' && text?.content === title;
+  });
+
+  if (!found) throw new Error(`No tappable row titled ${title}.`);
+  await press(found);
+};
+
 interface PillSpec {
   id: string;
   show(props: { sessionId: string; directory: string }): PillView | undefined;
@@ -125,6 +141,7 @@ interface RpcResponse {
   error?: string;
 }
 
+const PROBE_ATTEMPTS = 6;
 const MR_URL = 'https://gitlab.com/group/project/-/merge_requests/4281';
 const ISSUE_URL = 'https://gitlab.com/group/project/-/issues/42';
 
@@ -249,6 +266,7 @@ interface HarnessOptions {
   inbox?: Record<string, unknown>;
   servers?: { key: string; name: string }[];
   sessions?: Record<string, FakeSession>;
+  requestError?: string;
   routes?: Record<
     string,
     | RpcResponse
@@ -267,6 +285,7 @@ function harness(options: HarnessOptions = {}) {
     inbox = { items: [], paused: false },
     servers = [{ key: 'local', name: 'This machine' }],
     sessions = { ses_1: { id: 'ses_1', directory: '/repo', serverId } },
+    requestError,
     routes = {},
   } = options;
 
@@ -289,6 +308,7 @@ function harness(options: HarnessOptions = {}) {
   const sessionChanged = signal();
   const serversChanged = signal();
   const serverEvents = signal();
+  let serverList = [...servers];
   let routed: FakeSession | undefined = sessions.ses_1 ?? {
     id: 'ses_1',
     directory: '/repo',
@@ -300,6 +320,7 @@ function harness(options: HarnessOptions = {}) {
   const panels = new Map<string, PanelSpec>();
   const commands = new Map<string, CommandSpec>();
   const tabs = [
+    { id: 'tab_0', kind: 'chat', server: routed.serverId },
     { id: 'tab_1', kind: 'session', server: routed.serverId, sessionId: 'ses_1' },
     { id: 'tab_2', kind: 'session', server: routed.serverId, sessionId: 'ses_9' },
   ];
@@ -367,6 +388,8 @@ function harness(options: HarnessOptions = {}) {
             ) => {
               requests.push({ method, path, body, options: requestOptions });
 
+              if (requestError) throw new Error(requestError);
+
               return { ok: true, status: 200, json: {} };
             },
             EncodeUri: (value: string) => value,
@@ -382,7 +405,7 @@ function harness(options: HarnessOptions = {}) {
         case 'Servers':
           return {
             List: () =>
-              servers.map((server) => ({
+              serverList.map((server) => ({
                 key: server.key,
                 name: server.name,
                 isLocal: server.key === 'local',
@@ -526,6 +549,10 @@ function harness(options: HarnessOptions = {}) {
     fireSessionChanged: (session: FakeSession) => sessionChanged.fire(session),
     fireServerEvent: (data: Record<string, unknown>, type = 'status') =>
       serverEvents.fire({ type: `rpc.opencode-forgekeeper.${type}`, data, serverId: 'local' }),
+    fireServersChanged: (next?: { key: string; name: string }[]) => {
+      if (next) serverList = next;
+      serversChanged.fire();
+    },
     runDelayed: async () => {
       const callbacks = delayed;
 
@@ -1082,4 +1109,1056 @@ test('probes a remote server that answers the watch RPC', async () => {
 
   expect(texts(node)).toContain('MR status');
   expect(watchCalls(app.calls).every((call) => call.options.server === 'nas')).toBe(true);
+});
+
+test('the status panel renders the full request card', async () => {
+  const app = harness({
+    statuses: {
+      ses_1: {
+        lookup: {
+          kind: 'found',
+          explicitTarget: true,
+          sessionTarget: 'https://gitlab.com/group/project/-/issues/42',
+          failed: [
+            { url: 'https://gitlab.com/group/project/-/merge_requests/4282', reason: '404' },
+          ],
+          repository: {
+            source: { host: 'gitlab.com', path: 'group/project' },
+            branch: 'feature',
+            sourceBranch: 'main',
+            head: 'other',
+            targets: [],
+          },
+          requests: [
+            mr({
+              awaitingReviewers: ['david'],
+              headSha: 'abc123',
+              targetProject: 'group/project',
+              targetBranch: 'main',
+              duoReviewState: 'REVIEW_STARTED',
+              missingRules: [1, 2, 3, 4].map((n) => ({
+                name: `Rule ${n}`,
+                required: 2,
+                eligibleReviewers: [],
+                eligible: [],
+              })),
+            }),
+          ],
+        },
+        error: { kind: 'request', message: 'timed out', at: 1_700_000_012_345 },
+        fetchedAt: 1_700_000_000_000,
+        loading: false,
+      },
+    },
+  });
+
+  await app.flush();
+
+  const body = texts(app.renderPanel('status')).join(' ');
+
+  expect(body).toContain('group/project');
+  expect(body).toContain('pushes to main');
+  expect(body).toContain('Session target:');
+  expect(body).toContain('https://gitlab.com/group/project/-/issues/42');
+  expect(body).toContain('Unavailable');
+  expect(body).toContain('Last refresh failed');
+  expect(body).toContain('timed out');
+  expect(body).toContain('Awaiting review:  @david');
+  expect(body).toContain('GitLab Duo review:  review started');
+  expect(body).toContain('Local HEAD differs from the head commit (unpushed or not fetched)');
+  expect(body).toContain('+2 more rules');
+  expect(body).toContain('Last fetched');
+});
+
+test('a ready status panel offers cleanup and opens the dialog', async () => {
+  const app = harness({
+    routes: {
+      cleanupCandidates: {
+        ok: true,
+        json: { output: { enabled: true, candidates: [candidate()], skippedErrors: 0 } },
+      },
+    },
+    statuses: {
+      ses_1: {
+        lookup: {
+          kind: 'found',
+          explicitTarget: true,
+          cleanupReady: { kind: 'merged-requests', reason: 'MR merged' },
+          requests: [mr({ state: 'merged' })],
+        },
+        loading: false,
+      },
+    },
+  });
+
+  await app.flush();
+
+  const node = app.renderPanel('status');
+  const body = texts(node);
+
+  expect(body).toContain('✓ MR merged — ready to archive with /forge-cleanup.');
+  await press(button(node, 'Clean up session'));
+  await app.flush();
+
+  expect(app.dialogsOpened).toEqual([
+    { id: 'cleanup', data: { server: 'local', directory: '/repo' } },
+  ]);
+});
+
+test('a found lookup without requests says no status is available', async () => {
+  const app = harness({
+    statuses: {
+      ses_1: { lookup: { kind: 'found', explicitTarget: true, requests: [] }, loading: false },
+    },
+  });
+
+  await app.flush();
+
+  expect(texts(app.renderPanel('status'))).toContain('No MR status available.');
+});
+
+test('the feedback panel says when the server lacks Forgekeeper', async () => {
+  const app = harness({
+    serverId: 'nas',
+    servers: [
+      { key: 'local', name: 'This machine' },
+      { key: 'nas', name: 'NAS' },
+    ],
+    sessions: { ses_1: { id: 'ses_1', directory: '/repo', serverId: 'nas' } },
+    routes: { watch: { ok: false, status: 404, text: 'rpc not found' } },
+  });
+
+  await app.flush();
+
+  expect(texts(app.renderPanel('feedback'))).toContain('Forgekeeper is not installed on NAS.');
+});
+
+test('acknowledging read items confirms and clears them', async () => {
+  const app = harness({
+    inbox: { items: [inboxItem({ read: true, id: 'fb_2' })], paused: false },
+  });
+
+  await app.flush();
+  app.confirmAnswers.push(true);
+
+  await press(button(app.renderPanel('feedback'), 'Acknowledge read (1)'));
+
+  const call = callsOf(app, 'acknowledgeFeedback').at(-1);
+
+  expect(call?.input).toEqual({ ids: ['fb_2'] });
+});
+
+test('summarize and acknowledge actions call their RPCs', async () => {
+  const app = harness({ inbox: { items: [inboxItem()], paused: false } });
+
+  await app.flush();
+
+  const node = app.renderPanel('feedback');
+
+  await press(button(node, 'Summarize in session'));
+  await press(button(node, 'Acknowledge'));
+
+  expect(callsOf(app, 'summarizeFeedback')).toHaveLength(1);
+  expect(callsOf(app, 'acknowledgeFeedback')).toHaveLength(1);
+});
+
+test('the feedback panel shows a repeated load failure', async () => {
+  const app = harness({ routes: { feedback: { ok: false, status: 500, text: 'boom' } } });
+
+  await app.flush();
+  await settle();
+
+  expect(
+    texts(app.renderPanel('feedback')).some((line) =>
+      line.startsWith('Could not load review updates: boom'),
+    ),
+  ).toBe(true);
+});
+
+test('the status command explains when monitoring is off', async () => {
+  const app = harness({ enabled: false });
+
+  await app.flush();
+
+  await app.runCommand('status');
+
+  expect(app.toasts.at(-1)?.title).toContain('status is off in the plugin');
+  expect(app.panelsOpened).toEqual([]);
+});
+
+test('a failed refresh toasts the error', async () => {
+  const app = harness({ routes: { refresh: { ok: false, status: 500, text: 'boom' } } });
+
+  await app.flush();
+
+  await app.runCommand('status');
+
+  expect(app.toasts.at(-1)?.variant).toBe('error');
+});
+
+test('a failed inbox action toasts the error', async () => {
+  const app = harness({
+    routes: { markFeedbackRead: { ok: false, status: 500, text: 'boom' } },
+  });
+
+  await app.flush();
+
+  await press(button(app.renderPanel('feedback'), 'Mark all as read'));
+
+  expect(app.toasts.at(-1)?.variant).toBe('error');
+});
+
+test('ignores inbox changes for directories this window did not load', async () => {
+  const app = harness();
+
+  await app.flush();
+  app.calls.length = 0;
+
+  app.fireServerEvent({ directory: '/other' }, 'feedbackChanged');
+  await app.flush();
+
+  expect(callsOf(app, 'feedback')).toHaveLength(0);
+});
+
+test('ignores unknown server events', async () => {
+  const app = harness();
+
+  await app.flush();
+  app.calls.length = 0;
+  app.toasts.length = 0;
+
+  app.fireServerEvent({ sessionID: 'ses_1' }, 'somethingElse');
+  await app.flush();
+
+  expect(app.toasts).toHaveLength(0);
+});
+
+test('sessionsCleanedUp without the archive flag skips the client PATCH', async () => {
+  const app = harness();
+
+  await app.flush();
+
+  app.fireServerEvent({ sessionIDs: ['ses_1'] }, 'sessionsCleanedUp');
+  await app.flush();
+
+  expect(app.tabsClosed).toEqual(['tab_1']);
+  expect(app.requests).toHaveLength(0);
+});
+
+test('a failed client archive stays silent', async () => {
+  const app = harness({ requestError: 'locked' });
+
+  await app.flush();
+
+  app.fireServerEvent({ sessionIDs: ['ses_1'], archive: true }, 'sessionsCleanedUp');
+  await app.flush();
+
+  expect(app.tabsClosed).toEqual(['tab_1']);
+  expect(app.requests).toHaveLength(1);
+  expect(app.toasts).toHaveLength(0);
+});
+
+test('drops cached support for servers that went away', async () => {
+  const app = harness({
+    serverId: 'nas',
+    servers: [
+      { key: 'local', name: 'This machine' },
+      { key: 'nas', name: 'NAS' },
+    ],
+    sessions: { ses_1: { id: 'ses_1', directory: '/repo', serverId: 'nas' } },
+    routes: { watch: { ok: false, status: 404, text: 'rpc not found' } },
+  });
+
+  await app.flush();
+
+  expect(texts(app.renderPanel('status'))).toContain('Forgekeeper is not installed on NAS.');
+
+  app.fireServersChanged([{ key: 'local', name: 'This machine' }]);
+
+  expect(texts(app.renderPanel('status'))).not.toContain('Forgekeeper is not installed on NAS.');
+});
+
+test('falls back to a timestamp client ID without crypto', async () => {
+  const savedCrypto = globalThis.crypto;
+
+  Reflect.deleteProperty(globalThis, 'crypto');
+
+  try {
+    const app = harness();
+
+    await app.flush();
+
+    const [watch] = watchCalls(app.calls);
+
+    expect(watch.input.clientID).toMatch(/^[0-9]+-[0-9a-z]+$/);
+  } finally {
+    Object.defineProperty(globalThis, 'crypto', {
+      value: savedCrypto,
+      configurable: true,
+      writable: true,
+    });
+  }
+});
+
+test('re-watching the same session does not refetch', async () => {
+  const app = harness();
+
+  await app.flush();
+  app.calls.length = 0;
+
+  app.fireSessionChanged({ id: 'ses_1', directory: '/repo', serverId: 'local' });
+  await app.flush();
+
+  expect(watchCalls(app.calls)).toHaveLength(0);
+});
+
+test('probe retries then marks the server unsupported', async () => {
+  const app = harness({
+    serverId: 'nas',
+    servers: [
+      { key: 'local', name: 'This machine' },
+      { key: 'nas', name: 'NAS' },
+    ],
+    sessions: { ses_1: { id: 'ses_1', directory: '/repo', serverId: 'nas' } },
+    routes: { watch: { ok: false, status: 500, text: 'boom' } },
+  });
+
+  await app.flush();
+
+  const node = app.renderPanel('status');
+
+  expect(texts(node)).toContain('Forgekeeper is not installed on NAS.');
+  await app.flush();
+  expect(texts(app.renderPanel('status'))).toContain('Forgekeeper is not installed on NAS.');
+  expect(
+    watchCalls(app.calls).filter((call) => (call.input.keys as string[]).length === 0),
+  ).toHaveLength(PROBE_ATTEMPTS);
+});
+
+test('a successful probe enables the server', async () => {
+  const app = harness({
+    serverId: 'nas',
+    servers: [
+      { key: 'local', name: 'This machine' },
+      { key: 'nas', name: 'NAS' },
+    ],
+    sessions: { ses_1: { id: 'ses_1', directory: '/repo', serverId: 'nas' } },
+    routes: {
+      watch: (input) =>
+        (input.keys as string[] | undefined)?.length
+          ? { ok: false, status: 500, text: 'boom' }
+          : { ok: true, json: { output: {} } },
+    },
+  });
+
+  await app.flush();
+
+  expect(texts(app.renderPanel('status'))).toContain('Forgekeeper is not installed on NAS.');
+  await app.flush();
+
+  const node = app.renderPanel('status');
+
+  expect(texts(node)).not.toContain('Forgekeeper is not installed on NAS.');
+});
+
+test('a crashing probe marks the server unsupported', async () => {
+  const app = harness({
+    serverId: 'nas',
+    servers: [
+      { key: 'local', name: 'This machine' },
+      { key: 'nas', name: 'NAS' },
+    ],
+    sessions: { ses_1: { id: 'ses_1', directory: '/repo', serverId: 'nas' } },
+    routes: {
+      watch: (input) => {
+        if ((input.keys as string[] | undefined)?.length)
+          return { ok: false, status: 500, text: 'boom' };
+
+        throw new Error('down');
+      },
+    },
+  });
+
+  await app.flush();
+
+  expect(texts(app.renderPanel('status'))).toContain('Forgekeeper is not installed on NAS.');
+});
+
+test('the cleanup dialog reports skipped and multi-checkout scans', async () => {
+  const app = harness({
+    routes: {
+      cleanupCandidates: {
+        ok: true,
+        json: {
+          output: {
+            enabled: true,
+            skippedErrors: 2,
+            candidates: [
+              candidate({ directory: '/repo-a' }),
+              candidate({ directory: '/repo-b', sessionID: 'ses_10' }),
+            ],
+          },
+        },
+      },
+    },
+  });
+
+  await app.flush();
+  await app.runCommand('cleanup');
+  await app.flush();
+
+  const body = texts(app.renderDialog());
+
+  expect(body).toContain('Skipped 2 sessions whose target status could not be verified.');
+  expect(body).toContain('repo-a');
+  expect(body).toContain('repo-b');
+});
+
+test('the cleanup dialog shows its load error', async () => {
+  const app = harness({
+    routes: { cleanupCandidates: { ok: false, status: 500, text: 'boom' } },
+  });
+
+  await app.flush();
+  await app.runCommand('cleanup');
+  await app.flush();
+
+  expect(texts(app.renderDialog())).toContain('boom');
+});
+
+test('reports already-archived sessions', async () => {
+  const app = harness({
+    routes: {
+      cleanupCandidates: {
+        ok: true,
+        json: { output: { enabled: true, candidates: [candidate()], skippedErrors: 0 } },
+      },
+      cleanupSessions: {
+        ok: true,
+        json: { output: { archived: [], alreadyArchived: ['ses_9'], failed: [] } },
+      },
+    },
+  });
+
+  await app.flush();
+  await app.runCommand('cleanup');
+  await app.flush();
+
+  await press(button(app.renderDialog(), 'Clean up'));
+  await app.flush();
+
+  expect(app.toasts.some((toast) => String(toast.title).includes('already archived'))).toBe(true);
+  expect(app.requests).toHaveLength(0);
+  expect(app.dialogsClosed).toHaveLength(1);
+});
+
+test('cleans all candidates at once', async () => {
+  const app = harness({
+    routes: {
+      cleanupCandidates: {
+        ok: true,
+        json: {
+          output: {
+            enabled: true,
+            skippedErrors: 0,
+            candidates: [
+              candidate({ sessionID: 'ses_9' }),
+              candidate({ sessionID: 'ses_10', title: 'Second' }),
+            ],
+          },
+        },
+      },
+      cleanupSessions: {
+        ok: true,
+        json: { output: { archived: ['ses_9', 'ses_10'], alreadyArchived: [], failed: [] } },
+      },
+    },
+  });
+
+  await app.flush();
+  await app.runCommand('cleanup');
+  await app.flush();
+
+  await press(button(app.renderDialog(), 'Clean up all (2)'));
+  await app.flush();
+
+  const call = callsOf(app, 'cleanupSessions').at(-1);
+
+  expect(call?.input.sessionIDs).toEqual(['ses_9', 'ses_10']);
+  expect(app.toasts.some((toast) => String(toast.title).includes('Archived 2 sessions'))).toBe(
+    true,
+  );
+});
+
+test('a failed client archive leaves the session for the next run', async () => {
+  const app = harness({
+    requestError: 'locked',
+    routes: {
+      cleanupCandidates: {
+        ok: true,
+        json: { output: { enabled: true, candidates: [candidate()], skippedErrors: 0 } },
+      },
+      cleanupSessions: {
+        ok: true,
+        json: {
+          output: { archived: [], alreadyArchived: [], failed: [], needsClientArchive: ['ses_9'] },
+        },
+      },
+    },
+  });
+
+  await app.flush();
+  await app.runCommand('cleanup');
+  await app.flush();
+
+  await press(button(app.renderDialog(), 'Clean up'));
+  await app.flush();
+
+  expect(callsOf(app, 'cleanupSessions')).toHaveLength(1);
+  expect(app.toasts).toHaveLength(0);
+  expect(app.dialogsClosed).toHaveLength(0);
+});
+
+test('a failed cleanup toasts the error and keeps the dialog open', async () => {
+  const app = harness({
+    routes: {
+      cleanupCandidates: {
+        ok: true,
+        json: { output: { enabled: true, candidates: [candidate()], skippedErrors: 0 } },
+      },
+      cleanupSessions: { ok: false, status: 500, text: 'boom' },
+    },
+  });
+
+  await app.flush();
+  await app.runCommand('cleanup');
+  await app.flush();
+
+  await press(button(app.renderDialog(), 'Clean up'));
+  await app.flush();
+
+  expect(app.toasts.at(-1)?.variant).toBe('error');
+  expect(app.dialogsClosed).toHaveLength(0);
+});
+
+test('auto-safe worktrees remove without a confirmation', async () => {
+  const app = harness({
+    routes: {
+      cleanupCandidates: {
+        ok: true,
+        json: {
+          output: {
+            enabled: true,
+            skippedErrors: 0,
+            candidates: [],
+            worktrees: [worktree()],
+          },
+        },
+      },
+      cleanupWorktrees: {
+        ok: true,
+        json: {
+          output: {
+            removed: ['/repo/.forgekeeper/wt-1'],
+            archivedSessions: [],
+            needsClientArchive: ['ses_9'],
+            failed: [],
+          },
+        },
+      },
+    },
+  });
+
+  await app.flush();
+  await app.runCommand('cleanup');
+  await app.flush();
+
+  await press(button(app.renderDialog(), 'Remove'));
+  await app.flush();
+
+  expect(callsOf(app, 'cleanupWorktrees')).toHaveLength(1);
+  expect(app.requests).toHaveLength(1);
+  expect(app.tabsClosed).toEqual(['tab_2']);
+  expect(
+    app.toasts.some((toast) => String(toast.title).includes('Removed 1 Forgekeeper worktree')),
+  ).toBe(true);
+});
+
+test('a failed worktree removal toasts the error', async () => {
+  const app = harness({
+    routes: {
+      cleanupCandidates: {
+        ok: true,
+        json: {
+          output: {
+            enabled: true,
+            skippedErrors: 0,
+            candidates: [],
+            worktrees: [worktree()],
+          },
+        },
+      },
+      cleanupWorktrees: { ok: false, status: 500, text: 'boom' },
+    },
+  });
+
+  await app.flush();
+  await app.runCommand('cleanup');
+  await app.flush();
+
+  await press(button(app.renderDialog(), 'Remove'));
+  await app.flush();
+
+  expect(app.toasts.at(-1)?.variant).toBe('error');
+});
+
+test('worktree failures toast their reasons', async () => {
+  const app = harness({
+    routes: {
+      cleanupCandidates: {
+        ok: true,
+        json: {
+          output: {
+            enabled: true,
+            skippedErrors: 0,
+            candidates: [],
+            worktrees: [worktree()],
+          },
+        },
+      },
+      cleanupWorktrees: {
+        ok: true,
+        json: {
+          output: {
+            removed: [],
+            archivedSessions: [],
+            failed: [{ directory: '/repo/.forgekeeper/wt-1', reason: 'not a worktree' }],
+          },
+        },
+      },
+    },
+  });
+
+  await app.flush();
+  await app.runCommand('cleanup');
+  await app.flush();
+
+  await press(button(app.renderDialog(), 'Remove'));
+  await app.flush();
+
+  expect(app.toasts.at(-1)?.variant).toBe('error');
+  expect(app.toasts.at(-1)?.title).toContain('not a worktree');
+});
+
+test('a dialog row opens its session', async () => {
+  const app = harness({
+    routes: {
+      cleanupCandidates: {
+        ok: true,
+        json: { output: { enabled: true, candidates: [candidate()], skippedErrors: 0 } },
+      },
+    },
+  });
+
+  await app.flush();
+  await app.runCommand('cleanup');
+  await app.flush();
+
+  await pressRow(app.renderDialog(), 'Finished work');
+
+  expect(app.tabsOpened).toEqual([{ server: 'local', sessionId: 'ses_9', focus: true }]);
+});
+
+test('cancelling a worktree confirmation keeps the worktree', async () => {
+  const app = harness({
+    routes: {
+      cleanupCandidates: {
+        ok: true,
+        json: {
+          output: {
+            enabled: true,
+            skippedErrors: 0,
+            candidates: [],
+            worktrees: [worktree({ dirtyFiles: 2 })],
+          },
+        },
+      },
+    },
+  });
+
+  await app.flush();
+  await app.runCommand('cleanup');
+  await app.flush();
+
+  await press(button(app.renderDialog(), 'Remove'));
+
+  expect(callsOf(app, 'cleanupWorktrees')).toHaveLength(0);
+
+  await press(button(app.renderDialog(), 'Cancel'));
+
+  const stillOpen = findAll(app.renderDialog(), 'button').some(
+    (node) => node.props.text === 'Remove worktree',
+  );
+
+  expect(stillOpen).toBe(false);
+});
+
+test('removing all flagged worktrees confirms once', async () => {
+  const app = harness({
+    routes: {
+      cleanupCandidates: {
+        ok: true,
+        json: {
+          output: {
+            enabled: true,
+            skippedErrors: 0,
+            candidates: [],
+            worktrees: [
+              worktree({ dirtyFiles: 2 }),
+              worktree({ name: 'wt-2', directory: '/repo/.forgekeeper/wt-2', dirtyFiles: 1 }),
+            ],
+          },
+        },
+      },
+    },
+  });
+
+  await app.flush();
+  await app.runCommand('cleanup');
+  await app.flush();
+
+  await press(button(app.renderDialog(), 'Remove worktrees (2)'));
+
+  const node = app.renderDialog();
+  const body = texts(node);
+
+  expect(body.some((text) => text.includes('wt-1'))).toBe(true);
+  expect(body.some((text) => text.includes('wt-2'))).toBe(true);
+
+  await press(button(node, 'Remove 2 worktrees'));
+  await app.flush();
+
+  const call = callsOf(app, 'cleanupWorktrees').at(-1);
+
+  expect(call?.input.directories).toEqual(['/repo/.forgekeeper/wt-1', '/repo/.forgekeeper/wt-2']);
+});
+test('the status panel refresh button refreshes the session', async () => {
+  const app = harness();
+
+  await app.flush();
+  app.calls.length = 0;
+
+  await press(button(app.renderPanel('status'), 'Refresh'));
+  await app.flush();
+
+  expect(callsOf(app, 'refresh')).toHaveLength(1);
+});
+
+test('a repository that tracks its own branch shows only the branch', async () => {
+  const app = harness({
+    statuses: {
+      ses_1: {
+        lookup: {
+          kind: 'found',
+          explicitTarget: true,
+          repository: {
+            source: { host: 'gitlab.com', path: 'group/project' },
+            branch: 'feature',
+            sourceBranch: 'feature',
+            head: 'abc123',
+            targets: [],
+          },
+          requests: [mr()],
+        },
+        loading: false,
+      },
+    },
+  });
+
+  await app.flush();
+
+  const body = texts(app.renderPanel('status')).join(' ');
+
+  expect(body).toContain('Branch:  feature');
+  expect(body).not.toContain('pushes to');
+});
+
+test('acting on feedback sends no retry flag', async () => {
+  const app = harness({
+    inbox: { items: [inboxItem({ kind: 'ci-failed', canAct: true })], paused: false },
+  });
+
+  await app.flush();
+
+  const node = app.renderPanel('feedback');
+  const call = callsOf(app, 'actOnFeedback').at(-1);
+
+  expect(call).toBeUndefined();
+
+  await press(button(node, 'Act on feedback'));
+
+  expect(callsOf(app, 'actOnFeedback').at(-1)?.input).toEqual({ id: 'fb_1' });
+});
+
+test('cleanup falls back to the session a tab shows', async () => {
+  const app = harness({
+    routes: {
+      cleanupCandidates: {
+        ok: true,
+        json: { output: { enabled: true, candidates: [candidate()], skippedErrors: 0 } },
+      },
+    },
+  });
+
+  await app.flush();
+  app.fireRouted(undefined);
+
+  await app.runCommand('cleanup');
+  await app.flush();
+
+  expect(app.dialogsOpened).toEqual([
+    { id: 'cleanup', data: { server: 'local', directory: '/repo' } },
+  ]);
+});
+
+test('cleanup toasts when no session is routed', async () => {
+  const app = harness({ sessions: {} });
+
+  await app.flush();
+  app.fireRouted(undefined);
+
+  await app.runCommand('cleanup');
+
+  expect(app.toasts.at(-1)?.title).toContain('Open a project session');
+});
+
+test("cleanup toasts when the routed session's server lacks Forgekeeper", async () => {
+  const app = harness({
+    serverId: 'nas',
+    servers: [
+      { key: 'local', name: 'This machine' },
+      { key: 'nas', name: 'NAS' },
+    ],
+    sessions: { ses_1: { id: 'ses_1', directory: '/repo', serverId: 'nas' } },
+    routes: { watch: { ok: false, status: 404, text: 'rpc not found' } },
+  });
+
+  await app.flush();
+
+  await app.runCommand('cleanup');
+
+  expect(app.toasts.at(-1)?.title).toContain('Forgekeeper is not installed on NAS.');
+});
+
+test('failed session cleanup toasts the failures', async () => {
+  const app = harness({
+    routes: {
+      cleanupCandidates: {
+        ok: true,
+        json: { output: { enabled: true, candidates: [candidate()], skippedErrors: 0 } },
+      },
+      cleanupSessions: {
+        ok: true,
+        json: {
+          output: {
+            archived: [],
+            alreadyArchived: [],
+            failed: [{ sessionID: 'ses_9', reason: 'gone' }],
+          },
+        },
+      },
+    },
+  });
+
+  await app.flush();
+  await app.runCommand('cleanup');
+  await app.flush();
+
+  await press(button(app.renderDialog(), 'Clean up'));
+  await app.flush();
+
+  expect(app.toasts.at(-1)?.variant).toBe('error');
+  expect(app.toasts.at(-1)?.title).toContain('gone');
+});
+
+test('a failed worktree client archive stays silent', async () => {
+  const app = harness({
+    requestError: 'locked',
+    routes: {
+      cleanupCandidates: {
+        ok: true,
+        json: {
+          output: {
+            enabled: true,
+            skippedErrors: 0,
+            candidates: [],
+            worktrees: [worktree()],
+          },
+        },
+      },
+      cleanupWorktrees: {
+        ok: true,
+        json: {
+          output: {
+            removed: ['/repo/.forgekeeper/wt-1'],
+            archivedSessions: [],
+            needsClientArchive: ['ses_9'],
+            failed: [],
+          },
+        },
+      },
+    },
+  });
+
+  await app.flush();
+  await app.runCommand('cleanup');
+  await app.flush();
+
+  await press(button(app.renderDialog(), 'Remove'));
+  await app.flush();
+
+  expect(
+    app.toasts.some((toast) => String(toast.title).includes('Removed 1 Forgekeeper worktree')),
+  ).toBe(true);
+});
+
+test('pressing a request link opens the MR', async () => {
+  const app = harness();
+
+  await app.flush();
+
+  await pressRow(app.renderPanel('status'), '!4281 undefined');
+
+  expect(app.opened).toEqual([MR_URL]);
+});
+
+test('reports several already-archived sessions', async () => {
+  const app = harness({
+    routes: {
+      cleanupCandidates: {
+        ok: true,
+        json: {
+          output: {
+            enabled: true,
+            skippedErrors: 0,
+            candidates: [candidate(), candidate({ sessionID: 'ses_10', title: 'Second' })],
+          },
+        },
+      },
+      cleanupSessions: {
+        ok: true,
+        json: { output: { archived: [], alreadyArchived: ['ses_9', 'ses_10'], failed: [] } },
+      },
+    },
+  });
+
+  await app.flush();
+  await app.runCommand('cleanup');
+  await app.flush();
+
+  await press(button(app.renderDialog(), 'Clean up all (2)'));
+  await app.flush();
+
+  expect(
+    app.toasts.some((toast) => String(toast.title).includes('2 sessions were already archived')),
+  ).toBe(true);
+});
+
+test('removes several worktrees at once', async () => {
+  const app = harness({
+    routes: {
+      cleanupCandidates: {
+        ok: true,
+        json: {
+          output: {
+            enabled: true,
+            skippedErrors: 0,
+            candidates: [],
+            worktrees: [
+              worktree(),
+              worktree({ name: 'wt-2', directory: '/repo/.forgekeeper/wt-2' }),
+            ],
+          },
+        },
+      },
+      cleanupWorktrees: {
+        ok: true,
+        json: {
+          output: {
+            removed: ['/repo/.forgekeeper/wt-1', '/repo/.forgekeeper/wt-2'],
+            archivedSessions: [],
+            failed: [],
+          },
+        },
+      },
+    },
+  });
+
+  await app.flush();
+  await app.runCommand('cleanup');
+  await app.flush();
+
+  await press(button(app.renderDialog(), 'Remove worktrees (2)'));
+  await app.flush();
+
+  expect(
+    app.toasts.some((toast) => String(toast.title).includes('Removed 2 Forgekeeper worktrees')),
+  ).toBe(true);
+});
+
+test('the dialog refresh button rescans', async () => {
+  const app = harness({
+    routes: {
+      cleanupCandidates: {
+        ok: true,
+        json: { output: { enabled: true, candidates: [candidate()], skippedErrors: 0 } },
+      },
+    },
+  });
+
+  await app.flush();
+  await app.runCommand('cleanup');
+  await app.flush();
+
+  await press(button(app.renderDialog(), 'Refresh'));
+  await app.flush();
+
+  expect(callsOf(app, 'cleanupCandidates')).toHaveLength(2);
+});
+
+test('pressing an inbox link opens it', async () => {
+  const app = harness({
+    inbox: {
+      items: [inboxItem({ links: ['https://gitlab.com/group/project/-/commit/abc#note_1'] })],
+      paused: false,
+    },
+  });
+
+  await app.flush();
+
+  await pressRow(app.renderPanel('feedback'), 'Comment (#note_1)');
+
+  expect(app.opened).toContain('https://gitlab.com/group/project/-/commit/abc#note_1');
+});
+
+test('pressing a status field link opens it', async () => {
+  const app = harness({
+    statuses: {
+      ses_1: snapshotOf(
+        mr({
+          pipeline: {
+            status: 'SUCCESS',
+            label: 'passed',
+            url: 'https://gitlab.com/group/project/-/pipelines/1',
+          },
+        }),
+      ),
+    },
+  });
+
+  await app.flush();
+
+  await pressRow(app.renderPanel('status'), 'passed');
+
+  expect(app.opened).toEqual(['https://gitlab.com/group/project/-/pipelines/1']);
 });

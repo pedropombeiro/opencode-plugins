@@ -4,6 +4,7 @@ coverageReporter = ["text", "lcov"]
 coveragePathIgnorePatterns = [
   "**/dist/**",
   "**/gui/pill.js",
+  "**/gui/views.js",
   "**/bench/**",
   "**/*.fixture.ts",
   "**/*-harness.ts",
