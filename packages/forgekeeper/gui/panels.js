@@ -6,7 +6,7 @@ const { button, card, field, link, notice, panel } = require('./widgets.js');
 const time = (at) => new Date(at).toLocaleTimeString();
 
 function header(title, actions) {
-  return ui.row({ w: 'full', justify: 'space-between', align: 'center' }, [
+  return ui.row({ w: 'full', justify: 'between', align: 'center' }, [
     ui.text(title, { weight: 'semibold' }),
     ...(actions.length ? [ui.row({ gap: 6 }, actions)] : []),
   ]);
