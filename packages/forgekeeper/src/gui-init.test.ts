@@ -32,6 +32,12 @@ const uiFake = {
     children: [],
   }),
   button: (props: Record<string, unknown>): FakeNode => ({ kind: 'button', props, children: [] }),
+  icon: (name: string, props: Record<string, unknown> = {}): FakeNode => ({
+    kind: 'icon',
+    props,
+    content: name,
+    children: [],
+  }),
 };
 
 void mock.module('@opencode/ui', () => uiFake);
@@ -88,6 +94,16 @@ const pressRow = async (node: FakeNode | undefined, title: string) => {
 interface PillSpec {
   id: string;
   show(props: { sessionId: string; directory: string }): PillView | undefined;
+  renderMenu?(
+    view: {
+      Memo: (
+        key: string,
+        version: string,
+        build: () => FakeNode | undefined,
+      ) => FakeNode | undefined;
+    },
+    props: { sessionId: string; directory: string },
+  ): FakeNode | undefined;
 }
 
 interface PillRow {
@@ -533,6 +549,8 @@ function harness(options: HarnessOptions = {}) {
     },
     flush,
     show: (sessionId = 'ses_1', directory = '/repo') => pill!.show({ sessionId, directory }),
+    renderMenu: (sessionId = 'ses_1', directory = '/repo') =>
+      pill!.renderMenu?.(viewFake, { sessionId, directory }),
     renderPanel: (id: string, sessionId = 'ses_1', directory = '/repo') =>
       panels.get(id)!.render(viewFake, { sessionId, directory, active: true, placement: 'side' }),
     tabTitle: (id: string, sessionId = 'ses_1') => panels.get(id)!.tabTitle!(sessionId),
@@ -652,6 +670,22 @@ test('opens the tracked PR/MR from the pill menu', async () => {
   const view = app.show();
 
   view?.rows.find((row) => row.id === 'segment-0')?.run?.();
+  expect(app.opened).toEqual([MR_URL]);
+});
+
+test('renders the pill rows as a host menu whose press opens the URL', async () => {
+  const app = harness();
+
+  await app.flush();
+
+  const menu = app.renderMenu();
+
+  expect(menu?.kind).toBe('col');
+
+  const row = menu?.children[0];
+
+  expect(row?.kind).toBe('row');
+  (row?.props.onPress as (() => void) | undefined)?.();
   expect(app.opened).toEqual([MR_URL]);
 });
 

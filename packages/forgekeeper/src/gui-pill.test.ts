@@ -217,7 +217,9 @@ describe('Desktop status pill', () => {
 
     expect(issuePill?.label).toBe('✓ Tracked issue closed');
     expect(issuePill?.tone).toBe('success');
-    expect(issuePill?.rows).toEqual([]);
+    // The cleanup-ready pill has no segments; the menu falls back to a
+    // display-only row so it never opens blank.
+    expect(issuePill?.rows).toEqual([{ id: 'ready', label: 'Tracked issue closed' }]);
 
     // Production snapshots carry the retired issue in lookup.issues; the
     // pill must still reach the cleanup state instead of rendering the

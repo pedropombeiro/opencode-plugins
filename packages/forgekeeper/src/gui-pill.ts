@@ -79,6 +79,10 @@ export function statusPill(
           };
         });
 
+  // The cleanup-ready pill has no segments, so its menu would be empty.
+  // A display-only row keeps the menu from opening blank.
+  if (!rows.length && ready) rows.push({ id: 'ready', label: ready.reason });
+
   return {
     icon: 'review',
     label: [
