@@ -136,9 +136,19 @@ function renderStatus(model, host) {
         ui.text(model.error.message, { color: 'status-danger' }),
       ]),
     );
-  if (model.fallback)
-    children.push(ui.text(model.fallback, { color: model.error ? 'status-danger' : 'text-weak' }));
-  if (model.fetchedAt !== undefined)
+  if (model.fallback) {
+    // The details message is multi-line, and its lines may carry URLs;
+    // render each as a link when it does. It already carries the fetch
+    // time, so the notice below stays quiet.
+    const tone = model.error ? 'status-danger' : 'text-weak';
+
+    for (const line of model.fallback.split('\n')) {
+      if (!line) continue;
+      const url = /https?:\/\/\S+/.exec(line)?.[0];
+      children.push(url ? link(line, url, host.onOpen) : ui.text(line, { color: tone }));
+    }
+  }
+  if (model.fetchedAt !== undefined && !model.fallback)
     children.push(notice(`Last fetched: ${time(model.fetchedAt)}`));
 
   return panel(children);

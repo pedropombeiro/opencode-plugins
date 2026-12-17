@@ -689,6 +689,32 @@ test('renders the pill rows as a host menu whose press opens the URL', async () 
   expect(app.opened).toEqual([MR_URL]);
 });
 
+test('menu rows without an action open the status panel', async () => {
+  const app = harness({
+    statuses: {
+      ses_1: {
+        lookup: {
+          kind: 'none',
+          reason: 'All session targets are merged',
+          cleanupReady: { kind: 'merged-requests', reason: 'All MRs merged' },
+        },
+        loading: false,
+      },
+    },
+  });
+
+  await app.flush();
+
+  const menu = app.renderMenu();
+
+  const row = menu?.children[0];
+
+  expect(row?.kind).toBe('row');
+  expect(row?.children[0]?.content).toBe('All MRs merged');
+  (row?.props.onPress as (() => void) | undefined)?.();
+  expect(app.panelsOpened).toEqual([{ panelId: 'status', options: { sessionId: 'ses_1' } }]);
+});
+
 test('renews the lease on the heartbeat', async () => {
   const app = harness();
 
@@ -1202,6 +1228,36 @@ test('the status panel renders the full request card', async () => {
   expect(body).toContain('Local HEAD differs from the head commit (unpushed or not fetched)');
   expect(body).toContain('+2 more rules');
   expect(body).toContain('Last fetched');
+});
+
+test('the issue-only status panel links its URLs and shows the fetch time once', async () => {
+  const issue = 'https://github.com/acme/app/issues/2539';
+  const app = harness({
+    statuses: {
+      ses_1: {
+        lookup: {
+          kind: 'none',
+          reason: 'The session target is not an MR',
+          issues: [{ url: issue, open: true }],
+        },
+        fetchedAt: 1_700_000_000_000,
+        loading: false,
+      },
+    },
+  });
+
+  await app.flush();
+
+  const tree = app.renderPanel('status');
+  const body = texts(tree).join(' ');
+
+  expect(body).toContain(`Issue open: ${issue}`);
+  expect(body.match(/Last fetched/g)).toHaveLength(1);
+
+  const link = findAll(tree, 'box').find((node) => typeof node.props.onPress === 'function');
+
+  (link?.props.onPress as (() => void) | undefined)?.();
+  expect(app.opened).toEqual([issue]);
 });
 
 test('a ready status panel offers cleanup and opens the dialog', async () => {
