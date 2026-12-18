@@ -83,7 +83,7 @@
     },
     "packages/session-finder": {
       "name": "opencode-session-finder",
-      "version": "1.5.3",
+      "version": "1.6.0",
       "peerDependencies": {
         "@opencode/plugin": "^2.3.0",
         "@opentui/core": ">=0.7.0",
