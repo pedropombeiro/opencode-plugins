@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-cache-coach-0.10.1...opencode-cache-coach-0.11.0) (2026-12-18)
+
+
+### Features
+
+* **plugins:** migrate desktop GUIs to Psychoscript ([#439](https://github.com/pedropombeiro/opencode-plugins/issues/439)) ([57bbab8](https://github.com/pedropombeiro/opencode-plugins/commit/57bbab8cb3c310edfd5342314307cbffd49c0466))
+
 ## [0.10.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-cache-coach-0.10.0...opencode-cache-coach-0.10.1) (2026-12-16)
 
 
