@@ -109,8 +109,30 @@ export function statusPill(
   }
 
   // The cleanup-ready pill has no segments, so its menu would be empty.
-  // A display-only row keeps the menu from opening blank.
-  if (!rows.length && ready) rows.push({ id: 'ready', label: ready.reason });
+  // It lists the merged requests, each opening its own PR/MR; a display-only
+  // row keeps the menu from opening blank when no request is known. Retired
+  // lookups carry no requests, so the readiness's own targets come first.
+  if (!rows.length && ready) {
+    const merged =
+      ready.targets ??
+      (snapshot.lookup?.kind === 'found'
+        ? snapshot.lookup.requests.filter((request) => request.state === 'merged')
+        : undefined);
+
+    if (merged?.length) {
+      rows = merged.map((request, index) => ({
+        id: `merged-${index}`,
+        label: [
+          shortReference(request.url) ?? `PR ${index + 1}`,
+          ...(request.title ? [request.title] : []),
+        ].join(' · '),
+        icon: 'outline-arrow-up-right',
+        run: () => actions.external(request.url),
+      }));
+    } else {
+      rows.push({ id: 'ready', label: ready.reason });
+    }
+  }
 
   return {
     icon: 'review',
