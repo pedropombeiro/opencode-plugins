@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-model-prices-0.2.0...opencode-model-prices-0.3.0) (2026-12-18)
+
+
+### Features
+
+* **plugins:** migrate desktop GUIs to Psychoscript ([#439](https://github.com/pedropombeiro/opencode-plugins/issues/439)) ([57bbab8](https://github.com/pedropombeiro/opencode-plugins/commit/57bbab8cb3c310edfd5342314307cbffd49c0466))
+
 ## [0.2.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-model-prices-0.1.1...opencode-model-prices-0.2.0) (2026-12-10)
 
 
