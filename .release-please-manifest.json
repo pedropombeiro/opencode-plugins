@@ -1,12 +1,12 @@
 {
   "packages/terminal-progress": "1.4.1",
   "packages/homeassistant": "1.2.0",
-  "packages/forgekeeper": "7.0.1",
+  "packages/forgekeeper": "7.0.3",
   "packages/atuin-history": "1.1.0",
   "packages/tmux-indicator": "1.1.0",
   "packages/session-finder": "1.6.1",
-  "packages/cache-coach": "0.11.0",
+  "packages/cache-coach": "0.11.1",
   "packages/vent": "0.11.0",
-  "packages/model-prices": "0.3.0",
+  "packages/model-prices": "0.3.1",
   "packages/agent-count": "1.0.0"
 }

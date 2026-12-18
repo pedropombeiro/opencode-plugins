@@ -1053,6 +1053,7 @@ describe('PR/MR status', () => {
       expect(refreshedMr.snapshot.lookup?.cleanupReady).toEqual({
         kind: 'merged-requests',
         reason: 'MR merged',
+        targets: [{ url: 'https://gitlab.com/group/a/-/merge_requests/1' }],
       });
       expect(refreshedIssue.snapshot.lookup?.cleanupReady).toEqual({
         kind: 'closed-issues',

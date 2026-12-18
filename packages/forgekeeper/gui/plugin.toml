@@ -1,7 +1,7 @@
 # The version mirrors package.json; .mise/bundle.ts syncs it on every build.
 id = "forgekeeper"
 name = "Forgekeeper"
-version = "7.0.1"
+version = "7.0.3"
 contract = "1.15"
 description = "PR/MR and issue status pill, panels, commands, and cleanup for OpenCode Desktop"
 capabilities = ["server-write"]

@@ -109,8 +109,25 @@ export function statusPill(
   }
 
   // The cleanup-ready pill has no segments, so its menu would be empty.
-  // A display-only row keeps the menu from opening blank.
-  if (!rows.length && ready) rows.push({ id: 'ready', label: ready.reason });
+  // It lists the readiness's merged targets, each opening its own PR/MR; a
+  // display-only row keeps the menu from opening blank when none are known.
+  if (!rows.length && ready) {
+    const merged = ready.targets;
+
+    if (merged?.length) {
+      rows = merged.map((request, index) => ({
+        id: `merged-${index}`,
+        label: [
+          shortReference(request.url) ?? `PR ${index + 1}`,
+          ...(request.title ? [request.title] : []),
+        ].join(' · '),
+        icon: 'outline-arrow-up-right',
+        run: () => actions.external(request.url),
+      }));
+    } else {
+      rows.push({ id: 'ready', label: ready.reason });
+    }
+  }
 
   return {
     icon: 'review',

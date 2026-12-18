@@ -276,6 +276,34 @@ describe('Desktop status pill', () => {
     expect(retiredMrPill?.tone).toBe('success');
   });
 
+  test('lists the merged requests from the readiness as clickable rows', () => {
+    const { actions, calls } = harness();
+    const pill = statusPill(
+      {
+        loading: false,
+        lookup: {
+          kind: 'none',
+          reason: 'The session target is retired',
+          cleanupReady: {
+            kind: 'merged-requests',
+            reason: 'All PRs merged',
+            targets: [
+              { url: 'https://github.com/o/r/pull/439', title: 'Add things' },
+              { url: 'https://github.com/o/r/pull/447' },
+            ],
+          },
+        },
+      },
+      actions,
+    )!;
+
+    expect(pill.rows.map((row) => row.label)).toEqual(['#439 · Add things', '#447']);
+
+    pill.rows[0]?.run?.();
+
+    expect(calls).toEqual(['https://github.com/o/r/pull/439']);
+  });
+
   test('lists multiple explicit targets with their titles', () => {
     const { actions, calls } = harness();
     const pill = statusPill(

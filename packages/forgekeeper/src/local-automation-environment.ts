@@ -13,7 +13,13 @@ import {
   Ineligible,
 } from './review-automation';
 import { isJobFailure } from './job-investigation';
-import { linkedMetadata, linkedPlaceholder, type DirectorySession } from './linked-session';
+import {
+  freshPresence,
+  linkedMetadata,
+  linkedPlaceholder,
+  PRESENCE_PREFIX,
+  type DirectorySession,
+} from './linked-session';
 import { isTurnInput } from './review-summary';
 import { listWorktrees, shortStatus } from './git';
 import { parseReference, parseUrl, requestNoun } from './forges';
@@ -28,6 +34,7 @@ import {
   sweepWorktrees,
   worktreeAdmission,
   worktreeMismatch,
+  type KnownCheckout,
   type SweepDependencies,
   type WorktreeDependencies,
   type WorktreeRequest,
@@ -35,6 +42,7 @@ import {
 
 export interface LocalExecutionState {
   directory?: string;
+  projectID?: string | null;
   sessionID?: string;
   remote?: string;
   detached?: boolean;
@@ -123,14 +131,18 @@ export function localExecution(record: AutomationRecord) {
     ['directory', 'sessionID', 'remote'].some(
       (key) => state[key] !== undefined && typeof state[key] !== 'string',
     ) ||
+    (state.projectID !== undefined &&
+      state.projectID !== null &&
+      typeof state.projectID !== 'string') ||
     ['detached', 'sessionCreating'].some(
       (key) => state[key] !== undefined && typeof state[key] !== 'boolean',
     )
   )
     throw new Error('The local execution state is invalid');
-  const { directory, sessionID, remote, detached, sessionCreating } = state as LocalExecutionState;
+  const { directory, projectID, sessionID, remote, detached, sessionCreating } =
+    state as LocalExecutionState;
 
-  return { ...execution, directory, sessionID, remote, detached, sessionCreating };
+  return { ...execution, directory, projectID, sessionID, remote, detached, sessionCreating };
 }
 
 function prepared(record: AutomationRecord) {
@@ -167,11 +179,22 @@ export function worktreeRequest(url: string, source: ExecutionSource): WorktreeR
   };
 }
 
+function decodePathKey(key: string, prefix: string): string | undefined {
+  if (!key.startsWith(prefix)) return undefined;
+
+  try {
+    return decodeURIComponent(key.slice(prefix.length));
+  } catch {
+    return undefined;
+  }
+}
+
 export function createLocalEnvironment(input: {
   ctx: Plugin.Context;
   deps: Pick<WorktreeDependencies, 'exec' | 'claims' | 'repository' | 'now'>;
   signal: AbortSignal;
   closing: () => boolean;
+  scan?: (prefix: string) => Promise<{ key: string; value: unknown }[]>;
   request: (
     url: string,
   ) => Promise<
@@ -189,13 +212,14 @@ export function createLocalEnvironment(input: {
 }): AutomationEnvironmentProvider {
   const { ctx, deps } = input;
   const directory = ctx.location.directory;
-  const sessions = async (path: string): Promise<DirectorySession[]> => {
+  const sessions = async (path: string, projectID?: string): Promise<DirectorySession[]> => {
     const checkouts = ((await listWorktrees(deps.exec, path)) ?? []).map(
       (entry) => entry.directory,
     );
     const found: DirectorySession[] = [];
+    const scope = projectID ? { project: projectID } : { directory: path };
     let page = await ctx.session.list({
-      project: ctx.location.project.id,
+      ...scope,
       archived: false,
       limit: 200,
     });
@@ -212,10 +236,86 @@ export function createLocalEnvironment(input: {
     }
   };
 
+  const checkouts = async (): Promise<KnownCheckout[]> => {
+    const byPath = new Map<string, KnownCheckout>();
+    const add = (path: string | undefined, projectID?: string) => {
+      if (!path) return;
+
+      const validProject = projectID && projectID !== 'global' ? projectID : undefined;
+      const existing = byPath.get(path);
+
+      if (existing) {
+        if (!existing.projectID && validProject) existing.projectID = validProject;
+        return;
+      }
+
+      byPath.set(path, { directory: path, ...(validProject ? { projectID: validProject } : {}) });
+    };
+
+    const stalePresence: string[] = [];
+
+    if (input.scan) {
+      try {
+        for (const { key, value } of await input.scan(PRESENCE_PREFIX)) {
+          const dir = decodePathKey(key, PRESENCE_PREFIX);
+
+          if (!dir) continue;
+          const presence = freshPresence(value, deps.now());
+
+          if (presence) add(dir, presence.projectID);
+          else stalePresence.push(dir);
+        }
+      } catch {
+        // Presence scan may be unavailable in some environments.
+      }
+    }
+
+    try {
+      let page = await ctx.session.list({ archived: false, limit: 200 });
+
+      for (let pages = 0; pages < 10; pages++) {
+        for (const session of page.data as unknown as {
+          projectID?: string;
+          location?: { directory?: string };
+        }[]) {
+          add(session.location?.directory, session.projectID);
+        }
+
+        if (!page.cursor.next) break;
+        page = await ctx.session.list({ cursor: page.cursor.next, limit: 200 });
+      }
+    } catch {
+      // Cross-project session listing may be unavailable in some environments.
+    }
+
+    try {
+      for (const row of await deps.claims.worktrees.list()) {
+        if (row.state === 'ready') add(row.directory, row.projectID);
+      }
+    } catch {
+      // Recorded worktrees may be unavailable in some environments.
+    }
+
+    for (const dir of stalePresence) add(dir);
+
+    if (input.scan) {
+      try {
+        for (const { key } of await input.scan('feedback-inbox/')) {
+          add(decodePathKey(key, 'feedback-inbox/'));
+        }
+      } catch {
+        // Inbox scan may be unavailable in some environments.
+      }
+    }
+
+    return [...byPath.values()];
+  };
+
   const worktrees = (): WorktreeDependencies => ({
     ...deps,
     ownerDirectory: directory,
     projectID: ctx.location.project.id,
+    checkouts,
     sessions,
     worktree: {
       create: (value) => ctx.worktree.create(value),
@@ -223,6 +323,8 @@ export function createLocalEnvironment(input: {
       remove: (value) => ctx.worktree.remove(value),
     },
   });
+  const sessionProject = (projectID: string | null | undefined) =>
+    projectID === null ? undefined : (projectID ?? ctx.location.project.id);
   const attemptKey = (record: AutomationRecord) => `${record.batch}:${record.messageID ?? ''}`;
   const admit = async (record: AutomationRecord) => {
     const execution = prepared(record);
@@ -231,6 +333,7 @@ export function createLocalEnvironment(input: {
       execution.directory,
       record.item.url,
       execution.sessionID,
+      sessionProject(execution.projectID),
     );
 
     if (refusal) throw new Error(refusal);
@@ -248,11 +351,13 @@ export function createLocalEnvironment(input: {
       );
     if (execution.sessionCreating && !execution.sessionID) {
       const candidates = execution.directory
-        ? (await sessions(execution.directory)).filter((session) => {
-            const metadata = session.metadata?.forgekeeper as { attempt?: string } | undefined;
+        ? (await sessions(execution.directory, sessionProject(execution.projectID))).filter(
+            (session) => {
+              const metadata = session.metadata?.forgekeeper as { attempt?: string } | undefined;
 
-            return !session.fork && metadata?.attempt === record.messageID;
-          })
+              return !session.fork && metadata?.attempt === record.messageID;
+            },
+          )
         : [];
 
       if (candidates.length !== 1)
@@ -304,6 +409,7 @@ export function createLocalEnvironment(input: {
       const state = {
         directory: placement.directory,
         detached: placement.detached,
+        ...(placement.projectID === undefined ? {} : { projectID: placement.projectID }),
         ...(placement.remote ? { remote: placement.remote } : {}),
         ...(previous.sessionID ? { sessionID: previous.sessionID } : {}),
         ...(previous.sessionCreating ? { sessionCreating: true } : {}),
@@ -327,7 +433,9 @@ export function createLocalEnvironment(input: {
 
       if (mismatch) throw new Error(mismatch);
       stored = await update({ state });
-      const candidates = (await sessions(placement.directory)).filter((session) => {
+      const candidates = (
+        await sessions(placement.directory, sessionProject(placement.projectID))
+      ).filter((session) => {
         const metadata = session.metadata?.forgekeeper as { attempt?: string } | undefined;
 
         return !session.fork && metadata?.attempt === stored.messageID;
