@@ -74,7 +74,9 @@ Plugins target the OpenCode 2 plugin API (`@opencode/plugin`). See
   (`gui-pill.ts` → `gui/pill.js`, `gui-views.ts` → `gui/views.js`), syncing the `plugin.toml`
   version. Only OpenCode Desktop loads GUI parts; the web UI runs only built-in ones. The
   legacy SolidJS GUI bundle is gone: OpenCode 2.6+ ignores it, and the Vite build path was
-  removed.
+  removed. Server plugin hot-reload does not refresh GUI parts: the Desktop app holds them
+  in memory, so restart OpenCode Desktop (or reload its window) to load changed GUI code;
+  `mise run install-local` prints the reminder.
 - The Psychoscript host is default-deny: `gui/plugin.toml` must declare every privileged
   capability the GUI calls, following the host Capability table
   (<https://github.com/anomalyco/opencode/blob/main/packages/desktop/crates/opencode-plugin-spec/docs/api.md#capability>).

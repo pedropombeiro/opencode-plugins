@@ -69,3 +69,10 @@ else
   mkdir -p "$destination"
   bun .mise/bundle.ts "$pkg" "$destination"
 fi
+
+# The Desktop app holds the GUI part in memory, and the server plugin
+# hot-reload does not refresh it, so a fresh GUI build only shows after
+# an app restart.
+if [ -d "$pkg/gui" ]; then
+  echo "Note: OpenCode Desktop does not hot-reload GUI parts; restart the app to load this build."
+fi
