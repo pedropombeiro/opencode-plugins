@@ -485,12 +485,14 @@ function setup(ctx) {
           );
 
           return ui.col(
-            { gap: 6, px: 6, py: 2 },
+            { gap: 6 },
             actionable.map((row) =>
               ui.row(
                 {
                   gap: 8,
                   align: 'center',
+                  px: 8,
+                  py: 4,
                   cursor: 'pointer',
                   hover: 'surface-hover',
                   press: 'surface-press',
