@@ -1,5 +1,6 @@
 {
   "$schema": "https://json.schemastore.org/commitlintrc.json",
+  "parserPreset": "conventional-changelog-conventionalcommits",
   "rules": {
     "type-enum": [
       2,
