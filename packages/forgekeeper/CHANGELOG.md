@@ -1,5 +1,13 @@
 # Changelog
 
+## [7.0.3](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-7.0.2...opencode-forgekeeper-7.0.3) (2026-12-18)
+
+
+### Bug Fixes
+
+* **forgekeeper:** resolve matching local checkout for cross-repo reviews ([#461](https://github.com/pedropombeiro/opencode-plugins/issues/461)) ([cef3ab1](https://github.com/pedropombeiro/opencode-plugins/commit/cef3ab1be214137718fc3755f66bdae66739b1ed))
+* **forgekeeper:** use native composer pill rows menu ([#463](https://github.com/pedropombeiro/opencode-plugins/issues/463)) ([aabd86f](https://github.com/pedropombeiro/opencode-plugins/commit/aabd86f077b7169c438df70f5135de138c0af223))
+
 ## [7.0.2](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-7.0.1...opencode-forgekeeper-7.0.2) (2026-12-18)
 
 
