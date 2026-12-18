@@ -1,5 +1,14 @@
 # Changelog
 
+## [7.0.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-7.0.0...opencode-forgekeeper-7.0.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **forgekeeper:** name the pill menu request row with its title ([#447](https://github.com/pedropombeiro/opencode-plugins/issues/447)) ([7ce08ff](https://github.com/pedropombeiro/opencode-plugins/commit/7ce08ff31937f7a4de4bfdb5be5175f9d51c70c5))
+* **forgekeeper:** open the status panel from menu rows without an action ([#444](https://github.com/pedropombeiro/opencode-plugins/issues/444)) ([9166fd5](https://github.com/pedropombeiro/opencode-plugins/commit/9166fd592c945e36aea82744a2637eb11bd0a84e))
+* **forgekeeper:** recognize the OpenCode 2.6 session-not-found error tag ([#446](https://github.com/pedropombeiro/opencode-plugins/issues/446)) ([79d509b](https://github.com/pedropombeiro/opencode-plugins/commit/79d509b7636112a84f0e2baeec53c06ff758129b))
+
 ## [7.0.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-6.16.0...opencode-forgekeeper-7.0.0) (2026-12-17)
 
 
