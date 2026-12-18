@@ -13,17 +13,6 @@ const TONE_COLORS = {
 
 const CARD = Object.freeze({ gap: 6, pad: 10, radius: 8, fill: 'surface-1' });
 const PANEL = Object.freeze({ w: 'full', pad: 12, gap: 12 });
-// A clickable row in a popover menu, such as the composer pill's. The
-// hover/press highlight carries the padding, so the row reads as one item.
-const MENU_ROW = Object.freeze({
-  gap: 8,
-  align: 'center',
-  px: 8,
-  py: 4,
-  cursor: 'pointer',
-  hover: 'surface-hover',
-  press: 'surface-press',
-});
 
 function toneColor(tone) {
   return tone ? TONE_COLORS[tone] : undefined;
@@ -84,7 +73,6 @@ function groupLabel(label) {
 
 module.exports = {
   CARD,
-  MENU_ROW,
   PANEL,
   TONE_COLORS,
   button,

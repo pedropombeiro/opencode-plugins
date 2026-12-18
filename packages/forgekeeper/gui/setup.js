@@ -4,11 +4,9 @@
 // part watches the sessions this window shows, through the same RPC lease the
 // TUI uses, and pushes status changes. The view models bundle from
 // src/gui-pill.ts and src/gui-views.ts into gui/pill.js and gui/views.js.
-const ui = require('@opencode/ui');
 const { renderCleanup } = require('./cleanup.js');
 const { renderFeedback, renderStatus } = require('./panels.js');
 const { statusPill } = require('./pill.js');
-const { MENU_ROW } = require('./widgets.js');
 const {
   applySessionCleanupToScan,
   applyWorktreeCleanupToScan,
@@ -461,50 +459,16 @@ function setup(ctx) {
 
       if (!view) return undefined;
 
-      return view;
+      // Rows without their own action, like the cleanup summary or a bare
+      // status word, open the status panel, where the request URLs are
+      // clickable. Native rows without `run` render disabled.
+      const openStatus = () => Layout.OpenPanel('status', { sessionId: props.sessionId });
+
+      return {
+        ...view,
+        rows: view.rows.map((row) => (row.run ? row : { ...row, run: openStatus })),
+      };
     },
-    // The native Desktop host opens the menu only through renderMenu; the
-    // view's rows alone do nothing there. The first argument is the view
-    // module, not the pill view, so the menu recomputes the rows from the
-    // session's snapshot, the way the status panel does.
-    renderMenu: (view, props) =>
-      view.Memo(
-        'status',
-        `${props.sessionId}:${changed.Version()}`,
-        () => {
-          const entry = snapshots.get(props.sessionId);
-          const pill = entry ? statusPill(entry.snapshot, { external: openExternal }, forge) : undefined;
-          const rows = pill?.rows ?? [];
-
-          // Rows without their own action, like the cleanup summary or a
-          // bare status word, open the status panel, where the request
-          // URLs are clickable.
-          const actionable = rows.map((row) =>
-            row.run
-              ? row
-              : { ...row, run: () => Layout.OpenPanel('status', { sessionId: props.sessionId }) },
-          );
-
-          return ui.col(
-            { gap: 6 },
-            actionable.map((row) =>
-              ui.row(
-                {
-                  ...MENU_ROW,
-                  onPress: row.run,
-                },
-                [
-                  ...(row.icon ? [ui.icon(row.icon, { tone: row.tone })] : []),
-                  ui.text(row.label, { grow: 1, noWrap: true, truncate: true }),
-                  ...(row.detail
-                    ? [ui.text(row.detail, { size: 12, color: 'text-weak', noWrap: true })]
-                    : []),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
   });
 
   const routedSession = (sessionId) => Sessions.Get(sessionId) ?? undefined;
