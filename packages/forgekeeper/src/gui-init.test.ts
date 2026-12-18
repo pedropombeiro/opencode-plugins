@@ -94,16 +94,6 @@ const pressRow = async (node: FakeNode | undefined, title: string) => {
 interface PillSpec {
   id: string;
   show(props: { sessionId: string; directory: string }): PillView | undefined;
-  renderMenu?(
-    view: {
-      Memo: (
-        key: string,
-        version: string,
-        build: () => FakeNode | undefined,
-      ) => FakeNode | undefined;
-    },
-    props: { sessionId: string; directory: string },
-  ): FakeNode | undefined;
 }
 
 interface PillRow {
@@ -549,8 +539,6 @@ function harness(options: HarnessOptions = {}) {
     },
     flush,
     show: (sessionId = 'ses_1', directory = '/repo') => pill!.show({ sessionId, directory }),
-    renderMenu: (sessionId = 'ses_1', directory = '/repo') =>
-      pill!.renderMenu?.(viewFake, { sessionId, directory }),
     renderPanel: (id: string, sessionId = 'ses_1', directory = '/repo') =>
       panels.get(id)!.render(viewFake, { sessionId, directory, active: true, placement: 'side' }),
     tabTitle: (id: string, sessionId = 'ses_1') => panels.get(id)!.tabTitle!(sessionId),
@@ -673,22 +661,6 @@ test('opens the tracked PR/MR from the pill menu', async () => {
   expect(app.opened).toEqual([MR_URL]);
 });
 
-test('renders the pill rows as a host menu whose press opens the URL', async () => {
-  const app = harness();
-
-  await app.flush();
-
-  const menu = app.renderMenu();
-
-  expect(menu?.kind).toBe('col');
-
-  const row = menu?.children[0];
-
-  expect(row?.kind).toBe('row');
-  (row?.props.onPress as (() => void) | undefined)?.();
-  expect(app.opened).toEqual([MR_URL]);
-});
-
 test('menu rows without an action open the status panel', async () => {
   const app = harness({
     statuses: {
@@ -705,13 +677,10 @@ test('menu rows without an action open the status panel', async () => {
 
   await app.flush();
 
-  const menu = app.renderMenu();
+  const row = app.show()?.rows[0];
 
-  const row = menu?.children[0];
-
-  expect(row?.kind).toBe('row');
-  expect(row?.children[0]?.content).toBe('All MRs merged');
-  (row?.props.onPress as (() => void) | undefined)?.();
+  expect(row?.label).toBe('All MRs merged');
+  row?.run?.();
   expect(app.panelsOpened).toEqual([{ panelId: 'status', options: { sessionId: 'ses_1' } }]);
 });
 
