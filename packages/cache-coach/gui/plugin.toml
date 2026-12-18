@@ -1,0 +1,7 @@
+# The version mirrors package.json; .mise/bundle.ts syncs it on every build.
+id = "cache-coach"
+name = "Cache Coach"
+version = "0.10.1"
+contract = "1.15"
+description = "Coach prompt-cache hits, misses, and compaction savings"
+capabilities = ["server-write"]

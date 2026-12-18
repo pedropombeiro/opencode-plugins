@@ -1,9 +1,11 @@
+// The desktop view model: the search orchestration plus the presentation
+// helpers the search dialog renders, so setup.js only wires them to the host.
 import { errorMessage } from '../../_shared/src/error.ts';
 import type { Result } from './db.ts';
 import { LIMIT, withTitleMatches } from './present.ts';
 import type { SearchRequest } from './rpc.ts';
 
-const SEARCH_TIMEOUT_MS = 120_000;
+export { LIMIT, stateTitle, toOptions, withTitleMatches } from './present.ts';
 
 export interface DesktopSearchState {
   query: string;
@@ -13,54 +15,53 @@ export interface DesktopSearchState {
   error?: string;
 }
 
-export const isRpcUnavailable = (error: unknown): boolean =>
-  typeof error === 'object' &&
-  error !== null &&
-  (error as { type?: unknown }).type === 'rpc.unavailable';
-
+// Runs one search: a titles-only preview lands first and shows while the full
+// message search runs, then title matches stay first in the merged results. A
+// newer run supersedes an older one, and every update checks its generation,
+// so late responses from a superseded run change nothing.
 export function createDesktopSearch(
-  search: (request: SearchRequest, signal: AbortSignal) => Promise<Result>,
+  search: (request: SearchRequest) => Promise<Result>,
   update: (state: DesktopSearchState) => void,
   formatError: (error: unknown) => string = errorMessage,
 ) {
-  let active: AbortController | undefined;
+  let generation = 0;
 
   function cancel() {
-    active?.abort();
-    active = undefined;
+    generation += 1;
   }
 
   async function run(input: string) {
     cancel();
+    const current = generation;
     const query = input.trim();
 
     update({ query, titleCount: 0, searching: !!query });
     if (!query) return;
 
-    const request = (active = new AbortController());
-    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(SEARCH_TIMEOUT_MS)]);
-    const body = { query, limit: LIMIT };
     let preview: Result | undefined;
-
-    void Promise.resolve()
-      .then(() => (signal.aborted ? undefined : search({ ...body, titles: true }, signal)))
-      .then((result) => {
-        if (active !== request || signal.aborted || !result?.sessions.length) return;
+    const titles = search({ query, limit: LIMIT, titles: true }).then(
+      (result) => {
+        if (current !== generation || !result?.sessions.length) return;
 
         preview = result;
         update({ query, result, titleCount: result.sessions.length, searching: true });
-      })
-      .catch(() => {});
-    try {
-      const full = await search(body, signal);
+      },
+      () => {},
+    );
 
-      if (active !== request) return;
+    try {
+      const full = await search({ query, limit: LIMIT });
+
+      if (current !== generation) return;
+
+      await titles;
+      if (current !== generation) return;
 
       const result = preview ? withTitleMatches(full, preview) : full;
 
       update({ query, result, titleCount: preview?.sessions.length ?? 0, searching: false });
     } catch (error) {
-      if (active !== request) return;
+      if (current !== generation) return;
 
       update({
         query,
@@ -69,8 +70,6 @@ export function createDesktopSearch(
         searching: false,
         error: formatError(error),
       });
-    } finally {
-      if (active === request) cancel();
     }
   }
 

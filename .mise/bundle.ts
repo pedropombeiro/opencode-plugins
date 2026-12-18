@@ -24,37 +24,13 @@ for (const file of ['index.ts', 'tui.ts', 'tui.tsx', 'worker.ts']) {
   }
 }
 
-// The desktop app loads `gui-experimental.cjs`, one CommonJS file that its
-// Vite preset builds with Solid's DOM transform. Packages that still ship the
-// legacy SolidJS GUI part build it here; the Psychoscript GUI part below is
-// the replacement.
-const gui = `${pkg}/src/gui.tsx`;
-
-if (await Bun.file(gui).exists()) {
-  const { resolve } = await import('node:path');
-  const build = Bun.spawnSync(
-    ['node', 'node_modules/vite/bin/vite.js', 'build', '--config', '.mise/vite.gui.config.mjs'],
-    {
-      env: {
-        ...process.env,
-        GUI_ENTRY: resolve(gui),
-        GUI_OUT: resolve(outdir, 'gui-experimental.cjs'),
-        ...(flags.includes('--sourcemap') ? { GUI_SOURCEMAP: '1' } : {}),
-      },
-      stdout: 'inherit',
-      stderr: 'inherit',
-    },
-  );
-
-  if (build.exitCode !== 0) process.exit(build.exitCode ?? 1);
-}
-
 // OpenCode Desktop (Rune) loads the GUI part as a Psychoscript plugin folder:
-// a plugin.toml plus plain CommonJS sources. The pill view model lives in
-// TypeScript and bundles to gui/pill.js, so the folder itself needs no build
-// step at the host. The folder ships through the package `files` and the
-// `./gui-experimental` export; copying it into the output directory makes
-// local installs work, where plugin.toml sits at the directory root.
+// a plugin.toml plus plain CommonJS sources. The view models live in
+// TypeScript and bundle into the folder as CommonJS, so the folder itself
+// needs no build step at the host. The folder ships through the package
+// `files` and the `./gui-experimental` export; copying it into the output
+// directory makes local installs work, where plugin.toml sits at the
+// directory root.
 const guiToml = `${pkg}/gui/plugin.toml`;
 
 // The Psychoscript host has no Node builtins and no `Proxy`: a `node:` require
@@ -84,6 +60,7 @@ if (await Bun.file(guiToml).exists()) {
     ['gui-pill', 'pill'],
     ['gui-views', 'views'],
   ]) {
+    if (!(await Bun.file(`${pkg}/src/${entry}.ts`).exists())) continue;
     const bundle = await Bun.build({
       entrypoints: [`${pkg}/src/${entry}.ts`],
       outdir: `${pkg}/gui`,

@@ -16,7 +16,7 @@
       "default": "./dist/tui.js"
     },
     "./gui-experimental": {
-      "default": "./dist/gui-experimental.cjs"
+      "default": "./gui/plugin.toml"
     }
   },
   "repository": {
@@ -28,7 +28,8 @@
     "access": "public"
   },
   "files": [
-    "dist"
+    "dist",
+    "gui"
   ],
   "keywords": [
     "opencode",
