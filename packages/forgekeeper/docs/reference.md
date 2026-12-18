@@ -1304,10 +1304,13 @@ doesn't count. Otherwise the worktree keeps its detached HEAD, and the notices g
 command to publish commits made there, quoted for the shell, such as
 `git push 'origin' 'HEAD:refs/heads/feature'`.
 
-When the head commit isn't in the repository, Forgekeeper fetches only the source branch from
-the remote that points to the source project, and never pulls, rebases, or updates other
-branches. If the commit is still missing, or no remote points to the source project, such
-as for a fork that isn't a remote, the attempt ends with the reason before anything runs.
+When the owning checkout has no remote for the source project, Forgekeeper checks other known
+local checkouts for a matching remote before preparing the worktree, leaving the owning checkout
+untouched. When the head commit isn't in the matching repository, Forgekeeper fetches only the
+source branch from the remote that points to the source project, and never pulls, rebases, or
+updates other branches. If the commit is still missing, or no known checkout has a remote for
+the source project, the attempt ends with a diagnostic naming the checked directory and source
+project before anything runs.
 
 ### Linked sessions
 

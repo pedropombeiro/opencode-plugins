@@ -50,13 +50,15 @@ export const linkedMetadata = (owner: string, batch: string, session?: string) =
 // with their rules, so a worktree's instance checks a linked turn under the
 // rules of the instance that owns it.
 export const PRESENCE_INTERVAL = 60_000;
+export const PRESENCE_PREFIX = 'automation-hosts/';
 export const presenceKey = (directory: string) =>
-  `automation-hosts/${encodeURIComponent(directory)}`;
+  `${PRESENCE_PREFIX}${encodeURIComponent(directory)}`;
 
 export interface Presence {
   at: number;
   instance: string;
   rules: readonly AutomationRule[];
+  projectID?: string;
 }
 
 // The announcement, while it's recent enough that the instance still runs.
