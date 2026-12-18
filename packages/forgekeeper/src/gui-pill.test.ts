@@ -81,7 +81,7 @@ describe('Desktop status pill', () => {
     expect(pill.label).toBe('!4281 · 💬 2 · ✓ CI · ◷ @david');
     expect(pill.title).toBe('MR status');
     expect(pill.rows?.map((row) => row.label)).toEqual([
-      '!4281',
+      '!4281 · Add things',
       'CI passed',
       '2 unresolved threads',
       'awaiting @david',
@@ -111,8 +111,8 @@ describe('Desktop status pill', () => {
 
     expect(pill?.label).toBe('!4281 · !4282 · 2 open MRs, run /mr-status');
     expect(pill?.rows?.map((row) => row.label)).toEqual([
-      '!4281',
-      '!4282',
+      '!4281 · Add things',
+      '!4282 · Add things',
       '2 open MRs, run /mr-status',
     ]);
     pill?.rows?.[0].run?.();
