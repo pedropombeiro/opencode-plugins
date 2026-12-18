@@ -63,8 +63,12 @@ export const requestKey = (ref: { forge: string; host: string; project: string; 
   JSON.stringify([ref.forge, ref.host, ref.project.toLowerCase(), ref.iid]);
 
 // Whether an error says the session doesn't exist, which ends its delivery.
+// OpenCode 2.6 tags the error 'Session.NotFoundError'; older versions used
+// 'SessionNotFoundError'.
 export const missingSession = (error: unknown) => {
-  if ((error as { _tag?: unknown } | null)?._tag === 'SessionNotFoundError') return true;
+  const tag = (error as { _tag?: unknown } | null)?._tag;
+
+  if (tag === 'SessionNotFoundError' || tag === 'Session.NotFoundError') return true;
 
   let message: string | undefined;
 
