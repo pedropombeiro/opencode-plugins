@@ -397,6 +397,7 @@ export function createAutomationHost(
     deps: { exec: deps.exec, claims, repository: (path) => deps.forges.repository(path), now },
     signal: env.signal,
     closing: env.closing,
+    scan: env.scan,
     request: (url) => currentRequest(deps, directory, url),
     policy: async (owner) => ({ ...(await ownerPolicy(ctx, owner)), model: await modelOf(owner) }),
     exists,

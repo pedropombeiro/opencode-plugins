@@ -43,10 +43,19 @@ export interface WorktreeRequest {
   headSha: string;
 }
 
+// A known local checkout that may belong to another repository.
+export interface KnownCheckout {
+  directory: string;
+  projectID?: string;
+}
+
 // The worktree a turn runs in.
 export interface WorktreePlacement {
   directory: string;
   created: boolean;
+  // The OpenCode project ID of the repository containing `directory` when it
+  // differs from the owning session's project, or `null` when unknown.
+  projectID?: string | null;
   // The remote of the source project, for the push command.
   remote?: string;
   // Whether the worktree has a detached HEAD instead of the source branch.
@@ -57,8 +66,11 @@ export interface WorktreeDependencies {
   exec: Exec;
   claims: Claims;
   projectID: string;
-  // The owning session's checkout, whose repository the worktree shares.
+  // The owning session's checkout, whose repository the worktree shares by default.
   ownerDirectory: string;
+  // Other known local checkouts to search when `ownerDirectory` does not have
+  // a remote for the PR/MR's source project.
+  checkouts?: () => Promise<readonly KnownCheckout[]>;
   worktree: {
     create: (input: {
       projectID: string;
@@ -73,7 +85,7 @@ export interface WorktreeDependencies {
   // Every non-archived session in the checkout, in its directory or below
   // it, including subagents, whose work in the checkout counts as much as
   // their parent's. Rejects when they can't all be read.
-  sessions: (directory: string) => Promise<DirectorySession[]>;
+  sessions: (directory: string, projectID?: string) => Promise<DirectorySession[]>;
   // The checkout's branch and the source it pushes to.
   repository: (directory: string) => Promise<RepositoryLookup>;
   now: () => number;
@@ -139,6 +151,94 @@ async function git(run: Exec, directory: string, args: string[]) {
   return result.code === 0;
 }
 
+interface ResolvedCheckout {
+  directory: string;
+  projectID?: string;
+  remote?: string;
+  entries: WorktreeEntry[];
+  excludeTop?: string;
+}
+
+// Finds the local repository to prepare the worktree from: the owning
+// session's checkout when it has a remote for the source project, otherwise a
+// known local checkout with a matching remote, or the owning checkout when it
+// already holds the head commit.
+async function resolveCheckout(
+  deps: WorktreeDependencies,
+  request: WorktreeRequest,
+): Promise<ResolvedCheckout> {
+  const { exec, ownerDirectory } = deps;
+  const project = { host: request.host, path: request.sourceProject };
+  const owner = await checkoutState(exec, ownerDirectory);
+  const ownerEntries = owner ? await listWorktrees(exec, ownerDirectory) : undefined;
+  const ownerRemote = owner ? await remoteFor(exec, ownerDirectory, project) : undefined;
+
+  if (owner && ownerRemote) {
+    if (!ownerEntries) throw new Error("Could not read the repository's worktrees");
+
+    return {
+      directory: ownerDirectory,
+      projectID: deps.projectID,
+      remote: ownerRemote,
+      entries: ownerEntries,
+      excludeTop: owner.top,
+    };
+  }
+
+  const seen = new Set<string>([canonical(owner?.top ?? ownerDirectory)]);
+  let others: readonly KnownCheckout[] = [];
+
+  try {
+    others = (await deps.checkouts?.()) ?? [];
+  } catch {
+    // Ignore checkout discovery failures and fall back to the owning checkout.
+  }
+
+  let fallback: ResolvedCheckout | undefined;
+
+  for (const candidate of others) {
+    const key = canonical(candidate.directory);
+
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    const remote = await remoteFor(exec, candidate.directory, project);
+
+    if (!remote) continue;
+
+    const entries = await listWorktrees(exec, candidate.directory);
+
+    if (!entries) continue;
+
+    const resolved: ResolvedCheckout = {
+      directory: candidate.directory,
+      ...(candidate.projectID ? { projectID: candidate.projectID } : {}),
+      remote,
+      entries,
+      ...(owner ? { excludeTop: owner.top } : {}),
+    };
+
+    if (candidate.projectID) return resolved;
+
+    fallback ??= resolved;
+  }
+
+  if (fallback) return fallback;
+
+  if (owner && ownerEntries && (await hasCommit(exec, ownerDirectory, request.headSha))) {
+    return {
+      directory: ownerDirectory,
+      projectID: deps.projectID,
+      entries: ownerEntries,
+      excludeTop: owner.top,
+    };
+  }
+
+  throw new Ineligible(
+    `The head commit is not available in ${ownerDirectory}, and no known local checkout has a remote for ${request.sourceProject}.`,
+  );
+}
+
 // Finds or creates a worktree at the PR/MR's head commit, and locks it for
 // the attempt. Rejects with `Ineligible` when the commit can't be had.
 export async function prepareWorktree(
@@ -146,25 +246,17 @@ export async function prepareWorktree(
   request: WorktreeRequest,
   holder: CheckoutLock,
 ): Promise<WorktreePlacement> {
-  const { exec, ownerDirectory } = deps;
-  const owner = await checkoutState(exec, ownerDirectory);
-  const entries = await listWorktrees(exec, ownerDirectory);
+  const { exec } = deps;
+  const target = await resolveCheckout(deps, request);
+  const { directory: repoDirectory, entries, remote, projectID: targetProjectID } = target;
+  const projectOverride =
+    targetProjectID === deps.projectID ? {} : { projectID: targetProjectID ?? null };
 
-  if (!owner || !entries) throw new Error("Could not read the repository's worktrees");
-  const remote = await remoteFor(exec, ownerDirectory, {
-    host: request.host,
-    path: request.sourceProject,
-  });
-
-  if (!(await hasCommit(exec, ownerDirectory, request.headSha))) {
-    if (!remote)
+  if (remote && !(await hasCommit(exec, repoDirectory, request.headSha))) {
+    await fetchBranch(exec, repoDirectory, remote, request.sourceBranch);
+    if (!(await hasCommit(exec, repoDirectory, request.headSha)))
       throw new Ineligible(
-        `The head commit isn't available, and no remote points to ${request.sourceProject} to fetch it from.`,
-      );
-    await fetchBranch(exec, ownerDirectory, remote, request.sourceBranch);
-    if (!(await hasCommit(exec, ownerDirectory, request.headSha)))
-      throw new Ineligible(
-        `The head commit isn't available, even after fetching ${request.sourceBranch} from ${remote}.`,
+        `The head commit isn't available in ${repoDirectory}, even after fetching ${request.sourceBranch} from ${remote}.`,
       );
   }
 
@@ -174,7 +266,8 @@ export async function prepareWorktree(
   const ours = (entry: WorktreeEntry) =>
     created.some((row) => row.directory === entry.directory && row.url === request.url);
   const usable = entries.filter(
-    (entry) => !entry.unusable && entry.directory !== owner.top && entry.head === request.headSha,
+    (entry) =>
+      !entry.unusable && entry.directory !== target.excludeTop && entry.head === request.headSha,
   );
   // Forgekeeper's own worktree for the PR/MR first, even with the changes an
   // earlier batch left, then any other clean one on the branch or detached.
@@ -192,7 +285,7 @@ export async function prepareWorktree(
     // source project, and no one else uses it or left changes there.
     const refusal =
       (await worktreeMismatch(exec, deps.repository, entry.directory, request)) ??
-      (await worktreeAdmission(deps, entry.directory, request.url));
+      (await worktreeAdmission(deps, entry.directory, request.url, undefined, targetProjectID));
 
     if (refusal) {
       await deps.claims.locks.release(holder);
@@ -208,6 +301,7 @@ export async function prepareWorktree(
     return {
       directory: entry.directory,
       created: createdByUs,
+      ...projectOverride,
       ...(remote ? { remote } : {}),
       detached: !entry.branch,
     };
@@ -219,13 +313,28 @@ export async function prepareWorktree(
     holder,
     entries,
     created,
-    owner.top,
+    target.excludeTop,
     remote,
+    targetProjectID,
   );
 
-  if (advanced) return advanced;
+  if (advanced) return { ...advanced, ...projectOverride };
 
-  return createWorktree(deps, request, holder, entries, remote);
+  if (!targetProjectID)
+    throw new Ineligible(
+      `Found a checkout for ${request.sourceProject} at ${repoDirectory}, but its OpenCode project is unknown, so Forgekeeper cannot create a worktree there.`,
+    );
+
+  const createdPlacement = await createWorktree(
+    deps,
+    request,
+    holder,
+    entries,
+    remote,
+    targetProjectID,
+  );
+
+  return { ...createdPlacement, ...projectOverride };
 }
 
 async function recordKnownHead(claims: Claims, directory: string, headSha: string): Promise<void> {
@@ -249,8 +358,9 @@ async function advanceOwnedWorktree(
   holder: CheckoutLock,
   entries: WorktreeEntry[],
   created: readonly RecordedWorktree[],
-  ownerTop: string,
+  ownerTop: string | undefined,
   remote: string | undefined,
+  projectID: string | undefined,
 ): Promise<WorktreePlacement | undefined> {
   const { exec, claims } = deps;
   const reusable = entries.filter(
@@ -276,7 +386,7 @@ async function advanceOwnedWorktree(
         continue;
       }
 
-      const sessions = await deps.sessions(entry.directory);
+      const sessions = await deps.sessions(entry.directory, projectID);
 
       if (sessions.some(isBusy) || sessions.some((session) => !linkedTree(session, sessions))) {
         await claims.locks.release(holder);
@@ -440,8 +550,9 @@ export async function worktreeAdmission(
   directory: string,
   url: string,
   except?: string,
+  projectID?: string,
 ): Promise<string | undefined> {
-  const sessions = await deps.sessions(directory);
+  const sessions = await deps.sessions(directory, projectID);
 
   if (sessions.some((session) => session.id !== except && isBusy(session)))
     return `Another session is running in ${directory}`;
@@ -458,8 +569,9 @@ async function createWorktree(
   holder: CheckoutLock,
   entries: WorktreeEntry[],
   remote: string | undefined,
+  projectID: string,
 ): Promise<WorktreePlacement> {
-  const { exec, claims, projectID } = deps;
+  const { exec, claims } = deps;
   const creation = randomBytes(4).toString('hex');
   const name = worktreeName(request, creation);
   const at = deps.now();
@@ -766,7 +878,7 @@ async function removable(
   getAttempts: () => Promise<AutomationRecord[]>,
 ): Promise<{ linked: DirectorySession[]; force: boolean } | undefined> {
   const { directory } = row;
-  const sessions = await deps.sessions(directory);
+  const sessions = await deps.sessions(directory, deps.projectID);
 
   if (sessions.some(isBusy) || sessions.some((session) => !linkedTree(session, sessions)))
     return undefined;
@@ -835,7 +947,7 @@ export async function inspectWorktrees(
 
     if (mrState === 'opened' && !superseded) continue;
 
-    const sessions = await deps.sessions(row.directory).catch(() => undefined);
+    const sessions = await deps.sessions(row.directory, deps.projectID).catch(() => undefined);
     const locked = await claims.locks.active(row.directory);
     const removingActive = row.state === 'removing' && deps.now() - row.at < REMOVAL_TIME;
     const busy = sessions === undefined || sessions.some(isBusy) || locked || removingActive;
@@ -931,7 +1043,7 @@ export async function removeWorktrees(
       continue;
     }
 
-    const sessions = await deps.sessions(directory).catch(() => undefined);
+    const sessions = await deps.sessions(directory, deps.projectID).catch(() => undefined);
 
     if (!sessions) {
       await claims.worktrees.cancelRemoval(removing);

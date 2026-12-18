@@ -7,7 +7,7 @@ import type { Exec } from './exec';
 import { resolveRepository } from './git';
 import { Ineligible, type AutomationRecord } from './review-automation';
 import { createReviewClaims, type CheckoutLock, type RecordedWorktree } from './review-claim';
-import { linkedMetadata, type DirectorySession } from './linked-session';
+import { linkedMetadata, presenceKey, type DirectorySession } from './linked-session';
 import type { Plugin } from '@opencode/plugin';
 import { createLocalEnvironment } from './local-automation-environment';
 import type { UpdateExecution } from './automation-environment';
@@ -613,6 +613,599 @@ describe('prepareWorktree', () => {
       expect(placement.directory).not.toBe(existing);
       expect(placement).toMatchObject({ detached: true, remote: 'fork' });
       expect(await f.claims.locks.read(existing)).toBeUndefined();
+    });
+  });
+
+  describe('when the MR belongs to another repository', () => {
+    const OTHER_URL = 'https://gitlab.com/other/repo/-/merge_requests/12';
+    const OTHER_REMOTE = 'https://gitlab.com/other/repo.git';
+    let otherOrigin: string;
+    let otherMain: string;
+    let otherHead: string;
+
+    beforeEach(async () => {
+      otherOrigin = join(root, 'other-origin.git');
+      otherMain = join(root, 'other-main');
+      mkdirSync(otherMain);
+      await git(root, 'init', '--quiet', '--bare', otherOrigin);
+      await git(otherMain, 'init', '--quiet', '--initial-branch=main');
+      await git(otherMain, 'config', 'user.name', 'Test');
+      await git(otherMain, 'config', 'user.email', 'test@example.com');
+      await git(otherMain, 'config', `url.${otherOrigin}.insteadOf`, OTHER_REMOTE);
+      await git(otherMain, 'remote', 'add', 'origin', OTHER_REMOTE);
+      writeFileSync(join(otherMain, 'app.txt'), 'v1\n');
+      await git(otherMain, 'add', 'app.txt');
+      await git(otherMain, 'commit', '--quiet', '-m', 'init');
+      await git(otherMain, 'switch', '--quiet', '-c', 'skills-fix');
+      writeFileSync(join(otherMain, 'app.txt'), 'v2\n');
+      await git(otherMain, 'commit', '--quiet', '-am', 'fix');
+      await git(otherMain, 'push', '--quiet', 'origin', 'main', 'skills-fix');
+      otherHead = await git(otherMain, 'rev-parse', 'skills-fix');
+    });
+
+    const otherRequest = (overrides: Partial<WorktreeRequest> = {}): WorktreeRequest => ({
+      url: OTHER_URL,
+      host: 'gitlab.com',
+      iid: '12',
+      sourceProject: 'other/repo',
+      sourceBranch: 'skills-fix',
+      headSha: otherHead,
+      ...overrides,
+    });
+
+    test('reuses a known matching checkout for repository B and leaves repository A untouched', async () => {
+      const aHeadBefore = await git(main, 'rev-parse', 'HEAD');
+      const f = fixture();
+      const sessionScopes: (string | undefined)[] = [];
+      const deps: WorktreeDependencies = {
+        ...f.deps,
+        checkouts: async () => [{ directory: otherMain, projectID: 'project-b' }],
+        sessions: async (_directory, projectID) => {
+          sessionScopes.push(projectID);
+          return [];
+        },
+      };
+      const placement = await prepareWorktree(deps, otherRequest(), await f.lock());
+
+      expect(placement).toEqual({
+        directory: otherMain,
+        created: false,
+        projectID: 'project-b',
+        remote: 'origin',
+        detached: false,
+      });
+      expect(sessionScopes).toEqual(['project-b']);
+      expect(f.created).toEqual([]);
+      expect(await git(main, 'rev-parse', 'HEAD')).toBe(aHeadBefore);
+      expect(await f.claims.locks.read(otherMain)).toEqual(lock());
+    });
+
+    test('fetches and creates a worktree in repository B without touching repository A', async () => {
+      const pusher = join(root, 'other-pusher');
+
+      await git(root, 'clone', '--quiet', otherOrigin, pusher);
+      await git(pusher, 'config', 'user.name', 'Test');
+      await git(pusher, 'config', 'user.email', 'test@example.com');
+      await git(pusher, 'switch', '--quiet', 'skills-fix');
+      writeFileSync(join(pusher, 'app.txt'), 'v3\n');
+      await git(pusher, 'commit', '--quiet', '-am', 'pushed');
+      await git(pusher, 'push', '--quiet', 'origin', 'skills-fix');
+      const pushedSha = await git(pusher, 'rev-parse', 'skills-fix');
+
+      await git(otherMain, 'switch', '--quiet', 'main');
+      const createdInProjects: string[] = [];
+      const f = fixture();
+      const deps: WorktreeDependencies = {
+        ...f.deps,
+        checkouts: async () => [
+          { directory: main, projectID: 'project' },
+          { directory: join(root, 'missing-dir'), projectID: 'missing' },
+          { directory: otherMain, projectID: 'project-b' },
+        ],
+        worktree: {
+          ...f.deps.worktree,
+          async create({ projectID, branch, name }) {
+            createdInProjects.push(projectID);
+            const sourceRepo = projectID === 'project-b' ? otherMain : main;
+            const directory = join(root, name!);
+
+            await git(
+              sourceRepo,
+              'worktree',
+              'add',
+              '--quiet',
+              '--detach',
+              directory,
+              branch ?? 'HEAD',
+            );
+            f.created.push(directory);
+            return { directory };
+          },
+        },
+      };
+      const placement = await prepareWorktree(
+        deps,
+        otherRequest({ headSha: pushedSha }),
+        await f.lock(),
+      );
+
+      expect(createdInProjects).toEqual(['project-b']);
+      expect(placement).toMatchObject({
+        created: true,
+        projectID: 'project-b',
+        remote: 'origin',
+        detached: true,
+      });
+      expect(await git(placement.directory, 'rev-parse', 'HEAD')).toBe(pushedSha);
+      // Repository A never received repository B's commit.
+      expect(
+        (await run('git', ['cat-file', '-e', `${pushedSha}^{commit}`], { cwd: main })).code,
+      ).not.toBe(0);
+      const recorded = await f.claims.worktrees.read(placement.directory);
+
+      expect(recorded).toMatchObject({ projectID: 'project-b', url: OTHER_URL });
+    });
+
+    test('names the checked directory and source project when no checkout matches', async () => {
+      const f = fixture();
+      const deps: WorktreeDependencies = {
+        ...f.deps,
+        checkouts: async () => [],
+      };
+      const error = await prepareWorktree(deps, otherRequest(), await f.lock()).catch(
+        (caught) => caught,
+      );
+
+      expect(error).toBeInstanceOf(Ineligible);
+      expect(error.message).toContain(main);
+      expect(error.message).toContain('other/repo');
+    });
+
+    test('refuses to create a worktree when the matching checkout has no OpenCode project ID', async () => {
+      await git(otherMain, 'switch', '--quiet', 'main');
+      const f = fixture();
+      const deps: WorktreeDependencies = {
+        ...f.deps,
+        checkouts: async () => [{ directory: otherMain }],
+      };
+      const error = await prepareWorktree(deps, otherRequest(), await f.lock()).catch(
+        (caught) => caught,
+      );
+
+      expect(error).toBeInstanceOf(Ineligible);
+      expect(error.message).toContain('other/repo');
+      expect(error.message).toContain(otherMain);
+      expect(f.created).toEqual([]);
+    });
+
+    test('prefers a matching checkout with a known project ID over one without', async () => {
+      await git(otherMain, 'switch', '--quiet', 'main');
+      const otherClone = join(root, 'other-clone');
+
+      await git(root, 'clone', '--quiet', otherOrigin, otherClone);
+      await git(otherClone, 'config', `url.${otherOrigin}.insteadOf`, OTHER_REMOTE);
+      await git(otherClone, 'remote', 'set-url', 'origin', OTHER_REMOTE);
+      await git(otherClone, 'switch', '--quiet', 'skills-fix');
+
+      const f = fixture();
+      const deps: WorktreeDependencies = {
+        ...f.deps,
+        checkouts: async () => [
+          { directory: otherMain },
+          { directory: otherClone, projectID: 'project-b' },
+        ],
+      };
+      const placement = await prepareWorktree(deps, otherRequest(), await f.lock());
+
+      expect(placement).toEqual({
+        directory: otherClone,
+        created: false,
+        projectID: 'project-b',
+        remote: 'origin',
+        detached: false,
+      });
+    });
+
+    test('falls back to the owning checkout when it already has the head commit without a remote', async () => {
+      const f = fixture();
+      const deps: WorktreeDependencies = {
+        ...f.deps,
+        checkouts: async () => [],
+      };
+      const placement = await prepareWorktree(
+        deps,
+        await request({ sourceProject: 'fork/unconfigured' }),
+        await f.lock(),
+      );
+
+      expect(placement).toMatchObject({ created: true, detached: true });
+      expect(placement.remote).toBeUndefined();
+    });
+
+    test('local provider discovers repository B from known checkouts and scopes sessions to it', async () => {
+      const f = fixture();
+
+      await f.lock();
+      await f.claims.worktrees.save({
+        key: join(root, 'recorded-wt'),
+        directory: join(root, 'recorded-wt'),
+        name: 'recorded-wt',
+        url: 'https://gitlab.com/other/recorded/-/merge_requests/1',
+        projectID: 'recorded-proj',
+        state: 'ready',
+        at: 1,
+      });
+      let record = (await f.claims.records.read('b1'))!;
+      const execution = {
+        stage: 'provisioning' as const,
+        provider: 'local-worktree',
+        version: 1,
+        state: {},
+      };
+
+      record = {
+        ...record,
+        item: { ...record.item, url: OTHER_URL },
+        execution,
+      };
+      const claim = { batch: 'b1', messageID: 'm-b1', sessionID: 'one' };
+
+      await f.claims.records.save(record, await f.claims.records.read('b1'));
+      await f.claims.release(`${URL}#b1`, claim);
+      expect(await f.claims.acquire(OTHER_URL, claim)).toBe(true);
+
+      const listCalls: Record<string, unknown>[] = [];
+      const createdSessions: { directory: string }[] = [];
+      const staleDir = join(root, 'stale-dir');
+      const inboxDir = join(root, 'inbox-dir');
+      const ctx = {
+        location: { directory: main, project: { id: 'project' } },
+        worktree: f.deps.worktree,
+        plugin: { list: async () => ({ data: [{ id: PLUGIN_ID, state: { status: 'active' } }] }) },
+        session: {
+          get: async ({ sessionID }: { sessionID: string }) => ({
+            id: sessionID,
+            agent: 'build',
+            time: {},
+          }),
+          list: async (query: Record<string, unknown>) => {
+            listCalls.push(query);
+            if (!query.project && !query.directory) {
+              if (!query.cursor) {
+                return {
+                  data: [
+                    { id: 's-stale', projectID: 'stale-proj', location: { directory: staleDir } },
+                  ],
+                  cursor: { next: 'p2' },
+                };
+              }
+
+              return {
+                data: [
+                  { id: 's-other', projectID: 'project-b', location: { directory: otherMain } },
+                ],
+                cursor: {},
+              };
+            }
+
+            return { data: [], cursor: {} };
+          },
+          create: async (value: { location: { directory: string } }) => {
+            createdSessions.push({ directory: value.location.directory });
+            return { id: 'linked-b' };
+          },
+          update: async () => ({}),
+        },
+      } as unknown as Plugin.Context;
+
+      const provider = createLocalEnvironment({
+        ctx,
+        deps: f.deps,
+        signal: new AbortController().signal,
+        closing: () => false,
+        scan: async (prefix) => {
+          if (prefix === 'automation-hosts/') {
+            return [
+              {
+                key: presenceKey(otherMain),
+                value: { at: 1_000, instance: 'b', rules: [] },
+              },
+              {
+                key: presenceKey(staleDir),
+                value: { at: -200_000, instance: 'stale', rules: [], projectID: 'stale-proj' },
+              },
+              { key: 'automation-hosts/%E0%A4%A', value: {} },
+            ];
+          }
+
+          if (prefix === 'feedback-inbox/') {
+            return [{ key: `feedback-inbox/${encodeURIComponent(inboxDir)}`, value: {} }];
+          }
+
+          return [];
+        },
+        request: async () => ({
+          state: 'opened',
+          headSha: otherHead,
+          sourceProject: 'other/repo',
+          sourceBranch: 'skills-fix',
+        }),
+        policy: async () => ({ agent: 'build', permissions: [] }),
+        exists: async () => true,
+        outcome: async () => 'completed',
+        startContext: () => ({
+          pending: async () => {},
+          rules: async () => [],
+          check: async () => [],
+        }),
+        pushNotice: () => 'push',
+      });
+      const update: UpdateExecution = async (patch) => {
+        const next = {
+          ...record,
+          execution: { ...record.execution!, ...patch } as typeof execution,
+        };
+
+        if (!(await f.claims.records.save(next, record))) throw new Error('Stale attempt');
+        record = next;
+        return record;
+      };
+
+      const provisioned = await provider.provision(record, update);
+
+      expect(provisioned.execution?.state).toMatchObject({
+        directory: otherMain,
+        projectID: 'project-b',
+        sessionID: 'linked-b',
+        remote: 'origin',
+        detached: false,
+      });
+      expect(createdSessions).toEqual([{ directory: otherMain }]);
+
+      const ready = {
+        ...provisioned,
+        execution: { ...provisioned.execution!, stage: 'submitting' as const, prompt: 'task' },
+      };
+
+      await provider.verify(ready);
+      expect(listCalls).toContainEqual({ project: 'project-b', archived: false, limit: 200 });
+    });
+
+    test('recovers an interrupted session creation in repository B when projectID is unknown', async () => {
+      const f = fixture();
+
+      await f.lock();
+      let record = (await f.claims.records.read('b1'))!;
+      const execution = {
+        stage: 'provisioning' as const,
+        provider: 'local-worktree',
+        version: 1,
+        state: {},
+      };
+
+      record = {
+        ...record,
+        item: { ...record.item, url: OTHER_URL },
+        execution,
+      };
+      const claim = { batch: 'b1', messageID: 'm-b1', sessionID: 'one' };
+
+      await f.claims.records.save(record, await f.claims.records.read('b1'));
+      await f.claims.release(`${URL}#b1`, claim);
+      expect(await f.claims.acquire(OTHER_URL, claim)).toBe(true);
+
+      const listCalls: Record<string, unknown>[] = [];
+      const bSessions: {
+        id: string;
+        location: { directory: string };
+        metadata?: Record<string, unknown>;
+      }[] = [];
+      let creates = 0;
+      const ctx = {
+        location: { directory: main, project: { id: 'project' } },
+        worktree: f.deps.worktree,
+        plugin: { list: async () => ({ data: [{ id: PLUGIN_ID, state: { status: 'active' } }] }) },
+        session: {
+          get: async ({ sessionID }: { sessionID: string }) => ({
+            id: sessionID,
+            agent: 'build',
+            time: {},
+          }),
+          list: async (query: Record<string, unknown>) => {
+            listCalls.push(query);
+            if (query.directory === otherMain) return { data: bSessions, cursor: {} };
+
+            return { data: [], cursor: {} };
+          },
+          create: async (value: {
+            location: { directory: string };
+            metadata?: Record<string, unknown>;
+          }) => {
+            creates += 1;
+            bSessions.push({
+              id: 'linked-b',
+              location: { directory: value.location.directory },
+              metadata: value.metadata,
+            });
+            throw new Error('response lost');
+          },
+          update: async () => ({}),
+        },
+      } as unknown as Plugin.Context;
+
+      const make = () =>
+        createLocalEnvironment({
+          ctx,
+          deps: f.deps,
+          signal: new AbortController().signal,
+          closing: () => false,
+          scan: async (prefix) => {
+            if (prefix === 'feedback-inbox/') {
+              return [{ key: `feedback-inbox/${encodeURIComponent(otherMain)}`, value: {} }];
+            }
+
+            return [];
+          },
+          request: async () => ({
+            state: 'opened',
+            headSha: otherHead,
+            sourceProject: 'other/repo',
+            sourceBranch: 'skills-fix',
+          }),
+          policy: async () => ({ agent: 'build', permissions: [] }),
+          exists: async () => true,
+          outcome: async () => 'completed',
+          startContext: () => ({
+            pending: async () => {},
+            rules: async () => [],
+            check: async () => [],
+          }),
+          pushNotice: () => 'push',
+        });
+      const update: UpdateExecution = async (patch) => {
+        const next = {
+          ...record,
+          execution: { ...record.execution!, ...patch } as typeof execution,
+        };
+
+        if (!(await f.claims.records.save(next, record))) throw new Error('Stale attempt');
+        record = next;
+        return record;
+      };
+
+      await expect(make().provision(record, update)).rejects.toThrow(
+        'Linked session creation could not be confirmed',
+      );
+      expect(record.execution?.state).toMatchObject({
+        directory: otherMain,
+        projectID: null,
+        sessionCreating: true,
+      });
+
+      const recovered = make();
+
+      await recovered.recover(record);
+      const provisioned = await recovered.provision(record, update);
+
+      expect(creates).toBe(1);
+      expect(provisioned.execution?.state).toMatchObject({
+        directory: otherMain,
+        projectID: null,
+        sessionID: 'linked-b',
+        sessionCreating: false,
+      });
+
+      const ready = {
+        ...provisioned,
+        execution: { ...provisioned.execution!, stage: 'submitting' as const, prompt: 'task' },
+      };
+
+      await recovered.verify(ready);
+      expect(listCalls).toContainEqual({ directory: otherMain, archived: false, limit: 200 });
+      expect(listCalls.some((call) => call.project === 'project')).toBe(false);
+    });
+
+    test('ignores stale presence projectID instead of creating a worktree in the old project', async () => {
+      const f = fixture();
+
+      await f.lock();
+      writeFileSync(join(otherMain, 'dirty.txt'), 'uncommitted\n');
+      let record = (await f.claims.records.read('b1'))!;
+      const execution = {
+        stage: 'provisioning' as const,
+        provider: 'local-worktree',
+        version: 1,
+        state: {},
+      };
+
+      record = {
+        ...record,
+        item: { ...record.item, url: OTHER_URL },
+        execution,
+      };
+      const claim = { batch: 'b1', messageID: 'm-b1', sessionID: 'one' };
+
+      await f.claims.records.save(record, await f.claims.records.read('b1'));
+      await f.claims.release(`${URL}#b1`, claim);
+      expect(await f.claims.acquire(OTHER_URL, claim)).toBe(true);
+
+      const createdIn: string[] = [];
+      const ctx = {
+        location: { directory: main, project: { id: 'project' } },
+        worktree: {
+          ...f.deps.worktree,
+          create: async (input: { projectID: string; branch: string; name: string }) => {
+            createdIn.push(input.projectID);
+            return f.deps.worktree.create(input);
+          },
+        },
+        plugin: { list: async () => ({ data: [{ id: PLUGIN_ID, state: { status: 'active' } }] }) },
+        session: {
+          get: async ({ sessionID }: { sessionID: string }) => ({
+            id: sessionID,
+            agent: 'build',
+            time: {},
+          }),
+          list: async () => ({ data: [], cursor: {} }),
+          create: async () => ({ id: 'linked-b' }),
+          update: async () => ({}),
+        },
+      } as unknown as Plugin.Context;
+
+      const provider = createLocalEnvironment({
+        ctx,
+        deps: f.deps,
+        signal: new AbortController().signal,
+        closing: () => false,
+        scan: async (prefix) => {
+          if (prefix === 'automation-hosts/') {
+            return [
+              {
+                key: presenceKey(otherMain),
+                value: {
+                  at: -200_000,
+                  instance: 'stale',
+                  rules: [],
+                  projectID: 'stale-project-c',
+                },
+              },
+            ];
+          }
+
+          return [];
+        },
+        request: async () => ({
+          state: 'opened',
+          headSha: otherHead,
+          sourceProject: 'other/repo',
+          sourceBranch: 'skills-fix',
+        }),
+        policy: async () => ({ agent: 'build', permissions: [] }),
+        exists: async () => true,
+        outcome: async () => 'completed',
+        startContext: () => ({
+          pending: async () => {},
+          rules: async () => [],
+          check: async () => [],
+        }),
+        pushNotice: () => 'push',
+      });
+      const update: UpdateExecution = async (patch) => {
+        const next = {
+          ...record,
+          execution: { ...record.execution!, ...patch } as typeof execution,
+        };
+
+        if (!(await f.claims.records.save(next, record))) throw new Error('Stale attempt');
+        record = next;
+        return record;
+      };
+
+      await expect(provider.provision(record, update)).rejects.toThrow(
+        'OpenCode project is unknown, so Forgekeeper cannot create a worktree there',
+      );
+      expect(createdIn).toEqual([]);
+      expect(f.created).toEqual([]);
     });
   });
 });

@@ -1734,6 +1734,7 @@ export async function setupStatus(
       at: (deps.now ?? Date.now)(),
       instance,
       rules: automationRules,
+      ...(projectID && projectID !== 'global' ? { projectID } : {}),
     };
 
     void ctx.storage.set(presenceKey(directory), presence as never).catch(() => {});
