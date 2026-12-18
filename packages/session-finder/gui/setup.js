@@ -86,6 +86,7 @@ function setup(ctx) {
             placeholder: 'Enter a keyword or phrase',
             icon: 'search',
             clearable: true,
+            w: 'full',
           }),
           ui.row({ gap: 8 }, [
             ui.button({
@@ -101,13 +102,26 @@ function setup(ctx) {
             (option) => option.value,
             (option) => option.description,
             (option) =>
-              ui.col({ gap: 2, key: option.value }, [
-                ui.button({ text: option.title, variant: 'ghost', onPress: () => open(option.value) }),
-                ui.text(scoped ? `${option.category} · ${option.description}` : option.description, {
-                  size: 12,
-                  color: 'text-weak',
-                }),
-              ]),
+              // The host centers button labels, so the rows are plain text
+              // in a clickable column, the way the app's own lists read.
+              ui.col(
+                {
+                  gap: 2,
+                  key: option.value,
+                  cursor: 'pointer',
+                  hover: 'surface-hover',
+                  press: 'surface-press',
+                  onPress: () => open(option.value),
+                },
+                [
+                  ui.text(option.title, { weight: 'medium', wrap: true }),
+                  ui.text(scoped ? `${option.category} · ${option.description}` : option.description, {
+                    size: 12,
+                    color: 'text-weak',
+                    wrap: true,
+                  }),
+                ],
+              ),
           ),
         ]);
       }),

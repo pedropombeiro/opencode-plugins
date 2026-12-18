@@ -277,9 +277,9 @@ test('the slash command opens the dialog and searches its argument', async () =>
     input: { query: 'keyword', limit: 30, titles: true, sessionID: 'ses_1', directory: '/repo' },
   });
 
-  const buttons = findAll(app.render(), 'button');
+  const buttons = findAll(app.render(), 'text');
 
-  expect(buttons.some((button) => button.props.text === 'alpha')).toBe(true);
+  expect(buttons.some((text) => text.content === 'alpha')).toBe(true);
 });
 
 test('submitting runs the search and an empty query stays quiet', async () => {
@@ -302,11 +302,13 @@ test('clicking a result opens its session and closes the dialog', async () => {
   app.command.run('term');
   await flush();
 
-  const titleButton = findAll(app.render(), 'button').find(
-    (button) => button.props.text === 'alpha',
+  const row = findAll(app.render(), 'col').find(
+    (node) =>
+      typeof node.props.onPress === 'function' &&
+      node.children?.some((child) => (child as UiNode).content === 'alpha'),
   );
 
-  titleButton?.props.onPress?.();
+  row?.props.onPress?.();
 
   expect(app.tabsOpened).toEqual([{ sessionId: 'alpha', focus: true }]);
   expect(app.isDialogClosed()).toBe(true);
