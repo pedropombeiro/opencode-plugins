@@ -58,21 +58,30 @@ export function statusPill(
       ? snapshot.lookup.requests[0].awaitingReviewers
       : undefined;
   const requests = snapshot.lookup?.kind === 'found' ? snapshot.lookup.requests : [];
+  // The menu names each request with its title, the way the status panel does.
+  const titles = new Map(requests.map((request) => [request.url, request.title]));
   const tones = [
     ...segments.map((segment) => segment.tone),
     ...(cleanupOnly ? (['success'] as const) : []),
   ];
 
-  // The segment row shared by the menu branches.
+  // The segment row shared by the menu branches. A request reference names
+  // the request with its title, the way the status panel does.
   const segmentRow = (segment: Segment, index: number): PillRow => {
     const tone = rowTone(segment.tone);
+    let label = segment.text;
+
+    if (segment.text.startsWith('awaiting ') && pending?.length)
+      label = `awaiting ${pending.map((username) => `@${username}`).join(', ')}`;
+    else {
+      const title = segment.url ? titles.get(segment.url) : undefined;
+
+      if (title) label = `${segment.text} · ${title}`;
+    }
 
     return {
       id: `segment-${index}`,
-      label:
-        segment.text.startsWith('awaiting ') && pending?.length
-          ? `awaiting ${pending.map((username) => `@${username}`).join(', ')}`
-          : segment.text,
+      label,
       ...(segment.url ? { icon: 'outline-arrow-up-right' } : {}),
       ...(tone ? { tone } : {}),
       ...(segment.url ? { run: () => actions.external(segment.url!) } : {}),
