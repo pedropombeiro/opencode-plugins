@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.6.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-session-finder-1.6.0...opencode-session-finder-1.6.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **main:** keep gui/plugin.toml versions in sync with package.json ([#452](https://github.com/pedropombeiro/opencode-plugins/issues/452)) ([cb07589](https://github.com/pedropombeiro/opencode-plugins/commit/cb0758944c00b9b927f4ff0ee2c57fdd051303be))
+
 ## [1.6.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-session-finder-1.5.3...opencode-session-finder-1.6.0) (2026-12-18)
 
 
