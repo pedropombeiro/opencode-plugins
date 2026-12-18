@@ -970,6 +970,243 @@ describe('prepareWorktree', () => {
       await provider.verify(ready);
       expect(listCalls).toContainEqual({ project: 'project-b', archived: false, limit: 200 });
     });
+
+    test('recovers an interrupted session creation in repository B when projectID is unknown', async () => {
+      const f = fixture();
+
+      await f.lock();
+      let record = (await f.claims.records.read('b1'))!;
+      const execution = {
+        stage: 'provisioning' as const,
+        provider: 'local-worktree',
+        version: 1,
+        state: {},
+      };
+
+      record = {
+        ...record,
+        item: { ...record.item, url: OTHER_URL },
+        execution,
+      };
+      const claim = { batch: 'b1', messageID: 'm-b1', sessionID: 'one' };
+
+      await f.claims.records.save(record, await f.claims.records.read('b1'));
+      await f.claims.release(`${URL}#b1`, claim);
+      expect(await f.claims.acquire(OTHER_URL, claim)).toBe(true);
+
+      const listCalls: Record<string, unknown>[] = [];
+      const bSessions: {
+        id: string;
+        location: { directory: string };
+        metadata?: Record<string, unknown>;
+      }[] = [];
+      let creates = 0;
+      const ctx = {
+        location: { directory: main, project: { id: 'project' } },
+        worktree: f.deps.worktree,
+        plugin: { list: async () => ({ data: [{ id: PLUGIN_ID, state: { status: 'active' } }] }) },
+        session: {
+          get: async ({ sessionID }: { sessionID: string }) => ({
+            id: sessionID,
+            agent: 'build',
+            time: {},
+          }),
+          list: async (query: Record<string, unknown>) => {
+            listCalls.push(query);
+            if (query.directory === otherMain) return { data: bSessions, cursor: {} };
+
+            return { data: [], cursor: {} };
+          },
+          create: async (value: {
+            location: { directory: string };
+            metadata?: Record<string, unknown>;
+          }) => {
+            creates += 1;
+            bSessions.push({
+              id: 'linked-b',
+              location: { directory: value.location.directory },
+              metadata: value.metadata,
+            });
+            throw new Error('response lost');
+          },
+          update: async () => ({}),
+        },
+      } as unknown as Plugin.Context;
+
+      const make = () =>
+        createLocalEnvironment({
+          ctx,
+          deps: f.deps,
+          signal: new AbortController().signal,
+          closing: () => false,
+          scan: async (prefix) => {
+            if (prefix === 'feedback-inbox/') {
+              return [{ key: `feedback-inbox/${encodeURIComponent(otherMain)}`, value: {} }];
+            }
+
+            return [];
+          },
+          request: async () => ({
+            state: 'opened',
+            headSha: otherHead,
+            sourceProject: 'other/repo',
+            sourceBranch: 'skills-fix',
+          }),
+          policy: async () => ({ agent: 'build', permissions: [] }),
+          exists: async () => true,
+          outcome: async () => 'completed',
+          startContext: () => ({
+            pending: async () => {},
+            rules: async () => [],
+            check: async () => [],
+          }),
+          pushNotice: () => 'push',
+        });
+      const update: UpdateExecution = async (patch) => {
+        const next = {
+          ...record,
+          execution: { ...record.execution!, ...patch } as typeof execution,
+        };
+
+        if (!(await f.claims.records.save(next, record))) throw new Error('Stale attempt');
+        record = next;
+        return record;
+      };
+
+      await expect(make().provision(record, update)).rejects.toThrow(
+        'Linked session creation could not be confirmed',
+      );
+      expect(record.execution?.state).toMatchObject({
+        directory: otherMain,
+        projectID: null,
+        sessionCreating: true,
+      });
+
+      const recovered = make();
+
+      await recovered.recover(record);
+      const provisioned = await recovered.provision(record, update);
+
+      expect(creates).toBe(1);
+      expect(provisioned.execution?.state).toMatchObject({
+        directory: otherMain,
+        projectID: null,
+        sessionID: 'linked-b',
+        sessionCreating: false,
+      });
+
+      const ready = {
+        ...provisioned,
+        execution: { ...provisioned.execution!, stage: 'submitting' as const, prompt: 'task' },
+      };
+
+      await recovered.verify(ready);
+      expect(listCalls).toContainEqual({ directory: otherMain, archived: false, limit: 200 });
+      expect(listCalls.some((call) => call.project === 'project')).toBe(false);
+    });
+
+    test('ignores stale presence projectID instead of creating a worktree in the old project', async () => {
+      const f = fixture();
+
+      await f.lock();
+      writeFileSync(join(otherMain, 'dirty.txt'), 'uncommitted\n');
+      let record = (await f.claims.records.read('b1'))!;
+      const execution = {
+        stage: 'provisioning' as const,
+        provider: 'local-worktree',
+        version: 1,
+        state: {},
+      };
+
+      record = {
+        ...record,
+        item: { ...record.item, url: OTHER_URL },
+        execution,
+      };
+      const claim = { batch: 'b1', messageID: 'm-b1', sessionID: 'one' };
+
+      await f.claims.records.save(record, await f.claims.records.read('b1'));
+      await f.claims.release(`${URL}#b1`, claim);
+      expect(await f.claims.acquire(OTHER_URL, claim)).toBe(true);
+
+      const createdIn: string[] = [];
+      const ctx = {
+        location: { directory: main, project: { id: 'project' } },
+        worktree: {
+          ...f.deps.worktree,
+          create: async (input: { projectID: string; branch: string; name: string }) => {
+            createdIn.push(input.projectID);
+            return f.deps.worktree.create(input);
+          },
+        },
+        plugin: { list: async () => ({ data: [{ id: PLUGIN_ID, state: { status: 'active' } }] }) },
+        session: {
+          get: async ({ sessionID }: { sessionID: string }) => ({
+            id: sessionID,
+            agent: 'build',
+            time: {},
+          }),
+          list: async () => ({ data: [], cursor: {} }),
+          create: async () => ({ id: 'linked-b' }),
+          update: async () => ({}),
+        },
+      } as unknown as Plugin.Context;
+
+      const provider = createLocalEnvironment({
+        ctx,
+        deps: f.deps,
+        signal: new AbortController().signal,
+        closing: () => false,
+        scan: async (prefix) => {
+          if (prefix === 'automation-hosts/') {
+            return [
+              {
+                key: presenceKey(otherMain),
+                value: {
+                  at: -200_000,
+                  instance: 'stale',
+                  rules: [],
+                  projectID: 'stale-project-c',
+                },
+              },
+            ];
+          }
+
+          return [];
+        },
+        request: async () => ({
+          state: 'opened',
+          headSha: otherHead,
+          sourceProject: 'other/repo',
+          sourceBranch: 'skills-fix',
+        }),
+        policy: async () => ({ agent: 'build', permissions: [] }),
+        exists: async () => true,
+        outcome: async () => 'completed',
+        startContext: () => ({
+          pending: async () => {},
+          rules: async () => [],
+          check: async () => [],
+        }),
+        pushNotice: () => 'push',
+      });
+      const update: UpdateExecution = async (patch) => {
+        const next = {
+          ...record,
+          execution: { ...record.execution!, ...patch } as typeof execution,
+        };
+
+        if (!(await f.claims.records.save(next, record))) throw new Error('Stale attempt');
+        record = next;
+        return record;
+      };
+
+      await expect(provider.provision(record, update)).rejects.toThrow(
+        'OpenCode project is unknown, so Forgekeeper cannot create a worktree there',
+      );
+      expect(createdIn).toEqual([]);
+      expect(f.created).toEqual([]);
+    });
   });
 });
 

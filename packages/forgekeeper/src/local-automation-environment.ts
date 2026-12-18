@@ -19,7 +19,6 @@ import {
   linkedPlaceholder,
   PRESENCE_PREFIX,
   type DirectorySession,
-  type Presence,
 } from './linked-session';
 import { isTurnInput } from './review-summary';
 import { listWorktrees, shortStatus } from './git';
@@ -43,7 +42,7 @@ import {
 
 export interface LocalExecutionState {
   directory?: string;
-  projectID?: string;
+  projectID?: string | null;
   sessionID?: string;
   remote?: string;
   detached?: boolean;
@@ -129,9 +128,12 @@ export function localExecution(record: AutomationRecord) {
     !state ||
     typeof state !== 'object' ||
     Array.isArray(state) ||
-    ['directory', 'projectID', 'sessionID', 'remote'].some(
+    ['directory', 'sessionID', 'remote'].some(
       (key) => state[key] !== undefined && typeof state[key] !== 'string',
     ) ||
+    (state.projectID !== undefined &&
+      state.projectID !== null &&
+      typeof state.projectID !== 'string') ||
     ['detached', 'sessionCreating'].some(
       (key) => state[key] !== undefined && typeof state[key] !== 'boolean',
     )
@@ -250,27 +252,21 @@ export function createLocalEnvironment(input: {
       byPath.set(path, { directory: path, ...(validProject ? { projectID: validProject } : {}) });
     };
 
-    const stalePresence: KnownCheckout[] = [];
+    const stalePresence: string[] = [];
 
     if (input.scan) {
-      const hosts = await input.scan(PRESENCE_PREFIX).catch(() => []);
+      try {
+        for (const { key, value } of await input.scan(PRESENCE_PREFIX)) {
+          const dir = decodePathKey(key, PRESENCE_PREFIX);
 
-      for (const { key, value } of hosts) {
-        const dir = decodePathKey(key, PRESENCE_PREFIX);
+          if (!dir) continue;
+          const presence = freshPresence(value, deps.now());
 
-        if (!dir) continue;
-        const presence = freshPresence(value, deps.now());
-
-        if (presence) {
-          add(dir, presence.projectID);
-        } else {
-          const raw = value as Partial<Presence> | undefined;
-
-          stalePresence.push({
-            directory: dir,
-            ...(typeof raw?.projectID === 'string' ? { projectID: raw.projectID } : {}),
-          });
+          if (presence) add(dir, presence.projectID);
+          else stalePresence.push(dir);
         }
+      } catch {
+        // Presence scan may be unavailable in some environments.
       }
     }
 
@@ -292,17 +288,23 @@ export function createLocalEnvironment(input: {
       // Cross-project session listing may be unavailable in some environments.
     }
 
-    for (const row of await deps.claims.worktrees.list().catch(() => [])) {
-      if (row.state === 'ready') add(row.directory, row.projectID);
+    try {
+      for (const row of await deps.claims.worktrees.list()) {
+        if (row.state === 'ready') add(row.directory, row.projectID);
+      }
+    } catch {
+      // Recorded worktrees may be unavailable in some environments.
     }
 
-    for (const entry of stalePresence) add(entry.directory, entry.projectID);
+    for (const dir of stalePresence) add(dir);
 
     if (input.scan) {
-      const inboxes = await input.scan('feedback-inbox/').catch(() => []);
-
-      for (const { key } of inboxes) {
-        add(decodePathKey(key, 'feedback-inbox/'));
+      try {
+        for (const { key } of await input.scan('feedback-inbox/')) {
+          add(decodePathKey(key, 'feedback-inbox/'));
+        }
+      } catch {
+        // Inbox scan may be unavailable in some environments.
       }
     }
 
@@ -321,6 +323,8 @@ export function createLocalEnvironment(input: {
       remove: (value) => ctx.worktree.remove(value),
     },
   });
+  const sessionProject = (projectID: string | null | undefined) =>
+    projectID === null ? undefined : (projectID ?? ctx.location.project.id);
   const attemptKey = (record: AutomationRecord) => `${record.batch}:${record.messageID ?? ''}`;
   const admit = async (record: AutomationRecord) => {
     const execution = prepared(record);
@@ -329,7 +333,7 @@ export function createLocalEnvironment(input: {
       execution.directory,
       record.item.url,
       execution.sessionID,
-      execution.projectID ?? ctx.location.project.id,
+      sessionProject(execution.projectID),
     );
 
     if (refusal) throw new Error(refusal);
@@ -347,13 +351,13 @@ export function createLocalEnvironment(input: {
       );
     if (execution.sessionCreating && !execution.sessionID) {
       const candidates = execution.directory
-        ? (
-            await sessions(execution.directory, execution.projectID ?? ctx.location.project.id)
-          ).filter((session) => {
-            const metadata = session.metadata?.forgekeeper as { attempt?: string } | undefined;
+        ? (await sessions(execution.directory, sessionProject(execution.projectID))).filter(
+            (session) => {
+              const metadata = session.metadata?.forgekeeper as { attempt?: string } | undefined;
 
-            return !session.fork && metadata?.attempt === record.messageID;
-          })
+              return !session.fork && metadata?.attempt === record.messageID;
+            },
+          )
         : [];
 
       if (candidates.length !== 1)
@@ -405,7 +409,7 @@ export function createLocalEnvironment(input: {
       const state = {
         directory: placement.directory,
         detached: placement.detached,
-        ...(placement.projectID ? { projectID: placement.projectID } : {}),
+        ...(placement.projectID === undefined ? {} : { projectID: placement.projectID }),
         ...(placement.remote ? { remote: placement.remote } : {}),
         ...(previous.sessionID ? { sessionID: previous.sessionID } : {}),
         ...(previous.sessionCreating ? { sessionCreating: true } : {}),
@@ -430,7 +434,7 @@ export function createLocalEnvironment(input: {
       if (mismatch) throw new Error(mismatch);
       stored = await update({ state });
       const candidates = (
-        await sessions(placement.directory, placement.projectID ?? ctx.location.project.id)
+        await sessions(placement.directory, sessionProject(placement.projectID))
       ).filter((session) => {
         const metadata = session.metadata?.forgekeeper as { attempt?: string } | undefined;
 

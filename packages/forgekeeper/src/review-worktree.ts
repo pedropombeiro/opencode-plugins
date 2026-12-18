@@ -54,8 +54,8 @@ export interface WorktreePlacement {
   directory: string;
   created: boolean;
   // The OpenCode project ID of the repository containing `directory` when it
-  // differs from the owning session's project.
-  projectID?: string;
+  // differs from the owning session's project, or `null` when unknown.
+  projectID?: string | null;
   // The remote of the source project, for the push command.
   remote?: string;
   // Whether the worktree has a detached HEAD instead of the source branch.
@@ -186,7 +186,14 @@ async function resolveCheckout(
   }
 
   const seen = new Set<string>([canonical(owner?.top ?? ownerDirectory)]);
-  const others = (await deps.checkouts?.().catch(() => [])) ?? [];
+  let others: readonly KnownCheckout[] = [];
+
+  try {
+    others = (await deps.checkouts?.()) ?? [];
+  } catch {
+    // Ignore checkout discovery failures and fall back to the owning checkout.
+  }
+
   let fallback: ResolvedCheckout | undefined;
 
   for (const candidate of others) {
@@ -243,7 +250,7 @@ export async function prepareWorktree(
   const target = await resolveCheckout(deps, request);
   const { directory: repoDirectory, entries, remote, projectID: targetProjectID } = target;
   const projectOverride =
-    targetProjectID && targetProjectID !== deps.projectID ? { projectID: targetProjectID } : {};
+    targetProjectID === deps.projectID ? {} : { projectID: targetProjectID ?? null };
 
   if (remote && !(await hasCommit(exec, repoDirectory, request.headSha))) {
     await fetchBranch(exec, repoDirectory, remote, request.sourceBranch);
