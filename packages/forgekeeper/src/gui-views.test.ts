@@ -257,6 +257,36 @@ test('cleanupView confirms a worktree removal and shows progress', () => {
   expect(view.error).toBe('boom');
   expect(view.confirm?.label).toBe('Remove worktree');
   expect(view.progress).toContain('(1/2)');
+
+  const allConfirm = cleanupView(scan, { loading: false, confirmKey: 'all-worktrees' }, 'gitlab');
+
+  expect(allConfirm.confirm?.label).toBe('Remove 1 worktrees');
+});
+
+test('statusView includes nextStep and running automated review when present', () => {
+  const view = statusView(
+    found([
+      mr({
+        duoReviewState: 'REVIEW_STARTED',
+      }),
+      mr({
+        iid: '4282',
+        url: 'https://gitlab.com/group/project/-/merge_requests/4282',
+        approvalRequirementsSatisfied: true,
+        autoMergeEnabled: false,
+        mergeStatus: 'MERGEABLE',
+        canMerge: true,
+      }),
+    ]),
+    [],
+    'gitlab',
+  );
+
+  expect(view.requests[0].review).toMatchObject({ running: true });
+  expect(view.requests[1].nextStep).toMatchObject({
+    tone: 'warning',
+    url: 'https://gitlab.com/group/project/-/merge_requests/4282',
+  });
 });
 
 test('cleanupView falls back when nothing is left to clean', () => {
