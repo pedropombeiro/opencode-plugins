@@ -10,8 +10,14 @@ import {
 } from './status-server-helpers';
 
 describe('missingSession', () => {
-  test('matches SessionNotFoundError tags, Error messages, strings, and RPC failure messages', () => {
+  test('matches SessionNotFound tags, Error messages, strings, and RPC failure messages', () => {
     expect(missingSession({ _tag: 'SessionNotFoundError' })).toBe(true);
+    expect(missingSession({ _tag: 'Session.NotFoundError' })).toBe(true);
+    expect(
+      missingSession(
+        Object.assign(new Error(''), { _tag: 'Session.NotFoundError', sessionID: 'ses_123' }),
+      ),
+    ).toBe(true);
     expect(missingSession(new Error('Session not found: ses_123'))).toBe(true);
     expect(missingSession('Session not found')).toBe(true);
     expect(missingSession({ type: 'rpc.internal', message: 'Session not found' })).toBe(true);
@@ -19,6 +25,7 @@ describe('missingSession', () => {
 
   test('ignores unrelated objects even when nested fields mention session not found', () => {
     expect(missingSession({ status: 503, request: { title: 'Session not found' } })).toBe(false);
+    expect(missingSession({ _tag: 'Project.NotFoundError' })).toBe(false);
     expect(missingSession(Object.create(null))).toBe(false);
     expect(missingSession(undefined)).toBe(false);
   });
