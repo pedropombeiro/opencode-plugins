@@ -173,6 +173,7 @@ describe('session-cleanup helpers', () => {
     expect(cleanupReadyOf(singleMerged)).toEqual({
       kind: 'merged-requests',
       reason: 'MR merged',
+      targets: [{ url: mrUrl('1'), title: 'MR 1' }],
     });
 
     const multiMerged = {
@@ -187,6 +188,10 @@ describe('session-cleanup helpers', () => {
     expect(cleanupReadyOf(multiMerged)).toEqual({
       kind: 'merged-requests',
       reason: 'All MRs merged',
+      targets: [
+        { url: mrUrl('1'), title: 'MR 1' },
+        { url: mrUrl('2'), title: 'MR 2' },
+      ],
     });
 
     const prMerged = {
@@ -201,6 +206,7 @@ describe('session-cleanup helpers', () => {
     expect(cleanupReadyOf(prMerged)).toEqual({
       kind: 'merged-requests',
       reason: 'PR merged',
+      targets: [{ url: prUrl('7'), title: 'MR 7' }],
     });
 
     const mixedMerged = {
@@ -218,6 +224,10 @@ describe('session-cleanup helpers', () => {
     expect(cleanupReadyOf(mixedMerged)).toEqual({
       kind: 'merged-requests',
       reason: 'All PRs/MRs merged',
+      targets: [
+        { url: mrUrl('1'), title: 'MR 1' },
+        { url: prUrl('7'), title: 'MR 7' },
+      ],
     });
 
     const closedIssueSnapshot = {
@@ -670,6 +680,7 @@ describe('cleanupCandidates & cleanupSessions', () => {
     expect(mergedLookup.lookup.cleanupReady).toEqual({
       kind: 'merged-requests',
       reason: 'MR merged',
+      targets: [{ url: mrUrl('1'), title: 'MR 1' }],
     });
 
     const closedIssueLookup = await resolveLookupCleanupReady(
@@ -723,6 +734,7 @@ describe('cleanupCandidates & cleanupSessions', () => {
       cleanupReady: {
         kind: 'merged-requests',
         reason: 'MR merged',
+        targets: [{ url: mrUrl('1'), title: 'MR 1' }],
       },
     });
 

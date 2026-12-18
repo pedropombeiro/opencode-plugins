@@ -321,6 +321,7 @@ export function cleanupReadyOf(snapshot: Snapshot): CleanupReady | undefined {
     kind: 'merged-requests',
     reason:
       requests.length === 1 ? `${requestNoun(forge)} merged` : `All ${requestPlural(forge)} merged`,
+    targets: requests.map((request) => ({ url: request.url, title: request.title })),
   };
 }
 
@@ -1521,6 +1522,7 @@ export async function resolveLookupCleanupReady(
           lookup.requests.length === 1
             ? `${requestNoun(forge)} merged`
             : `All ${requestPlural(forge)} merged`,
+        targets: lookup.requests.map((request) => ({ url: request.url, title: request.title })),
       };
 
       return {
@@ -1627,6 +1629,9 @@ export async function resolveLookupCleanupReady(
             retiredTargets.mergeRequests.length === 1
               ? `${requestNoun(forge)} merged`
               : `All ${requestPlural(forge)} merged`,
+          targets: settled
+            .filter((request): request is NonNullable<typeof request> => request !== undefined)
+            .map((request) => ({ url: request.url, title: request.title })),
         };
 
         return {

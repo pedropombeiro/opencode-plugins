@@ -5,6 +5,10 @@ import type { Repository } from './git';
 export interface CleanupReady {
   kind: 'merged-requests' | 'closed-issues';
   reason: string;
+  // The merged PRs/MRs behind a `merged-requests` readiness, for menus that
+  // list them. Retired-target lookups carry no requests of their own, so the
+  // readiness must name them.
+  targets?: { url: string; title?: string }[];
 }
 
 export interface IssueTargetStatus {

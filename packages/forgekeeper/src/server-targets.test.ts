@@ -1798,6 +1798,7 @@ describe('startup sweep', () => {
         cleanupReady: {
           kind: 'merged-requests',
           reason: 'MR merged',
+          targets: [{ url: 'https://gitlab.com/group/project/-/merge_requests/456' }],
         },
       });
       expect(
@@ -1859,6 +1860,7 @@ describe('startup sweep', () => {
         cleanupReady: {
           kind: 'merged-requests',
           reason: 'MR merged',
+          targets: [{ url: 'https://gitlab.com/group/project/-/merge_requests/456' }],
         },
       });
       expect(app.storage.get(cleanupWatchKey('one'))).toMatchObject({
