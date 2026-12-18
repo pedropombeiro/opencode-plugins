@@ -1,5 +1,13 @@
 # Changelog
 
+## [7.0.2](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-7.0.1...opencode-forgekeeper-7.0.2) (2026-12-18)
+
+
+### Bug Fixes
+
+* **forgekeeper:** list merged PRs in the cleanup-ready pill menu ([#459](https://github.com/pedropombeiro/opencode-plugins/issues/459)) ([2f01f82](https://github.com/pedropombeiro/opencode-plugins/commit/2f01f82e52f50f74f1b28e1f1382b857042ed6b9))
+* **main:** keep gui/plugin.toml versions in sync with package.json ([#452](https://github.com/pedropombeiro/opencode-plugins/issues/452)) ([cb07589](https://github.com/pedropombeiro/opencode-plugins/commit/cb0758944c00b9b927f4ff0ee2c57fdd051303be))
+
 ## [7.0.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-7.0.0...opencode-forgekeeper-7.0.1) (2026-12-18)
 
 
