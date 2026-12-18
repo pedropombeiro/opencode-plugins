@@ -8,6 +8,7 @@ const ui = require('@opencode/ui');
 const { renderCleanup } = require('./cleanup.js');
 const { renderFeedback, renderStatus } = require('./panels.js');
 const { statusPill } = require('./pill.js');
+const { MENU_ROW } = require('./widgets.js');
 const {
   applySessionCleanupToScan,
   applyWorktreeCleanupToScan,
@@ -489,13 +490,7 @@ function setup(ctx) {
             actionable.map((row) =>
               ui.row(
                 {
-                  gap: 8,
-                  align: 'center',
-                  px: 8,
-                  py: 4,
-                  cursor: 'pointer',
-                  hover: 'surface-hover',
-                  press: 'surface-press',
+                  ...MENU_ROW,
                   onPress: row.run,
                 },
                 [
