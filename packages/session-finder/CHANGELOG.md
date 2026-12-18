@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.6.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-session-finder-1.5.3...opencode-session-finder-1.6.0) (2026-12-18)
+
+
+### Features
+
+* **plugins:** migrate desktop GUIs to Psychoscript ([#439](https://github.com/pedropombeiro/opencode-plugins/issues/439)) ([57bbab8](https://github.com/pedropombeiro/opencode-plugins/commit/57bbab8cb3c310edfd5342314307cbffd49c0466))
+
 ## [1.5.3](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-session-finder-1.5.2...opencode-session-finder-1.5.3) (2026-12-12)
 
 
