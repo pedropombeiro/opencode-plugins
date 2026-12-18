@@ -75,6 +75,12 @@ Plugins target the OpenCode 2 plugin API (`@opencode/plugin`). See
   version. Only OpenCode Desktop loads GUI parts; the web UI runs only built-in ones. The
   legacy SolidJS GUI bundle is gone: OpenCode 2.6+ ignores it, and the Vite build path was
   removed.
+- The Psychoscript host is default-deny: `gui/plugin.toml` must declare every privileged
+  capability the GUI calls, following the host Capability table
+  (<https://github.com/anomalyco/opencode/blob/main/packages/desktop/crates/opencode-plugin-spec/docs/api.md#capability>).
+  `Server.RpcAsync` and non-GET `Server.RequestAsync` need `capabilities = ["server-write"]`;
+  a call without its declared capability fails at runtime. A test checks the manifests
+  against the GUI sources.
 - `.mise/bundle.ts` also compiles `src/worker.ts` into `dist/worker.js`, next to `dist/index.js`, for
   work that must not block the server. Resolve it from `import.meta.url`; see
   `packages/session-finder/src/run.ts`.
