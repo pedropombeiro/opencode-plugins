@@ -22,17 +22,12 @@ var __toCommonJS = (from) => {
   return entry;
 };
 var __moduleCache;
-var __returnValue = (v) => v;
-function __exportSetter(name, newValue) {
-  this[name] = __returnValue.bind(null, newValue);
-}
 var __export = (target, all) => {
   for (var name in all)
     __defProp(target, name, {
       get: all[name],
       enumerable: true,
-      configurable: true,
-      set: __exportSetter.bind(all, name)
+      configurable: true
     });
 };
 
@@ -202,3 +197,5 @@ function createDesktopSearch(search, update, formatError = errorMessage) {
   }
   return { cancel, run };
 }
+// Annotate the CommonJS export names for ESM import in node:
+0 && (module.exports = { LIMIT: null, createDesktopSearch: null, stateTitle: null, toOptions: null, withTitleMatches: null });

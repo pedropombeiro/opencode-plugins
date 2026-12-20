@@ -22,17 +22,12 @@ var __toCommonJS = (from) => {
   return entry;
 };
 var __moduleCache;
-var __returnValue = (v) => v;
-function __exportSetter(name, newValue) {
-  this[name] = __returnValue.bind(null, newValue);
-}
 var __export = (target, all) => {
   for (var name in all)
     __defProp(target, name, {
       get: all[name],
       enumerable: true,
-      configurable: true,
-      set: __exportSetter.bind(all, name)
+      configurable: true
     });
 };
 
@@ -1539,3 +1534,5 @@ function createDesktopCoach(input) {
   });
 }
 var pillLabel = (text) => text.replace(/^[●◐○]\s*/, "");
+// Annotate the CommonJS export names for ESM import in node:
+0 && (module.exports = { aboutUsd: null, createCoachData: null, createDesktopCoach: null, createNotices: null, createTipGate: null, mapMessages: null, mapModels: null, mapProviders: null, mapSession: null, parseOptions: null, pillLabel: null, shortName: null });
