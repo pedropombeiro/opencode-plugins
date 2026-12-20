@@ -7,7 +7,7 @@
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@opencode/plugin": "2.6.2",
-    "@opencode/theme": "2.5.1",
+    "@opencode/theme": "2.6.0",
     "@opentui/core": "0.9.18",
     "@opentui/solid": "0.9.18",
     "@stylistic/eslint-plugin": "6.1.0",
