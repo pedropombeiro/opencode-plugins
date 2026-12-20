@@ -120,3 +120,10 @@ jobs:
 
       - name: Build
         run: mise run build
+
+      - name: Check tracked GUI bundles are up to date
+        run: |
+          if ! git diff --exit-code -- 'packages/*/gui/*.js'; then
+            echo "::error title=GUI bundle drift::The tracked GUI bundles do not match their sources. Run 'mise run build' and commit the rebuilt bundles."
+            exit 1
+          fi
