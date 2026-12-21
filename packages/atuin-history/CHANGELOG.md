@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-atuin-history-1.1.0...opencode-atuin-history-1.1.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **atuin-history:** hide spawned process windows on Windows ([#473](https://github.com/pedropombeiro/opencode-plugins/issues/473)) ([570194a](https://github.com/pedropombeiro/opencode-plugins/commit/570194a1cfa9a7ef3d3d151c8ca3d04130f9afc1))
+
 ## [1.1.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-atuin-history-1.0.2...opencode-atuin-history-1.1.0) (2026-11-14)
 
 
