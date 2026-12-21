@@ -20,6 +20,7 @@ Requires OpenCode 2.2 or later. For OpenCode 1, install the `opencode-v1` dist-t
 - Per-state webhook routing -- send different states to different webhook IDs
 - Multiple webhook targets -- send the same state to several Home Assistant instances
 - Includes question choices in `waiting` payloads -- HA can render actionable notifications with the available options
+- Carries `sessionId` in every payload -- HA notifications can deep link into the session with the OpenCode mobile app
 - Remote permission response -- approve or deny agent permissions from HA (via entity polling)
 - Clears answered prompts from the phone notification center, so notifications never linger after the agent resumes
 - JSON payload, compatible with Home Assistant's webhook trigger out of the box
@@ -842,6 +843,22 @@ automation:
 
 Clearing a tag with no matching notification is a no-op, so prompts that never produced a
 notification (resolved before the notify automation sent one) cost nothing.
+
+### Open the session from the notification
+
+Add a `url` to each `notify` call in the automation above, so tapping the notification body
+opens the session in the [OpenCode mobile app](https://opencode.ai/mobile):
+
+```yaml
+data:
+  tag: '{{ notify_tag }}'
+  url: 'opencode://session/{{ trigger.json.sessionId }}'
+```
+
+The app resolves the link against the servers it connects to and opens the session's chat.
+The link opens the session only -- it cannot answer permissions or questions; the action
+buttons handle those replies. A session on a server the app does not know, or an archived
+session, shows a not-found message.
 
 ### Session duration tracking
 
