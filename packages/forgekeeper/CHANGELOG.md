@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.0.4](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-7.0.3...opencode-forgekeeper-7.0.4) (2026-12-21)
+
+
+### Bug Fixes
+
+* **forgekeeper:** name unset {env:} placeholders in empty model entries ([#478](https://github.com/pedropombeiro/opencode-plugins/issues/478)) ([a3a3956](https://github.com/pedropombeiro/opencode-plugins/commit/a3a39562188565e2c1d005e4f25ba41be2249f52))
+
 ## [7.0.3](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-7.0.2...opencode-forgekeeper-7.0.3) (2026-12-18)
 
 
