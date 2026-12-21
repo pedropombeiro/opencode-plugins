@@ -1098,6 +1098,11 @@ A rule without either allows any model. A rule that sets both, references an und
 or has an empty list is ignored, with an error toast, so a mistake never lifts a restriction.
 Any reasoning variant of an allowed model counts.
 
+Model IDs may use `{env:VAR}` placeholders. OpenCode interpolates them in plugin options and
+substitutes an empty string for an unset variable, which makes Forgekeeper ignore the list with
+a toast that names the empty entries. Set the variable in the environment of the OpenCode
+service, not only in an interactive shell.
+
 Each finding needs a model that a rule for its project and reviewer allows. When several rules
 cover the same reviewer, any one of them is enough, and a rule without allowed models allows
 any. A batch with findings from several reviewers needs a model that all of them allow.

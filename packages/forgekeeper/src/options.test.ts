@@ -134,7 +134,7 @@ describe('statusOptions', () => {
       ],
       [
         { ...rule, allowedModels: ['gitlab/strong', ''] },
-        'automation.rules[0] allowedModels has [""], but entries must be "provider/model" IDs; using no rule',
+        'automation.rules[0] allowedModels has empty entries, likely from {env:...} placeholders with unset variables, but entries must be "provider/model" IDs; using no rule',
       ],
     ] as const) {
       const options = read([invalid]);
@@ -152,7 +152,7 @@ describe('statusOptions', () => {
     expect(broken.automation.rules).toEqual([]);
     expect(broken.problems).toEqual([
       'automation.modelGroups.empty must be a nonempty list of "provider/model" IDs; using no group',
-      'automation.modelGroups.unset has ["",""], but entries must be "provider/model" IDs; using no group',
+      'automation.modelGroups.unset has empty entries, likely from {env:...} placeholders with unset variables, but entries must be "provider/model" IDs; using no group',
       'automation.modelGroups has "bad name", which isn\'t a group name; using no group',
       'automation.rules[0] names allowed model group "empty", which automation.modelGroups doesn\'t define; using no rule',
     ]);

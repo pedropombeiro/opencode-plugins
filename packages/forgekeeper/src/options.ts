@@ -179,8 +179,18 @@ class Reader {
 
     const invalid = value.filter((entry) => typeof entry !== 'string' || !MODEL.test(entry));
 
-    if (invalid.length)
+    if (invalid.length) {
+      // OpenCode interpolates {env:...} placeholders and substitutes unset
+      // variables with empty strings, so empty entries usually mean the
+      // variable is not set where the plugin runs.
+      if (invalid.every((entry) => entry === ''))
+        return {
+          reason:
+            'has empty entries, likely from {env:...} placeholders with unset variables, but entries must be "provider/model" IDs',
+        };
+
       return { reason: `has ${JSON.stringify(invalid)}, but entries must be "provider/model" IDs` };
+    }
 
     return [...new Set(value as string[])];
   }
