@@ -209,6 +209,12 @@ user explicitly asks to cut a release.**
    npmjs.com or with `npm stage list` and `npm stage approve <stage-id>`. Until then, the version
    isn't installable.
 
+If release-please creates no release PR and you cut one by hand, run
+`bun install --lockfile-only --ignore-scripts` and commit `bun.lock` before pushing. The
+workspace version in `bun.lock` tracks the package version, and the CI step "Check that setup
+leaves bun.lock unchanged" fails when the bump leaves the lockfile stale. The Release workflow's
+"Refresh Bun lockfile on each release PR" step only covers release-please PRs.
+
 ### OpenCode 1 maintenance
 
 The `v1` branch holds the last OpenCode 1 versions (0.x) of every plugin. Releases from `v1` publish
