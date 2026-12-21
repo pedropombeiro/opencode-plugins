@@ -6,7 +6,7 @@
   ],
   "devDependencies": {
     "@eslint/js": "10.0.1",
-    "@opencode/plugin": "2.6.2",
+    "@opencode/plugin": "2.6.3",
     "@opencode/theme": "2.6.2",
     "@opentui/core": "0.9.18",
     "@opentui/solid": "0.9.18",
