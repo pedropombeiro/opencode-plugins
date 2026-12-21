@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.0.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-atuin-history-1.1.1...opencode-atuin-history-1.0.0) (2026-12-21)
+
+
+### ⚠ BREAKING CHANGES
+
+* **atuin-history:** Requires OpenCode 2. OpenCode 1 users should install the `v1` dist-tag.
+
+### Features
+
+* **atuin-history:** mark entries as agent-run and record intent ([5a5d123](https://github.com/pedropombeiro/opencode-plugins/commit/5a5d123eab885a290b8e81d332187fb0fafc897f))
+* **atuin-history:** port to the OpenCode 2 plugin API ([e8a6932](https://github.com/pedropombeiro/opencode-plugins/commit/e8a693265d887686eed73db6a823a09832341b4c))
+
+
+### Bug Fixes
+
+* **atuin-history:** record timeouts and signals as failures ([b9348a9](https://github.com/pedropombeiro/opencode-plugins/commit/b9348a9912e053e06bdb23f181d30e274486b93f))
+* **atuin-history:** say shell commands, not bash commands, in the package description ([#117](https://github.com/pedropombeiro/opencode-plugins/issues/117)) ([e57208d](https://github.com/pedropombeiro/opencode-plugins/commit/e57208dee991f7744ac33b0421379c32cc337ea7))
+* **docs:** point OpenCode 1 users to the opencode-v1 dist-tag ([dcaacb7](https://github.com/pedropombeiro/opencode-plugins/commit/dcaacb780dc151fbbfaaf3452a680afe956d58f1))
+
 ## [1.1.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-atuin-history-1.1.0...opencode-atuin-history-1.1.1) (2026-12-21)
 
 
