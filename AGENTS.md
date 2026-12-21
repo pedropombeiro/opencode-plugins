@@ -128,6 +128,28 @@ Run `mise run setup` before validation in a fresh checkout or after dependencies
 Verify by running `mise run lint`, `mise run typecheck`, `mise run build`, and `mise run test`
 successfully.
 
+### Verifying Desktop GUI parts
+
+Agent sessions cannot operate the native OpenCode Desktop app, so GUI-part
+verification is manual and each hypothesis costs a user round-trip. Known limits
+(the 2026-12-21 focus-bug isolation spent six round-trips on one bug):
+
+- `tools.rune.*` fails with "This session isn't open in OpenCode (Rune)" for
+  agent sessions, and the app writes no GUI-side plugin errors to
+  `~/.local/share/opencode/log/opencode.log`: only server-role plugin loads
+  appear there.
+- There is no headless harness for GUI dialogs (upstream gap:
+  anomalyco/opencode#74815).
+- The Desktop app loads GUI parts from the npm cache under
+  `~/.cache/opencode/npm/...`, not from the checkout: to test a changed GUI
+  part, patch the cached copy.
+- GUI parts do not hot-reload: the user must fully restart the Desktop app
+  (or reload its window) between attempts.
+
+Plan the isolation before spending round-trips: design one experiment per
+round-trip and prefer evidence the user can collect in a single pass (for
+example console output they can copy back) over iterative patch-and-retest.
+
 ### Coverage gate
 
 Pull request CI runs `bun .mise/coverage.ts` (`packages/_shared/src/coverage.ts`) against head and
