@@ -37,6 +37,7 @@ export function exec(file: string, args: string[], options: ExecOptions = {}): P
         maxBuffer: 16 * 1024 * 1024,
         encoding: 'utf8',
         signal: options.signal,
+        windowsHide: true,
       },
       (error, stdout, stderr) => {
         if (!error) {
