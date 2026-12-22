@@ -1,7 +1,7 @@
 # The version mirrors package.json; .mise/bundle.ts syncs it on every build.
 id = "session-finder"
 name = "Session Finder"
-version = "1.6.1"
+version = "1.6.2"
 contract = "1.15"
 description = "Search session titles, messages, and tool output"
 capabilities = ["server-write"]
