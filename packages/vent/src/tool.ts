@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { ventToFile } from './destinations/file.ts';
 import { ventToGitHub } from './destinations/github.ts';
@@ -350,6 +351,41 @@ export function parseVentInput(raw: unknown): VentInput {
   };
 }
 
+/**
+ * Bun's spawn fails the whole child when `cwd` no longer exists, and reports it
+ * as a misleading `ENOENT: no such file or directory, posix_spawn '<program>'`
+ * even though the PATH search found the program. Session directories can be
+ * deleted mid-session, so guard every spawn cwd: fall back to the home
+ * directory, and let callers note the substitution.
+ */
+export function resolveSpawnDirectory(
+  directory: string,
+  home?: string,
+): { cwd: string; fellBack: boolean } {
+  if (existsSync(directory)) {
+    return { cwd: directory, fellBack: false };
+  }
+
+  return { cwd: home ?? homedir(), fellBack: true };
+}
+
+export function cwdFallbackNote(directory: string, cwd: string): string {
+  return `The session directory ${directory} no longer exists; spawns ran from ${cwd} instead.`;
+}
+
+export function formatCloseResultContent(
+  forge: 'GitHub' | 'GitLab',
+  url: string,
+  directory: string,
+  spawn: { cwd: string; fellBack: boolean },
+): string {
+  if (!spawn.fellBack) {
+    return `${forge} confirmed closure of ${url}.`;
+  }
+
+  return `${forge} confirmed closure of ${url}. ${cwdFallbackNote(directory, spawn.cwd)}`;
+}
+
 export async function collectGitContext(
   run: Exec,
   directory: string,
@@ -481,6 +517,10 @@ export async function executeVent(
   },
 ): Promise<VentResult> {
   let input = parseVentInput(rawInput);
+  const spawn = resolveSpawnDirectory(runtime.directory, runtime.home);
+  // When the checkout directory is gone, git lookups cannot describe it, and
+  // running them from the fallback directory would mislabel that fallback's
+  // repository (such as the dotfiles) as the session's checkout.
   const git: {
     remote?: string;
     fetchRemotes?: string[];
@@ -488,7 +528,7 @@ export async function executeVent(
     remoteLookupError?: string;
     branch?: string;
   } =
-    runtime.remote === undefined || runtime.branch === undefined
+    (runtime.remote === undefined || runtime.branch === undefined) && !spawn.fellBack
       ? await collectGitContext(runtime.exec, runtime.directory, runtime.signal, {
           needBranch: runtime.branch === undefined,
         })
@@ -558,18 +598,27 @@ export async function executeVent(
   const deps = {
     exec: runtime.exec,
     threshold: options.similarityThreshold,
-    cwd: runtime.directory,
+    cwd: spawn.cwd,
     signal: runtime.signal,
     home: runtime.home,
   };
 
+  let result: VentResult;
+
   if (selected.config.type === 'gitlab') {
-    return ventToGitLab(selected.name, selected.config, input, metadata, deps);
+    result = await ventToGitLab(selected.name, selected.config, input, metadata, deps);
+  } else if (selected.config.type === 'github') {
+    result = await ventToGitHub(selected.name, selected.config, input, metadata, deps);
+  } else {
+    result = await ventToFile(selected.name, selected.config, input, metadata, deps);
   }
 
-  if (selected.config.type === 'github') {
-    return ventToGitHub(selected.name, selected.config, input, metadata, deps);
-  }
-
-  return ventToFile(selected.name, selected.config, input, metadata, deps);
+  return spawn.fellBack
+    ? {
+        ...result,
+        note: [result.note, cwdFallbackNote(runtime.directory, spawn.cwd)]
+          .filter(Boolean)
+          .join(' '),
+      }
+    : result;
 }

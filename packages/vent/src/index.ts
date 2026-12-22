@@ -15,8 +15,10 @@ import {
   CLOSE_GITLAB_VENT_DESCRIPTION,
   CLOSE_GITLAB_VENT_TOOL_NAME,
   executeVent,
+  formatCloseResultContent,
   formatVentResult,
   parseCloseVentInput,
+  resolveSpawnDirectory,
   SESSION_TITLE_DESCRIPTION,
   SESSION_TITLE_TOOL_NAME,
   VENT_DESCRIPTION,
@@ -72,13 +74,16 @@ export default {
           execute: async (input, { sessionID, signal }) => {
             const parsed = parseCloseVentInput(input);
             const session = await ctx.session.get({ sessionID });
+            const spawn = resolveSpawnDirectory(session.location.directory);
             const url = await closeGitLabVent(parsed, options.destinations, {
               exec,
-              cwd: session.location.directory,
+              cwd: spawn.cwd,
               signal,
             });
 
-            return { content: `GitLab confirmed closure of ${url}.` };
+            return {
+              content: formatCloseResultContent('GitLab', url, session.location.directory, spawn),
+            };
           },
         });
       }
@@ -92,13 +97,16 @@ export default {
           execute: async (input, { sessionID, signal }) => {
             const parsed = parseCloseVentInput(input);
             const session = await ctx.session.get({ sessionID });
+            const spawn = resolveSpawnDirectory(session.location.directory);
             const url = await closeGitHubVent(parsed, options.destinations, {
               exec,
-              cwd: session.location.directory,
+              cwd: spawn.cwd,
               signal,
             });
 
-            return { content: `GitHub confirmed closure of ${url}.` };
+            return {
+              content: formatCloseResultContent('GitHub', url, session.location.directory, spawn),
+            };
           },
         });
       }
