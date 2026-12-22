@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-vent-0.11.0...opencode-vent-0.11.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **vent:** fall back to the home directory when the session directory is gone ([#486](https://github.com/pedropombeiro/opencode-plugins/issues/486)) ([eab8d86](https://github.com/pedropombeiro/opencode-plugins/commit/eab8d864024508ce6006a8cd2a4253ab6e440759))
+
 ## [0.11.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-vent-0.10.6...opencode-vent-0.11.0) (2026-12-13)
 
 
