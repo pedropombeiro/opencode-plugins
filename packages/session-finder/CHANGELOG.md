@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.6.2](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-session-finder-1.6.1...opencode-session-finder-1.6.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **session-finder:** drop the dialog memo that dropped the field's focus ([d325039](https://github.com/pedropombeiro/opencode-plugins/commit/d325039e92716d815697fa62f2ea0b0efe0bb9f4))
+
 ## [1.6.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-session-finder-1.6.0...opencode-session-finder-1.6.1) (2026-12-18)
 
 
