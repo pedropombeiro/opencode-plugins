@@ -12,7 +12,7 @@
     "@opentui/solid": "0.9.18",
     "@stylistic/eslint-plugin": "6.1.0",
     "@types/node": "26.6.12",
-    "bun-types": "1.4.5",
+    "bun-types": "1.5.0",
     "conventional-changelog-conventionalcommits": "10.4.1",
     "eslint": "10.17.0",
     "eslint-config-prettier": "10.2.0",
