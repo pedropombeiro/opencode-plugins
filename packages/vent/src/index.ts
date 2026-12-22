@@ -17,6 +17,7 @@ import {
   executeVent,
   formatVentResult,
   parseCloseVentInput,
+  resolveSpawnDirectory,
   SESSION_TITLE_DESCRIPTION,
   SESSION_TITLE_TOOL_NAME,
   VENT_DESCRIPTION,
@@ -72,13 +73,18 @@ export default {
           execute: async (input, { sessionID, signal }) => {
             const parsed = parseCloseVentInput(input);
             const session = await ctx.session.get({ sessionID });
+            const spawn = resolveSpawnDirectory(session.location.directory);
             const url = await closeGitLabVent(parsed, options.destinations, {
               exec,
-              cwd: session.location.directory,
+              cwd: spawn.cwd,
               signal,
             });
 
-            return { content: `GitLab confirmed closure of ${url}.` };
+            return {
+              content: spawn.fellBack
+                ? `GitLab confirmed closure of ${url}. The session directory ${session.location.directory} no longer exists; spawns ran from ${spawn.cwd} instead.`
+                : `GitLab confirmed closure of ${url}.`,
+            };
           },
         });
       }
@@ -92,13 +98,18 @@ export default {
           execute: async (input, { sessionID, signal }) => {
             const parsed = parseCloseVentInput(input);
             const session = await ctx.session.get({ sessionID });
+            const spawn = resolveSpawnDirectory(session.location.directory);
             const url = await closeGitHubVent(parsed, options.destinations, {
               exec,
-              cwd: session.location.directory,
+              cwd: spawn.cwd,
               signal,
             });
 
-            return { content: `GitHub confirmed closure of ${url}.` };
+            return {
+              content: spawn.fellBack
+                ? `GitHub confirmed closure of ${url}. The session directory ${session.location.directory} no longer exists; spawns ran from ${spawn.cwd} instead.`
+                : `GitHub confirmed closure of ${url}.`,
+            };
           },
         });
       }

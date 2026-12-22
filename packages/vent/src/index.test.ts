@@ -18,7 +18,12 @@ import plugin, {
   selectDestination,
 } from './index.ts';
 import { makeTempDir, sampleInput, sampleMetadata } from './testing.ts';
-import { SESSION_TITLE_DESCRIPTION, VENT_DESCRIPTION, VENT_GUIDANCE } from './tool.ts';
+import {
+  SESSION_TITLE_DESCRIPTION,
+  VENT_DESCRIPTION,
+  VENT_GUIDANCE,
+  resolveSpawnDirectory,
+} from './tool.ts';
 
 describe('vent tool trigger text', () => {
   test('treats very wrong assumptions as friction', () => {
@@ -105,6 +110,53 @@ describe('executeVent and input parsing', () => {
 
     expect(saved).toContain('- **Repository**: `github.com/example/repo`');
     expect(saved).toContain('- **Branch**: `main`');
+  });
+
+  test('resolveSpawnDirectory falls back to the home directory only when the directory is gone', async () => {
+    const dir = await makeTempDir();
+
+    expect(resolveSpawnDirectory(dir, dir)).toEqual({ cwd: dir, fellBack: false });
+
+    const missing = join(dir, 'missing-session-directory');
+
+    expect(resolveSpawnDirectory(missing)).toEqual({ cwd: homedir(), fellBack: true });
+    expect(resolveSpawnDirectory(missing, dir)).toEqual({ cwd: dir, fellBack: true });
+  });
+
+  test('executeVent notes the cwd fallback and keeps the deleted directory in metadata', async () => {
+    const dir = await makeTempDir();
+    const targetPath = join(dir, 'vents.md');
+    const options = resolveOptions({
+      defaultDestination: 'local',
+      destinations: { local: { type: 'file', path: targetPath } },
+    });
+    const deletedDirectory = join(dir, 'deleted-session-worktree');
+    const execCalls: string[] = [];
+    const mockExec: Exec = async (file, _args, execOptions) => {
+      execCalls.push(`${file} cwd=${execOptions?.cwd ?? '(unset)'}`);
+
+      return { stdout: '', stderr: '', code: 1 };
+    };
+
+    const result = await executeVent(sampleInput, options, {
+      sessionID: 'ses_999',
+      directory: deletedDirectory,
+      home: dir,
+      exec: mockExec,
+      now: () => new Date('2026-11-20T15:30:00.000Z'),
+    });
+
+    expect(result.note).toContain(`The session directory ${deletedDirectory} no longer exists`);
+    expect(result.note).toContain(`spawns ran from ${dir} instead`);
+    // Git context is skipped: running it from the fallback would mislabel that
+    // fallback's repository (such as the dotfiles) as the session's checkout.
+    expect(execCalls).toEqual([]);
+
+    // Metadata stays truthful: it still names the deleted session directory.
+    const saved = await readFile(targetPath, 'utf8');
+
+    expect(saved).toContain(deletedDirectory);
+    expect(saved).not.toContain(`spawns ran from`);
   });
 
   test('strips credentials from HTTPS and SSH remote URLs before recording metadata', async () => {
@@ -321,6 +373,7 @@ describe('executeVent and input parsing', () => {
   });
 
   test('matches enforced remoteContains route against SSH SCP-style fetch remote while sanitizing metadata', async () => {
+    const dir = await makeTempDir();
     const options = resolveOptions({
       defaultDestination: 'other',
       destinations: {
@@ -373,7 +426,7 @@ describe('executeVent and input parsing', () => {
 
     const result = await executeVent(sampleInput, options, {
       sessionID: 'ses_scp',
-      directory: '/workspace',
+      directory: dir,
       exec: mockExec,
     });
 
@@ -398,6 +451,8 @@ describe('executeVent and input parsing', () => {
         },
       ],
     });
+
+    const dir = await makeTempDir();
 
     const partialCloneExec: Exec = async (file, args): Promise<ExecResult> => {
       if (file === 'git') {
@@ -427,7 +482,7 @@ describe('executeVent and input parsing', () => {
 
     const partialResult = await executeVent(sampleInput, options, {
       sessionID: 'ses_partial',
-      directory: '/workspace',
+      directory: dir,
       exec: partialCloneExec,
     });
 
@@ -456,7 +511,7 @@ describe('executeVent and input parsing', () => {
     await expect(
       executeVent(sampleInput, options, {
         sessionID: 'ses_fail_closed',
-        directory: '/workspace',
+        directory: dir,
         exec: failedGitExec,
       }),
     ).rejects.toThrow('Cannot evaluate enforced vent route for "work"');
