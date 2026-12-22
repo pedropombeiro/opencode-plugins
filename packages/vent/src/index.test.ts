@@ -22,6 +22,7 @@ import {
   SESSION_TITLE_DESCRIPTION,
   VENT_DESCRIPTION,
   VENT_GUIDANCE,
+  formatCloseResultContent,
   resolveSpawnDirectory,
 } from './tool.ts';
 
@@ -121,6 +122,19 @@ describe('executeVent and input parsing', () => {
 
     expect(resolveSpawnDirectory(missing)).toEqual({ cwd: homedir(), fellBack: true });
     expect(resolveSpawnDirectory(missing, dir)).toEqual({ cwd: dir, fellBack: true });
+  });
+
+  test('formatCloseResultContent notes the cwd fallback', () => {
+    const url = 'https://github.com/owner/repo/issues/1';
+
+    expect(
+      formatCloseResultContent('GitHub', url, '/gone', { cwd: homedir(), fellBack: false }),
+    ).toBe(`GitHub confirmed closure of ${url}.`);
+    expect(
+      formatCloseResultContent('GitLab', url, '/gone', { cwd: homedir(), fellBack: true }),
+    ).toBe(
+      `GitLab confirmed closure of ${url}. The session directory /gone no longer exists; spawns ran from ${homedir()} instead.`,
+    );
   });
 
   test('executeVent notes the cwd fallback and keeps the deleted directory in metadata', async () => {

@@ -369,6 +369,23 @@ export function resolveSpawnDirectory(
   return { cwd: home ?? homedir(), fellBack: true };
 }
 
+export function cwdFallbackNote(directory: string, cwd: string): string {
+  return `The session directory ${directory} no longer exists; spawns ran from ${cwd} instead.`;
+}
+
+export function formatCloseResultContent(
+  forge: 'GitHub' | 'GitLab',
+  url: string,
+  directory: string,
+  spawn: { cwd: string; fellBack: boolean },
+): string {
+  if (!spawn.fellBack) {
+    return `${forge} confirmed closure of ${url}.`;
+  }
+
+  return `${forge} confirmed closure of ${url}. ${cwdFallbackNote(directory, spawn.cwd)}`;
+}
+
 export async function collectGitContext(
   run: Exec,
   directory: string,
@@ -599,10 +616,7 @@ export async function executeVent(
   return spawn.fellBack
     ? {
         ...result,
-        note: [
-          result.note,
-          `The session directory ${runtime.directory} no longer exists; spawns ran from ${spawn.cwd} instead.`,
-        ]
+        note: [result.note, cwdFallbackNote(runtime.directory, spawn.cwd)]
           .filter(Boolean)
           .join(' '),
       }

@@ -15,6 +15,7 @@ import {
   CLOSE_GITLAB_VENT_DESCRIPTION,
   CLOSE_GITLAB_VENT_TOOL_NAME,
   executeVent,
+  formatCloseResultContent,
   formatVentResult,
   parseCloseVentInput,
   resolveSpawnDirectory,
@@ -81,9 +82,7 @@ export default {
             });
 
             return {
-              content: spawn.fellBack
-                ? `GitLab confirmed closure of ${url}. The session directory ${session.location.directory} no longer exists; spawns ran from ${spawn.cwd} instead.`
-                : `GitLab confirmed closure of ${url}.`,
+              content: formatCloseResultContent('GitLab', url, session.location.directory, spawn),
             };
           },
         });
@@ -106,9 +105,7 @@ export default {
             });
 
             return {
-              content: spawn.fellBack
-                ? `GitHub confirmed closure of ${url}. The session directory ${session.location.directory} no longer exists; spawns ran from ${spawn.cwd} instead.`
-                : `GitHub confirmed closure of ${url}.`,
+              content: formatCloseResultContent('GitHub', url, session.location.directory, spawn),
             };
           },
         });
