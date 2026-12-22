@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, mock, test } from 'bun:test';
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -1585,5 +1585,78 @@ describe('resolve-vent skill registration', () => {
         { sessionID: 'ses_1' },
       ),
     ).rejects.toThrow('configured vent destination');
+  });
+
+  test('close_github_vent notes the cwd fallback when the session directory is gone', async () => {
+    const dir = await makeTempDir();
+    const deletedDirectory = join(dir, 'gone-session-worktree');
+    const issueUrl = 'https://github.com/owner/repo/issues/73';
+    const cwds: (string | undefined)[] = [];
+
+    await mock.module('./exec.ts', () => ({
+      exec: async (
+        _file: string,
+        args: string[],
+        options?: { cwd?: string },
+      ): Promise<ExecResult> => {
+        cwds.push(options?.cwd);
+
+        const isWrite = args.includes('PATCH');
+
+        return {
+          code: 0,
+          stderr: '',
+          stdout: JSON.stringify({
+            number: 73,
+            html_url: issueUrl,
+            state: isWrite ? 'closed' : 'open',
+            labels: [{ name: 'agent-friction' }],
+          }),
+        };
+      },
+    }));
+
+    const fresh = await import(`./index.ts?cwd-fallback-test=${Date.now()}`);
+    const registeredTools = new Map<string, unknown>();
+
+    const ctx = {
+      options: {
+        destinations: {
+          github: { type: 'github', repo: 'owner/repo', labels: ['agent-friction'] },
+        },
+      },
+      location: { directory: deletedDirectory },
+      session: {
+        get: async () => ({ location: { directory: deletedDirectory } }),
+        hook: async () => ({ dispose: async () => {} }),
+      },
+      skill: { transform: async () => ({ dispose: async () => {} }) },
+      tool: {
+        transform: async (cb: (editor: { add: (t: unknown) => void }) => void) => {
+          cb({
+            add: (tool) => registeredTools.set((tool as { name: string }).name, tool),
+          });
+          return { dispose: async () => {} };
+        },
+      },
+    } as unknown as Plugin.Context;
+
+    const freshPlugin = fresh.default as Plugin.Plugin;
+
+    await freshPlugin.setup(ctx);
+
+    const tool = registeredTools.get('close_github_vent') as {
+      execute: (
+        input: unknown,
+        context: { sessionID: string; signal?: AbortSignal },
+      ) => Promise<{ content: string }>;
+    };
+    const result = await tool.execute({ issueUrl }, { sessionID: 'ses_1' });
+
+    expect(result.content).toContain(`GitHub confirmed closure of ${issueUrl}`);
+    expect(result.content).toContain(`The session directory ${deletedDirectory} no longer exists`);
+    // Both gh spawns run from the fallback instead of the deleted directory.
+    expect(cwds.length).toBe(2);
+    expect(cwds.every((cwd) => cwd === homedir())).toBe(true);
   });
 });
