@@ -231,11 +231,27 @@ user explicitly asks to cut a release.**
    npmjs.com or with `npm stage list` and `npm stage approve <stage-id>`. Until then, the version
    isn't installable.
 
-If release-please creates no release PR and you cut one by hand, run
-`bun install --lockfile-only --ignore-scripts` and commit `bun.lock` before pushing. The
-workspace version in `bun.lock` tracks the package version, and the CI step "Check that setup
-leaves bun.lock unchanged" fails when the bump leaves the lockfile stale. The Release workflow's
-"Refresh Bun lockfile on each release PR" step only covers release-please PRs.
+If release-please creates no release PR and you cut one by hand, cover every step release-please
+normally does:
+
+1. Bump the version in `package.json` and `.release-please-manifest.json`, run
+   `bun install --lockfile-only --ignore-scripts`, and commit `bun.lock` before pushing. The
+   workspace version in `bun.lock` tracks the package version, and the CI step "Check that setup
+   leaves bun.lock unchanged" fails when the bump leaves the lockfile stale. The Release
+   workflow's "Refresh Bun lockfile on each release PR" step only covers release-please PRs.
+2. Merge the release PR, then create the git tag `<component>-<version>` (for example
+   `opencode-atuin-history-1.1.1`) at the merge commit on `main`, and create the GitHub Release
+   named `<component>: v<version>`. The Release workflow's `workflow_dispatch` only stages npm;
+   it creates no tag and no release.
+3. Stage npm with a `workflow_dispatch` run (the `package` input), and approve the staged
+   version with two-factor authentication.
+
+A manual release that skips step 2 leaves npm ahead of the repository. Later release-please runs
+then collide with `already_exists` tag errors, or downgrade the manifest to a stale version.
+
+release-please attributes commits to packages by directory. A commit that touches only
+`packages/_shared/` matches no package and creates no release PR. When a `_shared`-only fix
+must ship, cut a manual release for each package that bundles the changed code.
 
 ### OpenCode 1 maintenance
 
