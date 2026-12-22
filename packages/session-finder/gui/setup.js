@@ -69,62 +69,64 @@ function setup(ctx) {
   ctx.AddDialog({
     id: 'search',
     title: 'Search session messages',
-    render: (view) =>
-      view.Memo('search', changed.Version(), () => {
-        const current = state;
-        const results = current?.result
-          ? toOptions(current.result.sessions, current.titleCount)
-          : [];
-        const status = !current?.query
-          ? ''
-          : current.error ?? stateTitle({ ...current, failed: false });
-        const scoped = Boolean(Sessions.Routed());
+    // No view.Memo: a memo whose version omits editor.Version() evicts the
+    // editor's tracked reads and drops the field's focus
+    // (anomalyco/opencode#74815). The surface memo tracks the editor itself.
+    render: () => {
+      const current = state;
+      const results = current?.result
+        ? toOptions(current.result.sessions, current.titleCount)
+        : [];
+      const status = !current?.query
+        ? ''
+        : current.error ?? stateTitle({ ...current, failed: false });
+      const scoped = Boolean(Sessions.Routed());
 
-        return ui.col({ gap: 12, pad: 16, w: 'full' }, [
-          ui.field({
-            editor,
-            placeholder: 'Enter a keyword or phrase',
-            icon: 'search',
-            clearable: true,
-            w: 'full',
+      return ui.col({ gap: 12, pad: 16, w: 'full' }, [
+        ui.field({
+          editor,
+          placeholder: 'Enter a keyword or phrase',
+          icon: 'search',
+          clearable: true,
+          w: 'full',
+        }),
+        ui.row({ gap: 8 }, [
+          ui.button({
+            text: 'Search',
+            variant: 'contrast',
+            disabled: !editor.Text().trim() || current?.searching,
+            onPress: submit,
           }),
-          ui.row({ gap: 8 }, [
-            ui.button({
-              text: 'Search',
-              variant: 'contrast',
-              disabled: !editor.Text().trim() || current?.searching,
-              onPress: submit,
-            }),
-          ]),
-          ui.text(status, { size: 12, color: 'text-weak' }),
-          ...ui.each(
-            results,
-            (option) => option.value,
-            (option) => option.description,
-            (option) =>
-              // The host centers button labels, so the rows are plain text
-              // in a clickable column, the way the app's own lists read.
-              ui.col(
-                {
-                  gap: 2,
-                  key: option.value,
-                  cursor: 'pointer',
-                  hover: 'surface-hover',
-                  press: 'surface-press',
-                  onPress: () => open(option.value),
-                },
-                [
-                  ui.text(option.title, { weight: 'medium', wrap: true }),
-                  ui.text(scoped ? `${option.category} · ${option.description}` : option.description, {
-                    size: 12,
-                    color: 'text-weak',
-                    wrap: true,
-                  }),
-                ],
-              ),
-          ),
-        ]);
-      }),
+        ]),
+        ui.text(status, { size: 12, color: 'text-weak' }),
+        ...ui.each(
+          results,
+          (option) => option.value,
+          (option) => option.description,
+          (option) =>
+            // The host centers button labels, so the rows are plain text
+            // in a clickable column, the way the app's own lists read.
+            ui.col(
+              {
+                gap: 2,
+                key: option.value,
+                cursor: 'pointer',
+                hover: 'surface-hover',
+                press: 'surface-press',
+                onPress: () => open(option.value),
+              },
+              [
+                ui.text(option.title, { weight: 'medium', wrap: true }),
+                ui.text(scoped ? `${option.category} · ${option.description}` : option.description, {
+                  size: 12,
+                  color: 'text-weak',
+                  wrap: true,
+                }),
+              ],
+            ),
+        ),
+      ]);
+    },
   });
 
   ctx.AddCommand({

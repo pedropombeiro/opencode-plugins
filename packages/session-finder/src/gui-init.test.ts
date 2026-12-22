@@ -44,6 +44,7 @@ interface DialogSpec {
 interface FakeEditor {
   Text: () => string;
   SetText: (value: string) => void;
+  Version: () => number;
   Changed: FakeSignal;
   Submitted: FakeSignal;
   submit: (value: string) => void;
@@ -105,6 +106,9 @@ function signal(): FakeSignal {
 
 function fakeEditor(): FakeEditor {
   let text = '';
+  // Start above the fake signal's version (1) so a memo versioned only by
+  // the signal cannot accidentally match the editor version.
+  let version = 2;
   const Changed = signal();
   const Submitted = signal();
 
@@ -112,12 +116,15 @@ function fakeEditor(): FakeEditor {
     Text: () => text,
     SetText: (value) => {
       text = value;
+      version += 1;
       Changed.fire(value);
     },
+    Version: () => version,
     Changed,
     Submitted,
     submit: (value) => {
       text = value;
+      version += 1;
       Submitted.fire(value);
     },
   };
@@ -182,6 +189,7 @@ function harness(options: { manualRpc?: boolean } = {}) {
   let dispose: (() => void) | undefined;
   const editor = fakeEditor();
   const routed: { id: string; directory: string } | undefined = { id: 'ses_1', directory: '/repo' };
+  const memoVersions: unknown[] = [];
 
   const ctx = {
     GetService: (name: string) => {
@@ -249,9 +257,16 @@ function harness(options: { manualRpc?: boolean } = {}) {
     },
     render: () =>
       dialog!.render(
-        { Memo: (_key: string, _version: unknown, build: () => UiNode) => build() },
+        {
+          Memo: (_key: string, version: unknown, build: () => UiNode) => {
+            memoVersions.push(version);
+
+            return build();
+          },
+        },
         {},
       ),
+    memoVersions,
     isDialogClosed: () => dialogClosed,
     release: () => dispose!(),
   };
@@ -312,6 +327,19 @@ test('clicking a result opens its session and closes the dialog', async () => {
 
   expect(app.tabsOpened).toEqual([{ sessionId: 'alpha', focus: true }]);
   expect(app.isDialogClosed()).toBe(true);
+});
+
+test('dialog memos version the editor they read', async () => {
+  const app = harness();
+
+  app.command.run('term');
+  await flush();
+  app.render();
+
+  // A memo that omits editor.Version() evicts the editor's tracked reads and
+  // drops the field's focus (anomalyco/opencode#74815). No memo passes
+  // vacuously; any memo must version editor.Version().
+  for (const version of app.memoVersions) expect(version).toBe(app.editor.Version());
 });
 
 test('a typed change supersedes a running search', async () => {
