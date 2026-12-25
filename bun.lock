@@ -42,7 +42,7 @@
     },
     "packages/atuin-history": {
       "name": "opencode-atuin-history",
-      "version": "1.1.1",
+      "version": "1.0.0",
       "peerDependencies": {
         "@opencode/plugin": "^2.0.0",
       },
