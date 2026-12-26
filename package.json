@@ -10,7 +10,7 @@
     "@opencode/theme": "2.6.7",
     "@opentui/core": "0.9.19",
     "@opentui/solid": "0.9.19",
-    "@stylistic/eslint-plugin": "6.1.0",
+    "@stylistic/eslint-plugin": "6.1.1",
     "@types/node": "26.6.12",
     "bun-types": "1.5.0",
     "conventional-changelog-conventionalcommits": "10.4.3",
