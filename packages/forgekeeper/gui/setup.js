@@ -314,7 +314,7 @@ function setup(ctx) {
 
   const prefix = `rpc.${RPC_ID}.`;
 
-  Server.OnEvent(prefix, { server: '*' }).Connect((event) => {
+  Server.OnEvent(prefix).Connect((event) => {
     switch (event.type.slice(prefix.length)) {
       case 'status': {
         const entry = snapshots.get(event.data.key);

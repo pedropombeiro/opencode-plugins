@@ -314,6 +314,7 @@ function harness(options: HarnessOptions = {}) {
   const sessionChanged = signal();
   const serversChanged = signal();
   const serverEvents = signal();
+  const onEventCalls: { prefix: string; options?: unknown }[] = [];
   let serverList = [...servers];
   let routed: FakeSession | undefined = sessions.ses_1 ?? {
     id: 'ses_1',
@@ -399,7 +400,10 @@ function harness(options: HarnessOptions = {}) {
               return { ok: true, status: 200, json: {} };
             },
             EncodeUri: (value: string) => value,
-            OnEvent: () => serverEvents,
+            OnEvent: (prefix: string, options?: unknown) => {
+              onEventCalls.push({ prefix, options });
+              return serverEvents;
+            },
           };
         case 'Sessions':
           return {
@@ -519,6 +523,7 @@ function harness(options: HarnessOptions = {}) {
   return {
     calls,
     requests,
+    onEventCalls,
     opened,
     panelsOpened,
     dialogsOpened,
@@ -596,6 +601,19 @@ test('hides the pill when the server reports status monitoring off', async () =>
   await app.flush();
 
   expect(app.show()).toBeUndefined();
+});
+
+test('subscribes to status events without a cross-server wildcard', async () => {
+  const app = harness();
+
+  await app.flush();
+
+  expect(app.onEventCalls.length).toBeGreaterThan(0);
+  expect(
+    app.onEventCalls.some(
+      (call) => (call.options as { server?: string } | undefined)?.server === '*',
+    ),
+  ).toBe(false);
 });
 
 test('refreshes from status events for its own checkout', async () => {
