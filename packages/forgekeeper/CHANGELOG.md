@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.0.5](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-7.0.4...opencode-forgekeeper-7.0.5) (2026-12-31)
+
+
+### Bug Fixes
+
+* **forgekeeper:** subscribe GUI events without a cross-server wildcard ([#505](https://github.com/pedropombeiro/opencode-plugins/issues/505)) ([201f03e](https://github.com/pedropombeiro/opencode-plugins/commit/201f03e84e7eb92fcc538e9c395ac552ec6f1be6))
+
 ## [7.0.4](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-forgekeeper-7.0.3...opencode-forgekeeper-7.0.4) (2026-12-21)
 
 
