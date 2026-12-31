@@ -603,17 +603,17 @@ test('hides the pill when the server reports status monitoring off', async () =>
   expect(app.show()).toBeUndefined();
 });
 
-test('subscribes to status events without a cross-server wildcard', async () => {
+test('subscribes to status events without cross-server options', async () => {
   const app = harness();
 
   await app.flush();
 
-  expect(app.onEventCalls.length).toBeGreaterThan(0);
-  expect(
-    app.onEventCalls.some(
-      (call) => (call.options as { server?: string } | undefined)?.server === '*',
-    ),
-  ).toBe(false);
+  const statusCalls = app.onEventCalls.filter((call) =>
+    call.prefix.startsWith('rpc.opencode-forgekeeper.'),
+  );
+
+  expect(statusCalls.length).toBeGreaterThan(0);
+  expect(statusCalls.every((call) => call.options === undefined)).toBe(true);
 });
 
 test('refreshes from status events for its own checkout', async () => {
