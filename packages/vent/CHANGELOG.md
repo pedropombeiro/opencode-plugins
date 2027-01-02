@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.0](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-vent-0.11.1...opencode-vent-0.12.0) (2027-01-02)
+
+
+### Features
+
+* **vent:** fall back to the checkout directory for repo:: labels ([#514](https://github.com/pedropombeiro/opencode-plugins/issues/514)) ([7c840da](https://github.com/pedropombeiro/opencode-plugins/commit/7c840da1a271c5cb1e96d07352467aa1fde57d2a))
+
 ## [0.11.1](https://github.com/pedropombeiro/opencode-plugins/compare/opencode-vent-0.11.0...opencode-vent-0.11.1) (2026-12-22)
 
 
