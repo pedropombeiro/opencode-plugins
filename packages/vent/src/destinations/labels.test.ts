@@ -57,6 +57,43 @@ describe('repoScopeLabel', () => {
       repoScopeLabel(destination({ allowedLabelPrefixes: { 'repo::': ['*'] } }), undefined),
     ).toBeUndefined();
   });
+
+  test('falls back to the checkout directory name without a remote', () => {
+    const label = repoScopeLabel(
+      destination({ allowedLabelPrefixes: { 'repo::': ['*'] } }),
+      undefined,
+      'family-finance',
+    );
+
+    expect(label).toBe('repo::family-finance');
+  });
+
+  test('prefers the remote over the directory name', () => {
+    const label = repoScopeLabel(
+      destination({ allowedLabelPrefixes: { 'repo::': ['*'] } }),
+      'https://github.com/pedropombeiro/opencode-plugins.git',
+      'family-finance',
+    );
+
+    expect(label).toBe('repo::opencode-plugins');
+  });
+
+  test('does not fall back when a remote name is not listed', () => {
+    const label = repoScopeLabel(
+      destination({ allowedLabelPrefixes: { 'repo::': ['nas'] } }),
+      'https://github.com/pedropombeiro/opencode-plugins.git',
+      'nas',
+    );
+
+    expect(label).toBeUndefined();
+  });
+
+  test('applies the known-value list to the directory-name fallback', () => {
+    const listed = destination({ allowedLabelPrefixes: { 'repo::': ['nas'] } });
+
+    expect(repoScopeLabel(listed, undefined, 'nas')).toBe('repo::nas');
+    expect(repoScopeLabel(listed, undefined, 'other')).toBeUndefined();
+  });
 });
 
 describe('buildCreationLabels', () => {

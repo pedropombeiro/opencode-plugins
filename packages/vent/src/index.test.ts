@@ -22,6 +22,7 @@ import {
   SESSION_TITLE_DESCRIPTION,
   VENT_DESCRIPTION,
   VENT_GUIDANCE,
+  collectGitContext,
   formatCloseResultContent,
   resolveSpawnDirectory,
 } from './tool.ts';
@@ -529,7 +530,7 @@ describe('executeVent and input parsing', () => {
         exec: failedGitExec,
       }),
     ).rejects.toThrow('Cannot evaluate enforced vent route for "work"');
-    expect(failedGitTools).toEqual(['git', 'git']);
+    expect(failedGitTools).toEqual(['git', 'git', 'git']);
   });
 
   test('omits checkout-identifying metadata on unrelated overrides by default', async () => {
@@ -1001,6 +1002,8 @@ describe('label schemes', () => {
     const payload = JSON.parse(calls.at(-1)!.stdin!) as { labels: string[] };
 
     expect(payload.labels).toEqual(['agent-friction', 'type::permissions', 'repo::nas']);
+    // Caller-supplied labels are explicit: never auto-created behind their back.
+    expect(calls.some((call) => (call.args.at(-1) ?? '').includes('/labels/'))).toBe(false);
   });
 
   test('does not derive a repo:: label when the destination has no scheme', async () => {
@@ -1023,6 +1026,153 @@ describe('label schemes', () => {
     const payload = JSON.parse(calls.at(-1)!.stdin!) as { labels?: string[] };
 
     expect(payload.labels).toEqual(['permissions', 'agent-friction']);
+  });
+
+  const scopedOptions = resolveOptions({
+    defaultDestination: 'github',
+    destinations: {
+      github: {
+        type: 'github',
+        repo: 'owner/repo',
+        host: 'github.com',
+        labels: {
+          always: ['agent-friction'],
+          category: 'type::',
+          allowed: { 'type::': ['*'], 'repo::': ['*'] },
+        },
+      },
+    },
+  });
+
+  const checkoutExec = (behavior?: {
+    notGitRepo?: boolean;
+    labelMissing?: boolean;
+    commonDir?: string;
+  }) => {
+    const calls: { args: string[]; stdin?: string }[] = [];
+    const exec: Exec = async (file, args, execOptions?: ExecOptions) => {
+      calls.push({ args, stdin: execOptions?.stdin });
+
+      if (file === 'git') {
+        if (behavior?.notGitRepo) {
+          return { code: 128, stderr: 'fatal: not a git repository', stdout: '' };
+        }
+
+        if (args.includes('--git-common-dir')) {
+          return {
+            code: 0,
+            stderr: '',
+            stdout: `${behavior?.commonDir ?? '/tmp/family-finance/.git'}\n`,
+          };
+        }
+
+        return { code: 0, stderr: '', stdout: '' };
+      }
+
+      const endpoint = args.at(-1) ?? '';
+
+      if (endpoint.includes('/labels/')) {
+        return behavior?.labelMissing
+          ? { code: 1, stderr: 'gh: HTTP 404: Not found', stdout: '' }
+          : { code: 0, stderr: '', stdout: JSON.stringify({ name: 'repo::family-finance' }) };
+      }
+
+      if (!args.includes('--method')) {
+        return { code: 0, stderr: '', stdout: '[]' };
+      }
+
+      return {
+        code: 0,
+        stderr: '',
+        stdout: JSON.stringify({ html_url: 'https://github.com/owner/repo/issues/7' }),
+      };
+    };
+
+    return { exec, calls };
+  };
+
+  test('derives a repo:: label from the checkout directory without a remote', async () => {
+    const dir = await makeTempDir();
+    const { exec, calls } = checkoutExec();
+    const result = await executeVent(sampleInput, scopedOptions, {
+      sessionID: 'ses_scope',
+      directory: dir,
+      exec,
+    });
+
+    expect(result.action).toBe('created');
+    expect(calls.some((call) => (call.args.at(-1) ?? '').includes('/labels/'))).toBe(true);
+    const payload = JSON.parse(calls.at(-1)!.stdin!) as { labels: string[] };
+
+    expect(payload.labels).toEqual(['agent-friction', 'type::permissions', 'repo::family-finance']);
+  });
+
+  test('creates a missing derived repo:: label before the issue', async () => {
+    const dir = await makeTempDir();
+    const { exec, calls } = checkoutExec({ labelMissing: true });
+    const result = await executeVent(sampleInput, scopedOptions, {
+      sessionID: 'ses_scope',
+      directory: dir,
+      exec,
+    });
+
+    expect(result.action).toBe('created');
+    const labelCall = calls.find(
+      (call) => call.args.includes('--method') && (call.args.at(-1) ?? '').endsWith('/labels'),
+    );
+
+    expect(labelCall).toBeDefined();
+    expect(JSON.parse(labelCall!.stdin!)).toEqual({
+      name: 'repo::family-finance',
+      color: 'ededed',
+    });
+    expect(calls.indexOf(labelCall!)).toBeLessThan(calls.indexOf(calls.at(-1)!));
+  });
+
+  test('notes when no repo:: label could be derived', async () => {
+    const dir = await makeTempDir();
+    const { exec } = checkoutExec({ notGitRepo: true });
+    const result = await executeVent(sampleInput, scopedOptions, {
+      sessionID: 'ses_scope',
+      directory: dir,
+      exec,
+    });
+
+    expect(result.action).toBe('created');
+    expect(result.note).toContain('No repo:: label derived from the checkout');
+  });
+
+  test('stays silent when the remote name is outside the known values', async () => {
+    const options = resolveOptions({
+      defaultDestination: 'github',
+      destinations: {
+        github: {
+          type: 'github',
+          repo: 'owner/repo',
+          host: 'github.com',
+          labels: {
+            always: ['agent-friction'],
+            category: 'type::',
+            allowed: { 'type::': ['*'], 'repo::': ['nas'] },
+          },
+        },
+      },
+    });
+    const { exec, calls } = checkoutExec();
+    const dir = await makeTempDir();
+    const result = await executeVent(sampleInput, options, {
+      sessionID: 'ses_scope',
+      directory: dir,
+      remote: 'git@github.com:owner/r.git',
+      branch: 'main',
+      exec,
+    });
+
+    expect(result.action).toBe('created');
+    expect(result.note).toBeUndefined();
+    const payload = JSON.parse(calls.at(-1)!.stdin!) as { labels: string[] };
+
+    expect(payload.labels).not.toContain('repo::r');
   });
 
   test('scopes the category and validates caller labels on GitLab', async () => {
@@ -1095,6 +1245,53 @@ describe('label schemes', () => {
       ),
     ).rejects.toThrow('Label "repo::nas" is outside the label scheme of destination "gitlab"');
     expect(calls.filter((call) => call.args.includes('--method'))).toHaveLength(0);
+  });
+});
+
+describe('collectGitContext directory name', () => {
+  const gitExec =
+    (commonDir: string): Exec =>
+    async (_file, args) => {
+      if (args.includes('--git-common-dir')) {
+        return { code: 0, stderr: '', stdout: `${commonDir}\n` };
+      }
+
+      if (args.includes('remote')) return { code: 0, stderr: '', stdout: '' };
+
+      return { code: 0, stderr: '', stdout: 'main\n' };
+    };
+
+  test('maps a linked worktree to the main checkout name', async () => {
+    const git = await collectGitContext(gitExec('../repo/.git'), '/main/repo-feature', undefined);
+
+    expect(git.directoryName).toBe('repo');
+  });
+
+  test('maps a regular checkout to its own name', async () => {
+    const git = await collectGitContext(
+      gitExec('/srv/family-finance/.git'),
+      '/srv/family-finance',
+      undefined,
+    );
+
+    expect(git.directoryName).toBe('family-finance');
+  });
+
+  test('maps a bare checkout to its own name', async () => {
+    const git = await collectGitContext(gitExec('/srv/repo.git'), '/srv/repo.git', undefined);
+
+    expect(git.directoryName).toBe('repo');
+  });
+
+  test('returns undefined when the common dir lookup fails', async () => {
+    const exec: Exec = async () => ({
+      code: 128,
+      stderr: 'fatal: not a git repository',
+      stdout: '',
+    });
+    const git = await collectGitContext(exec, '/tmp/nowhere', undefined);
+
+    expect(git.directoryName).toBeUndefined();
   });
 });
 

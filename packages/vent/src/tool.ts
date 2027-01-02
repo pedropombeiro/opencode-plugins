@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { basename, dirname, resolve } from 'node:path';
 import { ventToFile } from './destinations/file.ts';
 import { ventToGitHub } from './destinations/github.ts';
 import { ventToGitLab } from './destinations/gitlab.ts';
@@ -386,6 +387,28 @@ export function formatCloseResultContent(
   return `${forge} confirmed closure of ${url}. ${cwdFallbackNote(directory, spawn.cwd)}`;
 }
 
+/**
+ * Maps `git rev-parse --git-common-dir` output to the main checkout directory
+ * name: the common dir is `<repo>/.git` for a regular checkout and the main
+ * checkout's `.git` for a linked worktree; a bare checkout reports its own dir.
+ */
+function checkoutDirectoryName(
+  commonDirOutput: string | undefined,
+  directory: string,
+): string | undefined {
+  const trimmed = commonDirOutput?.trim();
+
+  if (!trimmed) return undefined;
+
+  const commonDir = resolve(directory, trimmed);
+  const root = basename(commonDir) === '.git' ? dirname(commonDir) : commonDir;
+  const name = basename(root);
+
+  // Bare checkout names commonly carry the .git suffix; sanitizeRemote strips it
+  // from remote names, so keep derived label names consistent.
+  return (name.endsWith('.git') ? name.slice(0, -4) : name) || undefined;
+}
+
 export async function collectGitContext(
   run: Exec,
   directory: string,
@@ -397,14 +420,18 @@ export async function collectGitContext(
   remoteLookupFailed?: boolean;
   remoteLookupError?: string;
   branch?: string;
+  directoryName?: string;
 }> {
   const gitEnv = { LC_ALL: 'C' };
   const execOptions = { cwd: directory, env: gitEnv, timeout: 5_000, signal };
-  const [remoteResult, branchResult] = await Promise.all([
+  const [remoteResult, branchResult, commonDirResult] = await Promise.all([
     run('git', ['remote', '-v'], execOptions),
     options?.needBranch === false
       ? Promise.resolve({ stdout: '', stderr: '', code: 1 })
       : run('git', ['rev-parse', '--abbrev-ref', 'HEAD'], execOptions),
+    // The common dir resolves worktrees back to the main checkout, so the
+    // directory name is the repository name even inside a linked worktree.
+    run('git', ['rev-parse', '--git-common-dir'], execOptions),
   ]);
 
   // yadm manages the home directory with a bare repository elsewhere, so plain
@@ -437,6 +464,10 @@ export async function collectGitContext(
   const remote = rawRemote ? sanitizeRemote(rawRemote) : undefined;
   const rawBranch = branchSource.code === 0 ? optionalString(branchSource.stdout) : undefined;
   const branch = rawBranch && rawBranch !== 'HEAD' ? rawBranch : undefined;
+  const directoryName = checkoutDirectoryName(
+    commonDirResult.code === 0 ? commonDirResult.stdout : undefined,
+    directory,
+  );
   // Detect "not a git repository" from the git result itself, so a missing
   // yadm does not turn a plain non-repository directory into a lookup failure.
   const notGitRepo = /not a git repository/i.test(`${remoteResult.stderr}\n${remoteResult.stdout}`);
@@ -451,6 +482,7 @@ export async function collectGitContext(
     ...(remoteLookupFailed ? { remoteLookupFailed: true } : {}),
     ...(remoteLookupError ? { remoteLookupError } : {}),
     ...(branch ? { branch } : {}),
+    ...(directoryName ? { directoryName } : {}),
   };
 }
 
@@ -527,6 +559,7 @@ export async function executeVent(
     remoteLookupFailed?: boolean;
     remoteLookupError?: string;
     branch?: string;
+    directoryName?: string;
   } =
     (runtime.remote === undefined || runtime.branch === undefined) && !spawn.fellBack
       ? await collectGitContext(runtime.exec, runtime.directory, runtime.signal, {
@@ -559,14 +592,17 @@ export async function executeVent(
 
   // An unrelated override describes friction elsewhere, so the checkout's repo
   // label would mislead; skip the derived scope label there.
+  let derivedRepoLabel: string | undefined;
+
   if (
     !omitCheckoutMetadata &&
     (selected.config.type === 'github' || selected.config.type === 'gitlab') &&
     !(input.labels ?? []).some((label) => label.startsWith('repo::'))
   ) {
-    const scope = repoScopeLabel(selected.config, remote);
+    const scope = repoScopeLabel(selected.config, remote, git.directoryName);
 
     if (scope) {
+      derivedRepoLabel = scope;
       input = { ...input, labels: [...(input.labels ?? []), scope] };
     }
   }
@@ -601,6 +637,7 @@ export async function executeVent(
     cwd: spawn.cwd,
     signal: runtime.signal,
     home: runtime.home,
+    derivedRepoLabel,
   };
 
   let result: VentResult;
@@ -611,6 +648,24 @@ export async function executeVent(
     result = await ventToGitHub(selected.name, selected.config, input, metadata, deps);
   } else {
     result = await ventToFile(selected.name, selected.config, input, metadata, deps);
+  }
+
+  // The scheme allows repo:: but no name was derivable: surface the gap so the
+  // session can pass the label explicitly instead of filing without one.
+  if (
+    result.action === 'created' &&
+    (selected.config.type === 'github' || selected.config.type === 'gitlab') &&
+    selected.config.allowedLabelPrefixes?.['repo::'] !== undefined &&
+    !omitCheckoutMetadata &&
+    derivedRepoLabel === undefined &&
+    !input.labels?.some((label) => label.startsWith('repo::')) &&
+    remote === undefined &&
+    git.directoryName === undefined
+  ) {
+    const note =
+      'No repo:: label derived from the checkout (no git remote, no repository directory name).';
+
+    result = { ...result, note: result.note ? `${result.note} ${note}` : note };
   }
 
   return spawn.fellBack
