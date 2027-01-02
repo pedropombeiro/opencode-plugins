@@ -74,6 +74,43 @@ async function ghApi<T>(
   return parseConcatenatedJson<T>(result.stdout);
 }
 
+const REPO_LABEL_COLOR = 'ededed';
+
+/**
+ * GitHub rejects labels the repository does not have (422), so a derived
+ * `repo::` label must exist before issue creation. Create it with the `repo::`
+ * standard color when missing.
+ */
+async function ensureRepoLabelExists(
+  run: Exec,
+  host: string,
+  repo: string,
+  label: string,
+  deps: { cwd: string; signal?: AbortSignal },
+): Promise<void> {
+  const endpoint = `repos/${repo}/labels/${encodeURIComponent(label)}`;
+  const existing = await run('gh', ['api', '--hostname', host, endpoint], {
+    cwd: deps.cwd,
+    signal: deps.signal,
+  });
+
+  if (existing.code === 0) return;
+
+  const detail = (existing.stderr || existing.stdout).trim();
+
+  // `gh api` reports HTTP errors on stderr; only a missing label may fall
+  // through to creation, so any other failure surfaces instead.
+  if (!/\b404\b/.test(detail)) {
+    throw new Error(`gh api GET ${endpoint} failed: ${detail}`);
+  }
+
+  await ghApi<unknown>(run, host, `repos/${repo}/labels`, {
+    ...deps,
+    method: 'POST',
+    body: { name: label, color: REPO_LABEL_COLOR },
+  });
+}
+
 export async function closeGitHubVent(
   input: { issueUrl: string; resolutionLabel?: string },
   destinations: Record<string, DestinationConfig>,
@@ -173,7 +210,13 @@ export async function ventToGitHub(
   destination: GitHubDestination,
   input: VentInput,
   metadata: VentMetadata,
-  deps: { exec: Exec; threshold: number; cwd?: string; signal?: AbortSignal },
+  deps: {
+    exec: Exec;
+    threshold: number;
+    cwd?: string;
+    signal?: AbortSignal;
+    derivedRepoLabel?: string;
+  },
 ): Promise<VentResult> {
   const cwd = deps.cwd ?? metadata.directory ?? process.cwd();
   const labelFilter =
@@ -362,6 +405,17 @@ export async function ventToGitHub(
   }
 
   const labels = buildCreationLabels(destinationName, destination, input);
+
+  if (deps.derivedRepoLabel !== undefined && labels.includes(deps.derivedRepoLabel)) {
+    await ensureRepoLabelExists(
+      deps.exec,
+      destination.host,
+      destination.repo,
+      deps.derivedRepoLabel,
+      { cwd, signal: deps.signal },
+    );
+  }
+
   const created = await ghApi<GitHubIssue>(
     deps.exec,
     destination.host,

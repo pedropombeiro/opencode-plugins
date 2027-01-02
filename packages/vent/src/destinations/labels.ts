@@ -8,19 +8,21 @@ type IssueDestination = GitHubDestination | GitLabDestination;
  * destination's label scheme allows the `repo::` prefix. Returns the label only
  * when the derived repository name (or `*`) is a listed allowed value, so
  * prefix-only schemes without `repo::` in `allowed` stay unaffected.
+ *
+ * Checkouts without a remote (local-only repositories) fall back to the main
+ * checkout's directory name.
  */
 export function repoScopeLabel(
   destination: IssueDestination,
   remote: string | undefined,
+  directoryName?: string,
 ): string | undefined {
-  if (!remote) return undefined;
-
   const values = destination.allowedLabelPrefixes?.['repo::'];
 
   if (!values) return undefined;
 
-  const sanitized = sanitizeRemote(remote);
-  const name = sanitized.slice(sanitized.lastIndexOf('/') + 1);
+  const sanitized = remote ? sanitizeRemote(remote) : undefined;
+  const name = sanitized ? sanitized.slice(sanitized.lastIndexOf('/') + 1) : directoryName;
 
   if (!name) return undefined;
   if (!values.includes('*') && !values.includes(name)) return undefined;

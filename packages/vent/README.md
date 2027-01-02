@@ -189,10 +189,16 @@ in the `labels` option:
   `allowed`, every label passes, as before. Validation runs after the open and closed issue
   lookups, right before the creation request, so a rejected vent creates no issue.
 - When the `allowed` scheme lists the `repo::` prefix, creation also derives a `repo::<name>`
-  label from the checkout remote (`<name>` is the repository name, such as `opencode-plugins`
-  or `dotfiles`). The derived label applies when the name is a listed allowed value or the
-  entry allows any value. A `repo::` label in the caller's `labels` wins, and unrelated
-  overrides get no derived label.
+  label from the checkout (`<name>` is the repository name, such as `opencode-plugins` or
+  `dotfiles`), first from the git remote, then from the main checkout directory name for
+  local-only repositories without a remote. The derived label applies when the name is a listed
+  allowed value or the entry allows any value. A `repo::` label in the caller's `labels` wins,
+  and unrelated overrides get no derived label. When no name is derivable, the created vent
+  carries a note that no `repo::` label was derived.
+- GitHub creates missing derived `repo::` labels (color `ededed`, the `repo::` standard) before
+  applying them, because the issues API rejects labels the repository does not have. Caller
+  labels are never auto-created. GitLab destinations do not check or create labels; keep their
+  `repo::` labels pre-created.
 - A label outside the scheme fails the vent with an error that names the label, the destination,
   and the allowed prefixes. No issue is created. Labels owned by the configuration
   (`always` and `resolution`) are never validated. A bare prefix, such as `type::` with no value,
